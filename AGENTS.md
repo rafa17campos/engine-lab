@@ -1,0 +1,67 @@
+# Engine lab: notes for coding agents
+
+An engine simulator that runs entirely in the browser: a 0D crank-angle model in
+TypeScript, a bit-identical Rust/Wasm port of it, and a React UI. There is no server.
+`README.md` explains the physics. Read the section on the part you are changing before
+you change it.
+
+## Commands
+
+```
+npm install
+npm run dev          # Vite dev server, http://localhost:5173
+npm test             # vitest: physics checks, presets, road model, Rust/TS parity
+npx vitest run tests/road.test.ts      # one file; prefer this while iterating
+npm run typecheck    # tsc
+npm run build:wasm   # Rust -> src/core/wasm (rustup target add wasm32-unknown-unknown)
+npm run build        # build:wasm + tsc + vite build
+```
+
+A few tests run the full model for many cycles. On a busy machine they can exceed the
+60 s vitest timeout (`tests/drive.test.ts` gearboxes, `tests/turbo.test.ts` diesel at
+idle). If one of them times out, run that file on its own before you treat it as a
+failure.
+
+## Where things live
+
+- `src/core/`: physics, with no UI imports. `simulator.ts` (volume network, ODE, cycle
+  convergence), `models/` (combustion, heat transfer, friction, knock), `thermo/`,
+  `engines/presets.ts`, `ecu.ts`, `calibrate.ts`, `drive.ts` (road test), `engineMap.ts`
+  + `roadSim.ts` + `routes.ts` + `performance.ts` (the fast model behind the Routes tab).
+- `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
+- `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
+- `public/maps/`, `public/calibrations/`: generated data shipped with the site.
+- `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
+  Each script says what it does in its header comment.
+- `tests/`: vitest.
+
+## Rules
+
+- **TypeScript and Rust stay bit-identical.** Any change to the simulator or its models
+  goes into both, with the same operations in the same order. The Rust core takes `exp`,
+  `log`, `pow`, `sin`, `cos` and `cbrt` from JavaScript's `Math` (feature `js-math`).
+  Rebuild with `npm run build:wasm`, commit `src/core/wasm/engine_core.wasm`, and check
+  with `tests/wasm.test.ts` and `npx tsx scripts/wasm-parity.ts [presets]`
+  (`MODE=step|drive|run`).
+- **Physics changes invalidate the learned maps and calibrations.** When a change alters
+  what the full model returns, bump `MAP_PHYSICS` in `src/core/engineMap.ts` and describe
+  the change in the comment above it. Bump `MAP_PHYSICS_NO_TURBO` as well if
+  naturally aspirated engines are affected. Then regenerate the affected presets with
+  `npx tsx scripts/learn-map.ts <preset> public/maps/` and
+  `npx tsx scripts/calibrate-presets.ts [preset,…] [goal,…]`. A map whose key does not
+  match is skipped without a warning, so stale files look like they work.
+- **Code in English.** Identifiers, comments, commit messages and docs are in English.
+  The UI is translated: add every string to both `en` and `es` in `src/ui/i18n.ts`, and
+  never hard-code text in components.
+- **Physics with sources.** Model a real effect, name it in a comment (the correlation,
+  the paper, the published figure), and add a test that pins the behaviour. Do not tune
+  constants until a number matches. When the model deliberately leaves something out,
+  say so in the README.
+- **Presets are data.** A new engine is an `EngineConfig` in `engines/presets.ts`. New
+  physics goes into a new component or submodel, not into special cases for one preset.
+- **The chat uses keys the visitor brings (BYOK).** The key stays in the visitor's browser
+  and goes only to the provider they choose. Never add a server, a proxy, telemetry or a
+  stored key.
+- **Nothing personal or deployment-specific goes in the repository**: no hostnames, IPs,
+  account IDs, tokens or home paths. Deployment scripts read their settings from
+  `~/.config/engine-sim/` (see `scripts/publish-*.sh`).
