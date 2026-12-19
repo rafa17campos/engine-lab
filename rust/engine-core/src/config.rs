@@ -350,6 +350,11 @@ pub fn compressor_of(t: &Turbo, diesel: bool) -> Compressor {
     Compressor { slip, efficiency, best_flow: best * k, choke_flow: choke * k, bearing }
 }
 
+/// Compressor efficiency at the end of the measured speed lines (Garrett's 58 % choke line)
+/// and the share of extra flow over which it falls to the floor past them (see config.ts).
+pub const COMPRESSOR_LINE_END: f64 = 0.58;
+pub const COMPRESSOR_CHOKE_FALL: f64 = 0.05;
+
 /// Air restrictor: venturi discharge coefficient, unrecovered share of the drop to its throat,
 /// and the duct ahead of the compressor relative to the displacement (see config.ts).
 pub const RESTRICTOR_CD: f64 = 0.98;

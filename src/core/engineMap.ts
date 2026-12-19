@@ -78,8 +78,10 @@ export interface EngineMap {
  * 13 (turbo engines only): three kinds of compressor from measured maps (road VGT, road petrol,
  *    racing) with their own islands, choke and bearings, the trim, an air restrictor; the
  *    DW10's stock boost tapers at high rpm.
+ * 14 (turbo engines only): the compressor keeps 58 % efficiency at the end of its measured
+ *    speed lines (it fell to nothing there) and chokes just past them.
  */
-export const MAP_PHYSICS = 13;
+export const MAP_PHYSICS = 14;
 /** The last version that changed engines without a turbo. */
 const MAP_PHYSICS_NO_TURBO = 11;
 

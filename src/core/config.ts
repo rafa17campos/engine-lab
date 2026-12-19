@@ -188,7 +188,7 @@ export const COMPRESSOR_DATA: Record<CompressorFamily, CompressorData> = {
   /**
    * Road turbo with variable geometry: Garrett GT1749V, 49 mm, 55 trim, cast wheel, journal
    * bearings, measured on a gas stand (Shaaban, Univ. Hannover dissertation 2004, Fig. A-33,
-   * A-34, A-91; the PSA DW10's GTB1749VK is this wheel, 36/49 mm). Built wide on the surge
+   * A-34, A-91; the PSA DW10C's GTB1449VZL, Garrett 783248, has the same 36.4/49 mm, 55 trim wheel). Built wide on the surge
    * side, for torque at low engine speed: what diesels and downsized petrol engines with
    * variable geometry ask of it.
    */
@@ -231,6 +231,18 @@ export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>, diesel: 
   const k = (turbo.compressorTrim ?? d.trim) / d.trim;
   return { ...d, bestFlow: d.bestFlow * k, chokeFlow: d.chokeFlow * k, surge: { ratio: d.surge.ratio, flow: d.surge.flow.map((f) => f * k) } };
 }
+
+/**
+ * Compressor efficiency at the high-flow end of the measured speed lines: Garrett draws its
+ * maps' choke line where the efficiency falls below 58 % (Garrett Motion, Turbo Tech 103),
+ * and the chokeFlow values above are the lines' ends (the same is taken for the GT1749V's
+ * gas-stand map). Before, the parabola fell to nothing there, which left the compressor
+ * at 30-50 % near full flow and the turbine working against 2 bar of back pressure. Past it the speed lines drop near
+ * vertically; the maps stop there, so the fall to the floor within 5 % more flow is an
+ * estimate of that steepness.
+ */
+export const COMPRESSOR_LINE_END = 0.58;
+export const COMPRESSOR_CHOKE_FALL = 0.05;
 
 /**
  * Air restrictor (racing rules: a ring ahead of the compressor). A smooth venturi: discharge

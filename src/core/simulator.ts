@@ -1,5 +1,5 @@
 import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
@@ -923,8 +923,20 @@ export class EngineSimulator {
     const rho1 = ts.p1 / (287 * T1);
     const phi = ts.U > 1 ? ts.flow / (rho1 * ts.U * (2 * ts.rc) ** 2) : 0;
     const best = ts.comp.bestFlow, choke = ts.comp.chokeFlow;
-    const x = phi > best ? (phi - best) / (choke - best) : (best - phi) / best;
-    ts.eta = ts.comp.efficiency * Math.max(1 - (phi > best ? 1 : 0.4) * x * x, 0.05);
+    const peak = ts.comp.efficiency;
+    // The measured speed lines end, on the high-flow side, where the efficiency falls to
+    // COMPRESSOR_LINE_END; past that they drop near vertically (choke).
+    let eta: number;
+    if (phi <= best) {
+      const x = (best - phi) / best;
+      eta = peak * Math.max(1 - 0.4 * x * x, 0.05);
+    } else if (phi <= choke) {
+      const x = (phi - best) / (choke - best);
+      eta = peak - (peak - COMPRESSOR_LINE_END) * x * x;
+    } else {
+      eta = Math.max(COMPRESSOR_LINE_END * (1 - (phi / choke - 1) / COMPRESSOR_CHOKE_FALL), peak * 0.05);
+    }
+    ts.eta = eta;
     f.p = ts.p1 * Math.pow(1 + (ts.eta * work) / (1005 * T1), 1 / k);
     f.T = this.injection === 'port' ? this.cooledTemperature(f.Y, ts.T3, PORT_AIR_SHARE * f.Y[I_FUEL] * this.gas.fuel.latentHeat) : ts.T3;
   }

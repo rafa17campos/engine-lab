@@ -1012,8 +1012,17 @@ impl EngineSimulator {
             let phi = if ts.u > 1.0 { ts.flow / (rho1 * ts.u * m::pow(2.0 * ts.rc, 2.0)) } else { 0.0 };
             let best = ts.comp.best_flow;
             let choke = ts.comp.choke_flow;
-            let x = if phi > best { (phi - best) / (choke - best) } else { (best - phi) / best };
-            ts.eta = ts.comp.efficiency * m::max(1.0 - (if phi > best { 1.0 } else { 0.4 }) * x * x, 0.05);
+            let peak = ts.comp.efficiency;
+            // Measured speed lines end at COMPRESSOR_LINE_END; past that, choke (see simulator.ts).
+            ts.eta = if phi <= best {
+                let x = (best - phi) / best;
+                peak * m::max(1.0 - 0.4 * x * x, 0.05)
+            } else if phi <= choke {
+                let x = (phi - best) / (choke - best);
+                peak - (peak - COMPRESSOR_LINE_END) * x * x
+            } else {
+                m::max(COMPRESSOR_LINE_END * (1.0 - (phi / choke - 1.0) / COMPRESSOR_CHOKE_FALL), peak * 0.05)
+            };
             (work, ts.t3, ts.eta, ts.p1)
         };
         let new_p = p1 * m::pow(1.0 + (eta * work) / (1005.0 * t1), 1.0 / k);

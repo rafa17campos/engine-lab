@@ -274,7 +274,7 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   vw_15etsi: { revLimit: 6500 },
   // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
   // GT1749V map (the wheel near choke at high rpm spins fast for little more pressure).
-  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [3000, 1.5e5], [3500, 1.35e5], [4000, 1.15e5], [4500, 1.05e5], [4800, 0.95e5]] },
+  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [4000, 1.5e5], [4500, 1.4e5], [4800, 1.3e5]] },
   honda_cbr600rr: { revLimit: 15000 },
   cosworth_ca2006: { revLimit: 20000 },
   cosworth_tj2005: { revLimit: 19500 },
