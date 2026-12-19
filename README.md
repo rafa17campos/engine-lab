@@ -123,23 +123,29 @@ tools used in industry before 1D gas dynamics):
   pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
   and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
   its tip speed (Euler work σU², so the rotor turns at its real speed) with an efficiency
-  that falls away from its best flow coefficient and collapses at choke. Each turbo picks one
-  of three compressor families, every one from a measured map: road with variable geometry
-  (Garrett GT1749V, backswept 49 mm wheel; Shaaban, Univ. Hannover dissertation 2004: σ 0.65,
-  peak 74 %, a wide map that chokes early), road petrol (Garrett GT2052 catalogue map: σ 0.70,
-  peak 77 %) and racing (Garrett G25-550: σ 0.64, peak 80 %, best flow and choke at higher flow
+  that falls away from its best flow coefficient to 58 % at the high-flow end of the measured
+  speed lines (where Garrett draws the choke line, Turbo Tech 103) and to nothing within 5 %
+  more flow past it (choke; the maps stop there, so that steepness is an estimate). Each
+  turbo picks one of three compressor families, every one from a measured map: road, wide
+  map (Garrett GT1749V, backswept 49 mm wheel; Shaaban, Univ. Hannover dissertation 2004:
+  σ 0.65, peak 74 %, built to hold boost on little air for low-rpm torque), road, high flow
+  (Garrett GT2052 catalogue map: σ 0.70, peak 77 %, its island and surge line at about 1.5
+  times the flow) and racing (Garrett G25-550: σ 0.64, peak 80 %, best flow and choke at higher flow
   coefficients, a 581 m/s burst tip and ball bearings, whose friction factor of one half is an
   estimate). The default follows the turbine: variable geometry or diesel takes the first,
-  otherwise the petrol one. The trim (inducer² / exducer², %) scales every flow of the map
-  against the measured wheel's. Each map's surge line, scaled to the wheel as a flow
+  otherwise the high-flow one. The trim (inducer² / exducer², %) scales every flow of the map
+  against the measured wheel's, so at a given pressure ratio the flow goes with the inducer
+  area: the presets take their real inducers (DW10's GTB1449VZL 36.4 / 49 mm, 1.4 TSI
+  31.3 mm, 1.5 eTSI 33.85 mm). The petrol presets take the wide map too: on the GT2052's,
+  the 1.4 TSI's full-load line sits past surge at 2000 rpm, which a production match never
+  does. Each map's surge line, scaled to the wheel as a flow
   coefficient m/(ρ₁a₁D²), flags operating points with too little air for the pressure ratio:
   the diagnosis calls it damage, the calibration keeps 5 % of flow clear of it. An optional
   air restrictor (the FIA/WRC style brida, a diameter in mm) sits before the compressor as a
   venturi into a small plenum: the throat chokes at sonic speed (Cd 0.98, the diffuser
   recovering 85 % of the throat's pressure drop), so above that flow the compressor draws
-  the plenum down and spins faster instead of passing more air. The DW10's own ECU tapers
-  its boost target above 3000 rpm (1.5 bar to 0.95 at 4800), keeping the measured map's tip
-  near 500 m/s. A PI controller drives the wastegate, or the
+  the plenum down and spins faster instead of passing more air. The DW10's own ECU holds
+  1.5 bar to 4000 rpm and tapers it to 1.3 at 4800, keeping the tip under 500 m/s. A PI controller drives the wastegate, or the
   vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
   (petrol pedal below half, or no target above ambient) it opens the bypass at the
   actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
@@ -217,10 +223,11 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.65 bar at 1500 rpm and the tip speed tapers it
-  from 2.25 bar at 2000 to 1.05 at 4800: 365 N·m at 1500, 439 at 2000, 104 kW (141 PS) at
-  3000, against 400-420 N·m and 185-190 PS for remaps of the real engine (which also keep
-  the torque down for the clutch and the dual-mass flywheel). The measured GT1749V map
-  chokes early, so the top end falls short already on the stock engine. While searching, a
+  from 2.33 bar at 2000 to 1.43 at 4800: 365 N·m at 1500, 445 at 2000, 118 kW (160 PS) at
+  3500-4000, against 400-420 N·m and 185-190 PS for remaps of the real engine (which also
+  keep the torque down for the clutch and the dual-mass flywheel, and run the turbo past
+  what it is built for; the 520 m/s here is the measured map's top speed line, not a maker's
+  figure). While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
@@ -363,8 +370,10 @@ and that a stock engine lands in the range of real naturally aspirated engines
   and surge line scaled by wheel size and trim, not the map of the actual part; fixed
   turbine efficiencies, a blade speed characteristic, no turbine housing heat loss. Surge is
   a line the diagnosis checks, not modelled flow: past it the simulated compressor still
-  holds its pressure. The efficiency falls on a parabola in the flow coefficient rather than
-  following the measured islands' shape. The restrictor is a choked venturi with a fixed
+  holds its pressure. The efficiency follows a parabola in the flow coefficient, through the
+  measured peak and 58 % at the lines' end, rather than the measured islands' shape. The
+  turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
+  170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an
   estimate. One exhaust
   collector, so twin-scroll pulse separation is not modelled.
@@ -433,9 +442,10 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−9 %) |
 | Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (216 @ 5000), 137 kW |
 | Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 90 N·m (96 @ 4500), 50 kW (−4 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 169 N·m @ 1500 (0.42 bar of boost), 232-243 N·m @ 2000-3500, 108 kW @ 5500-6000 (−2 %) |
-| VW EA211 evo 1.5 eTSI L4, Miller (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 214 N·m @ 1500 (spark 19° after TDC), 228-235 N·m @ 2500-3500, 102-103 kW @ 5500-6000 (−6 %) |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 204 N·m @ 1250 (0.67 bar of boost), 335-345 N·m @ 1500-2500, 98 kW @ 3000-3750 (−11 %: the measured GT1749V map chokes early, and the ECU's boost taper above 3000 rpm keeps the tip near 500 m/s) |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 170 N·m @ 1500 (0.44 bar of boost), 232-242 N·m @ 2000-3500, 111-112 kW @ 5500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 172 N·m @ 1500 (0.33 bar of boost), 250-252 N·m @ 2500-3500, 111-112 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 215 N·m @ 1500 (spark 18° after TDC), 236 N·m @ 2500-3500, 112 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 204 N·m @ 1250 (0.67 bar of boost), 335-345 N·m @ 1500-2500, 111 kW @ 3750 |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
@@ -445,8 +455,9 @@ Naturally aspirated road cars land within about ±5 % on their base calibration,
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
 goes from 185 to 207 N·m.
-The turbo petrol engines are 5-10 % low on their torque plateau: the knock model is
-pessimistic at low rpm, so knock control retards the spark to after TDC. The 1.4 TSI's
+The 1.4 TSI and the evo2 are 3-7 % low on their torque plateau: the knock model is
+pessimistic at low rpm, so knock control retards the spark to after TDC. The wastegate
+engines (1.4 TSI, first evo) spool late, with a third to half of their boost at 1500 rpm. The 1.4 TSI's
 boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
