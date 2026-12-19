@@ -6,6 +6,7 @@
 #   CF_CUSTOM_DOMAIN=engine.example.com   (optional; its zone must be on the same account)
 #   CLOUDFLARE_ACCOUNT_ID=...
 #   CLOUDFLARE_API_TOKEN_FILE=~/.config/cloudflare/token
+#   VITE_SOURCE_URL=https://github.com/you/engine-lab   (optional; the AGPL source link)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/engine-sim/cloudflare.env"
@@ -13,6 +14,7 @@ conf="${XDG_CONFIG_HOME:-$HOME/.config}/engine-sim/cloudflare.env"
 # shellcheck disable=SC1090
 source "$conf"
 export CLOUDFLARE_ACCOUNT_ID
+[ -n "${VITE_SOURCE_URL:-}" ] && export VITE_SOURCE_URL
 export CLOUDFLARE_API_TOKEN="$(cat "${CLOUDFLARE_API_TOKEN_FILE/#\~/$HOME}")"
 export WRANGLER_SEND_METRICS=false
 npm run build

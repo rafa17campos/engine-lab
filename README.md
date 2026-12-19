@@ -5,6 +5,37 @@ affect the cycle, torque, power, efficiency and knock, for petrol and diesel eng
 browser: React UI, physics in Web Workers. The physics core is written twice: the
 TypeScript reference (`src/core`) and a Rust port compiled to WebAssembly
 (`rust/engine-core`), which the app runs; both give the same numbers bit for bit.
+There is no server: everything, the optional chat assistant included, runs in the page.
+
+## What you can do
+
+Pick a preset (real engines, from a 500 cc single to Formula 1 V8, V10 and V12) or set every
+parameter in the sidebar: geometry and cylinder layout, valves and cams, pipes, turbo,
+fuel and injection, EGR, aftertreatment, ECU. Engines export and import as JSON files. In
+English or Spanish. The tabs:
+
+- **Cycle**: one operating point in detail: the p-V diagram against the textbook cycles,
+  cylinder pressure, valve lift, combustion progress, gas temperatures, the pressure waves
+  in the runners, the plausibility checks. Three drawings follow the crank: a cutaway of
+  one cylinder, the whole engine (crankpins, the firing diagram, any cylinder enlarged)
+  and the gas path from air filter to tailpipe; click a part for its figures and settings.
+- **Dyno**, **Spark sweep**, **Turbo response** (pedal step, turbo lag), **Energy** (where
+  the fuel goes), **Emissions**, **Textbook vs reality** (the loss ladder from the ideal
+  cycle), **Balance** (free forces and moments, crank torque).
+- **ECU**: the maps as editable heat maps, live readouts, and automatic calibration for a
+  goal (economy, power, stage 1), with precalculated results for the presets.
+- **Live pedal**: the engine with free speed, cycle by cycle, against a car in gear or in
+  neutral, with gear changes and six gearbox types, played back with sound.
+- **Performance & economy**: 0-100 km/h, elasticity, top speed, and routes (WLTP, NEDC, a
+  mountain pass, a cruise, a circuit) driven three ways for consumption, CO₂ and
+  pollutants; the drive can be listened to.
+- **Diagnosis**: what would stop or break the engine across its speed range, and a
+  repair assistant that tries a tuner's changes and keeps those that help.
+
+From the header, **Design** sizes a new engine from what it is for and the power wanted,
+explaining each decision. The **chat assistant** (bring your own Anthropic or OpenRouter
+key; it stays in the browser and goes only to that provider) uses the same tools: it reads
+and changes the engine, simulates points, diagnoses, repairs, edits ECU maps and designs.
 
 ## Physics
 
@@ -186,7 +217,7 @@ tools used in industry before 1D gas dynamics):
   (on an engine without a turbo half pedal fills almost as much as full). Every cell is
   then run again with the assembled maps, so the before/after shown is what applying
   them gives.
-- **Road test** (`src/core/drive.ts`): the engine with free speed, cycle by cycle with
+- **Live pedal** (`src/core/drive.ts`, the road test): the engine with free speed, cycle by cycle with
   the full model. Each cycle's brake torque speeds the crankshaft up against a car in
   one gear (rolling resistance, aerodynamic drag, the car's mass seen through the
   gearing) or against nothing in neutral. The ECU adds idle speed control (a PI loop on
@@ -245,6 +276,20 @@ tools used in industry before 1D gas dynamics):
   the peak mean cylinder gas, the peak burned gas behind the flame (spark engines; the
   diesel flame for diesels), the exhaust manifold (mean) and the walls (a setting). The
   Cycle tab shows the same list for its point.
+- **Repair assistant** (`src/core/repair.ts`, Diagnosis tab): for each problem found, the
+  changes a tuner would try (compression, octane, intercooler, boost, full-pedal mixture,
+  spark or injection timing, turbo sizes, rev limit, overlap, EGR, valve and rod geometry),
+  each simulated over the full-pedal range. Greedy: at each step it keeps the change that
+  leaves the engine best (problems weighted by severity and by how many speeds they show
+  at, less the power lost), if it helps. The steps are shown with before, after and why;
+  applying them replays them as rules on the engine being edited.
+- **Design from scratch** (`src/core/design.ts`): from a use (city, sporty, turbo petrol,
+  turbo diesel, sports motorcycle, racing) and a power, rules of thumb size the engine:
+  power per litre, cylinder size and count, bore/stroke, the rev limit from mean piston
+  speed, rod ratio, compression for the fuel, valves to the bore, cam timings, runners
+  tuned to the peak-power speed, the turbo to the airflow. Each decision says why it suits
+  this engine. The draft is simulated and resized (up to twice) if its power is more than
+  5 % off, then the repair assistant fixes what would stop or break it.
 - **Slow points explain themselves** (`src/core/settling.ts`): `run` logs every cycle
   (mean effective pressure, air, turbo speed and wastegate, knock retard) and reports it live.
   Past 40 cycles the app shows what is still moving: a turbo spooling up or coasting down
@@ -298,9 +343,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
   the cylinder at 60° after intake TDC and evaporates it at once. No spray, no
   wall film, no stratified charge. 'Ideal' mode keeps the premixed-vapour
   textbook assumption.
-- No dissociation in burned gas (peak temperatures slightly high).
-- One turbocharger, no maps: fixed peak efficiencies, a parabolic choke and blade
-  speed characteristic, no turbine housing heat loss. Surge is a line the diagnosis
+- No dissociation in the single zone's energy balance (peak temperatures slightly high);
+  it is only estimated for the emissions and the flame temperatures they use.
+- One turbocharger, no full maps: the compressor's work coefficient and surge line come
+  from one measured map (the GT1749V's) scaled by wheel size; otherwise fixed peak
+  efficiencies, a parabolic choke and blade speed characteristic, no turbine housing heat loss. Surge is a line the diagnosis
   checks, not modelled flow: past it the simulated compressor still holds its pressure.
   The efficiency island is wider than the measured GT1749V's, which chokes near a flow
   coefficient m/(ρ₁UD²) of 0.10 against 0.19 here: at high rpm the model passes more air. One exhaust
@@ -340,13 +387,13 @@ and that a stock engine lands in the range of real naturally aspirated engines
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
-- Road test: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
+- Live pedal: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
   (no shunt). Fuel mixed upstream (port or ideal vapour) is carried from the throttle,
   so a fuel cut is modelled as no combustion rather than as an empty intake.
 - Speed: with the Rust/Wasm core one engine cycle costs about 20 ms (single cylinder),
   40-50 ms (four cylinders, turbo or not) and 90-135 ms (Formula 1 V8-V12) on one core,
   whatever the rpm (1440 RK4 steps of 0.5°); the TypeScript simulator takes about three
-  times as long. A road test is therefore around real time for the single, up to 2×
+  times as long. The live pedal is therefore around real time for the single, up to 2×
   slower for the four-cylinder cars and 5-13× for the Formula 1 engines.
   An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
   event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
@@ -397,8 +444,9 @@ these engines; the presets use typical values.
 
 ## Routes: the fast model
 
-Whole trips (the WLTP and NEDC cycles, a mountain pass, a steady cruise) take hours with
-the full model, so the Routes tab drives on a learned map instead (`src/core/engineMap.ts`,
+Whole trips (the WLTP and NEDC cycles, a mountain pass, a steady cruise, laps of a
+circuit) take hours with the full model, so the Performance & economy tab drives on a
+learned map instead (`src/core/engineMap.ts`,
 `roadSim.ts`, `routes.ts`):
 
 - **Learning.** The full model, ECU active, at the idle speed (850 rpm, 9 % of the rev limit on
@@ -413,13 +461,25 @@ the full model, so the Routes tab drives on a learned map instead (`src/core/eng
   looking ahead to brake for slower stretches; among the gears that keep the engine above
   lugging, below 88 % of the rev limit and with 15 % torque in reserve (1.5 s between
   shifts), the highest (normal driver), the one that burns least for the power asked for
-  right now (eco, from the map) or the highest above 55 % of the rev limit (sport). Every
-  route is driven all three ways and compared: eco is within about 1 % of the normal driver
+  right now (eco, from the map) or the highest above 55 % of the rev limit (sport, which
+  changes up later the harder the pedal is pressed, up to 97 % of the limit flat out, and
+  on a road aims at its own plan: flat out up to each limit, braking at 4 m/s²). When the
+  car is faster than any gear can carry below the rev limit, it stays in top gear on the
+  limiter. Every route is driven all three ways and compared: eco is within about 1 % of the normal driver
   (changing up early already keeps the engine at low speed and wide throttle, where it
   pumps and rubs least), sport burns 15–60 % more; clutch slip at launch, idle in neutral when stopped, overrun fuel cut, brakes for
   the rest. Turbo engines get a first-order spool state between the immediate and the full
   torque. Drag uses the standard atmosphere at the route's altitude; naturally aspirated
   engines scale with ambient pressure, turbo engines are taken to make it up.
+- **Circuit.** Straights, each followed by a corner (radius and angle), for a number of laps
+  with no speed limit. Corner speeds and braking come from the tyres' grip and the
+  downforce, m v²/R = μ (m g + ½ ρ C_L A v²): the normal and eco drivers use 0.4 of the
+  grip, the sport driver 95 % and flat out. Standing start, flying laps, lap times and the
+  best lap.
+- **Listening.** The drive plays in real time: full-pedal cycles of the full model at the
+  map's speeds give the exhaust pulses (once per engine, on the worker pool), scaled along
+  the route by the air the map gives at each moment, with its exhaust temperature and
+  boost. A click on any chart plays from there.
 - **Outputs.** l/100 km, CO₂ from the fuel's carbon, pollutants in mg/km, per phase, and the
   operating points over the efficiency map.
 - **Performance** (`performance.ts`), in milliseconds from the map: 0–100 km/h, the standing
@@ -428,7 +488,8 @@ the full model, so the Routes tab drives on a learned map instead (`src/core/eng
   map's turbo lag, launch with the clutch slipping at the speed of most torque, changes up
   at the best points with 0.3 s of no drive, and the tyres passing at most a share of the
   weight (0.6 for a car, 0.9 for a motorcycle: wheelspin and wheelie). The vehicles are
-  generic (compact, city car, diesel saloon, motorcycle, Formula 1) except the 1.5 eTSI's, a
+  generic (compact, city car, diesel saloon, motorcycle, two Formula 1 cars with tyre grip
+  1.4 and 4 m² of downforce area) except the 1.5 eTSI's, a
   Cupra León ST 1.5 eTSI 150 DSG (2023): 1441 kg, 225/40 R18, DQ200 seven-speed ratios, drag
   area fitted to the 216 km/h top speed. It gives 0–100 km/h in 9.4 s (published 8.9), 215 km/h
   and 5.93 l/100 km, 136 g/km on the WLTP (published 6.1, 137 g/km; no mild hybrid in the model).
@@ -449,29 +510,41 @@ src/core/        physics, no UI dependencies
   thermo/          species data, fuels, gas mixture model
   models/          swappable submodels (combustion, heat transfer, friction, knock)
   engines/         engine presets (data)
+  config.ts        EngineConfig, the parameters and their defaults
+  geometry.ts      slider-crank kinematics; valves.ts lift curves; flow.ts restrictions
   simulator.ts     volume network, ODE system, cycle convergence
+  emissions.ts     NO, CO, HC, soot; catalyst and particulate filter
+  settling.ts      what a slow point is still doing (turbo spool, knock search…)
   ideal.ts         ideal cycles and loss ladder
   analysis.ts      dyno sweep, spark sweep, pedal step (turbo lag)
   ecu.ts           ECU maps, knock control, default calibration
+  calibrate.ts     automatic ECU calibration for a goal
+  diagnostics.ts   plausibility checks of a point and of the full-pedal range
+  repair.ts        the repair assistant: a tuner's changes, kept when they help
+  design.ts        an engine designed from its use and power
   layout.ts        inline, V and boxer: banks and the firing the crank gives
   balance.ts       free forces and moments, crank torque and speed swing
   drive.ts         road test: free engine speed against a vehicle or in neutral
   engineMap.ts     the fast model: maps learned from the full model
   roadSim.ts       routes driven on the map: driver, gear strategies, brakes, consumption
   performance.ts   0–100, 400 m, 80–120, top speed and gradeability from the map
-  routes.ts        WLTP, NEDC, mountain pass and cruise routes (wltc.ts: the WLTC trace)
+  routes.ts        WLTP, NEDC, mountain pass, cruise and circuit routes (wltc.ts: the WLTC trace)
   backend.ts       picks the simulator: Rust/Wasm when loaded, TypeScript otherwise
   wasmSim.ts       the Rust simulator behind the EngineSimulator API (JSON across the boundary)
   wasm/            the compiled core (scripts/build-wasm.sh)
 rust/engine-core/ the Rust port of simulator.ts and its models, same operations in the same order
 public/maps/     learned maps of the presets
-src/ui/          React app, workers (the dyno sweep is split across a pool), charts, translations (en, es)
+public/calibrations/  precalculated ECU calibrations of the presets, one per goal
+src/ui/          React app, workers (sweeps and calibration split across a pool), charts, drawings,
+                 sound, translations (en, es)
+  chat/            the chat assistant: providers (Anthropic, OpenRouter) and its tools on the app
+scripts/         map learning, preset calibration, checks and benchmarks (npx tsx scripts/<name>.ts)
 tests/           vitest
 ```
 
 New engines are configs (`EngineConfig`), new physics are new components or
 models. Roadmap: a crossover pipe between the banks, twin turbos, pilot injection,
-live driving on the fast model, real routes from a GPS track.
+driving live on the fast model, real routes from a GPS track.
 
 ## Development
 
@@ -481,8 +554,12 @@ npm run dev        # http://localhost:5173
 npm test           # includes the Rust/TypeScript parity test (tests/wasm.test.ts)
 npm run build:wasm # Rust → src/core/wasm (needs rustup target wasm32-unknown-unknown)
 npm run build      # build:wasm + type check + bundle
-scripts/publish-local.sh   # build and copy dist/ to PUBLISH_DIR (or ~/.config/engine-sim/publish-dir)
+scripts/publish-local.sh       # build and copy dist/ to PUBLISH_DIR (or ~/.config/engine-sim/publish-dir)
+scripts/publish-cloudflare.sh  # build and deploy as a static Cloudflare Worker (settings: see its header)
 ```
+
+Notes for contributors and coding agents (the rules that keep the two cores and the shipped
+maps consistent) are in [AGENTS.md](AGENTS.md).
 
 The Rust core imports `exp`, `log`, `pow`, `sin`, `cos` and `cbrt` from JavaScript's
 `Math` (feature `js-math`): that is what makes it bit-identical to the TypeScript
