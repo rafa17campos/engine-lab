@@ -152,7 +152,10 @@ export const VW_14TSI: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(25), maxLift: mm(8.5), open: 40, close: 5, cd: 0.65 },
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(50), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'petrol' },
+  // Compressor inducer 31.3 mm (catalogue data for the IHI turbo): trim 61 on the 40 mm wheel.
+  // The wide road map: on the GT2052's the full-load line at 2000 rpm sits past surge, which a
+  // production match never does.
+  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'vgt', compressorTrim: 61 },
   fuel: { ...base.fuel, injection: 'direct' },
   // Fast-burning high-tumble chamber; at full boost and low rpm the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -177,7 +180,8 @@ export const VW_15ETSI: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(24.5), maxLift: mm(8.5), open: 40, close: 5, cd: 0.65 },
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(50), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, variableGeometry: true, compressor: 'vgt' },
+  // Compressor inducer 33.85 mm (catalogue data): trim 65 on the 42 mm wheel.
+  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, variableGeometry: true, compressor: 'vgt', compressorTrim: 65 },
   fuel: { ...base.fuel, injection: 'direct' },
   // Knock-limited at full boost and mid rpm: the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
