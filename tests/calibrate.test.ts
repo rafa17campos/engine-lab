@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { cloneConfig } from '../src/core/config';
+import { PRESETS } from '../src/core/engines/presets';
+import { assembleEcu, calibrateCell, CellResult, withinLimits } from '../src/core/calibrate';
+import { lookup1D, lookup2D } from '../src/core/ecu';
+import { simulate } from '../src/core/backend';
+
+const sr500 = PRESETS.yamaha_sr500;
+
+describe('ECU calibration', () => {
+  it('finds spark and mixture for power at full pedal that do at least as well, within the limits', () => {
+    const c = calibrateCell(sr500, 4000, 1, 'power');
+    expect(c.after.ok).toBe(true);
+    expect(c.after.torque).toBeGreaterThanOrEqual(c.before.torque * 0.999);
+    expect(c.lambda!).toBeLessThan(1);
+  }, 300000);
+
+  it('keeps lambda 1 for economy with a catalyst', () => {
+    const e = cloneConfig(sr500);
+    e.aftertreatment = { ...(e.aftertreatment ?? { filter: false, sootLoad: 0 }), catalyst: true };
+    const c = calibrateCell(e, 3000, 0.2, 'economy');
+    expect(c.lambda).toBe(1);
+    expect(c.after.ok).toBe(true);
+  }, 300000);
+
+  it('does not count an engine on overrun as out of the limits, nor make it rich', () => {
+    const c = calibrateCell(sr500, 7000, 0.06, 'economy');
+    expect(c.before.torque).toBeLessThan(0);
+    expect(c.after.ok).toBe(true);
+    expect(c.lambda!).toBeGreaterThanOrEqual(1);
+  }, 300000);
+
+  it('puts the cells into the maps along charge, on their own axes', () => {
+    const cell = (pedal: number, charge: number, spark: number, lambda: number): CellResult => ({
+      rpm: 3000, pedal, charge, spark, lambda, before: { torque: 1, bsfc: 1, ok: true }, after: { torque: 1, bsfc: 1, ok: true },
+    });
+    const ecu = assembleEcu(sr500, [], [cell(0.1, 0.3, 30, 1.04), cell(1, 0.9, 20, 0.9)]);
+    expect(ecu.spark!.x).toEqual(sr500.ecu!.spark!.x);
+    // On the rows: held flat below the lightest cell, interpolated in charge between cells.
+    expect(lookup2D(ecu.spark!, 3000, 0.2)).toBe(30);
+    expect(lookup2D(ecu.spark!, 3000, 0.6)).toBe(25);
+    // Mixture: part pedal into the lambda map, full pedal into the enrichment map only.
+    expect(lookup2D(ecu.lambda!, 3000, 1.2)).toBe(1.04);
+    expect(lookup1D(ecu.enrich!, 3000)).toBe(0.9);
+    expect(lookup1D(ecu.enrich!, 6000)).toBe(0.9);
+    expect(lookup1D(ecu.enrich!, 2000)).toBe(1);
+    // Other speeds keep their values.
+    expect(lookup2D(ecu.spark!, 5000, 0.6)).toBe(lookup2D(sr500.ecu!.spark!, 5000, 0.6));
+  });
+
+  it('does not hold what only the hardware decides (piston speed) against the maps', () => {
+    const e = cloneConfig(PRESETS.cosworth_ca2006);
+    e.operating = { rpm: 19000, throttle: 1 };
+    const r = simulate(e, { trace: false });
+    expect(r.meanPistonSpeed).toBeGreaterThan(25);
+    expect(withinLimits(e, r)).toBe(true);
+  }, 300000);
+
+  it('judges limits as the diagnosis does: a knocking point is out', () => {
+    const e = cloneConfig(sr500);
+    e.ecu = { ...e.ecu!, spark: undefined, knockControl: false };
+    e.combustion.sparkAdvance = 45;
+    e.operating = { rpm: 2000, throttle: 1 };
+    const r = simulate(e, { trace: false });
+    expect(r.knock.occurs).toBe(true);
+    expect(withinLimits(e, r)).toBe(false);
+  });
+});

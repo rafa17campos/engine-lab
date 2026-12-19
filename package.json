@@ -1,0 +1,33 @@
+{
+  "name": "engine-sim",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build:wasm": "scripts/build-wasm.sh",
+    "build": "scripts/build-wasm.sh && tsc && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc"
+  },
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "i18next": "^27.2.12",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "uplot": "^1.6.32"
+  },
+  "private": true
+}

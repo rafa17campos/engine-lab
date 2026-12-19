@@ -1,0 +1,377 @@
+//! Engine description, read from the same JSON as the TypeScript `EngineConfig`
+//! (src/core/config.ts) and the simulation options. SI units, crank angles in degrees.
+
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ValveSpec {
+    pub count: f64,
+    pub diameter: f64,
+    pub max_lift: f64,
+    pub open: f64,
+    pub close: f64,
+    pub cd: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cylinders {
+    pub count: usize,
+    pub bore: f64,
+    pub stroke: f64,
+    pub rod_length: f64,
+    pub compression_ratio: f64,
+    pub firing_order: Vec<usize>,
+    pub layout: Option<Layout>,
+}
+
+/// In line, V or boxer, and the crankshaft (see layout.rs).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    pub kind: String,
+    pub bank_angle: Option<f64>,
+    pub crank: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Intake {
+    pub plenum_volume: f64,
+    pub throttle_diameter: f64,
+    pub runner_length: Option<f64>,
+    pub runner_diameter: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exhaust {
+    pub plenum_volume: f64,
+    pub tailpipe_diameter: f64,
+    pub runner_length: Option<f64>,
+    pub runner_diameter: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Egr {
+    pub opening: f64,
+    pub diameter: f64,
+    pub cooled: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Aftertreatment {
+    pub catalyst: bool,
+    pub filter: bool,
+    pub soot_load: f64,
+    pub scr: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Turbo {
+    pub enabled: bool,
+    pub boost: f64,
+    pub turbine_diameter: f64,
+    pub compressor_diameter: f64,
+    pub intercooler: bool,
+    pub variable_geometry: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Knock {
+    pub delay_multiplier: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Injection {
+    Vapour,
+    Port,
+    Direct,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FuelSpec {
+    pub id: String,
+    pub equivalence_ratio: f64,
+    pub octane: f64,
+    pub injection: Option<Injection>,
+    pub cetane: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diesel {
+    pub injection_start: f64,
+    pub rail_pressure: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CombustionModel {
+    Wiebe,
+    Instant,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Combustion {
+    pub model: CombustionModel,
+    pub spark_advance: f64,
+    pub burn_duration: f64,
+    pub wiebe_a: f64,
+    pub wiebe_m: f64,
+    pub efficiency: f64,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum HeatTransferModel {
+    Woschni,
+    Adiabatic,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeatTransfer {
+    pub model: HeatTransferModel,
+    pub wall_temperature: f64,
+    pub multiplier: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Friction {
+    pub a: f64,
+    pub b: f64,
+    pub c: f64,
+    pub d: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Ambient {
+    pub pressure: f64,
+    pub temperature: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Operating {
+    pub rpm: f64,
+    pub throttle: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Map1D {
+    pub x: Vec<f64>,
+    pub z: Vec<f64>,
+}
+
+/// `z[j][i]` is the value at `x[i]`, `y[j]`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Map2D {
+    pub x: Vec<f64>,
+    pub y: Vec<f64>,
+    pub z: Vec<Vec<f64>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EcuConfig {
+    pub enabled: bool,
+    pub spark: Option<Map2D>,
+    pub lambda: Option<Map2D>,
+    pub enrich: Option<Map1D>,
+    pub egr: Option<Map2D>,
+    pub cam_intake: Option<Map2D>,
+    pub cam_exhaust: Option<Map2D>,
+    pub boost: Option<Map1D>,
+    pub injection: Option<Map2D>,
+    pub smoke: Option<Map1D>,
+    /// Absent reads as off, as in the TypeScript (undefined is falsy).
+    #[serde(default)]
+    pub knock_control: bool,
+    pub rev_limit: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineConfig {
+    pub cylinders: Cylinders,
+    pub intake_valve: ValveSpec,
+    pub exhaust_valve: ValveSpec,
+    pub intake: Intake,
+    pub exhaust: Exhaust,
+    pub vvt: Option<Vvt>,
+    pub egr: Option<Egr>,
+    pub aftertreatment: Option<Aftertreatment>,
+    pub turbo: Option<Turbo>,
+    pub knock: Option<Knock>,
+    pub fuel: FuelSpec,
+    pub diesel: Option<Diesel>,
+    pub combustion: Combustion,
+    pub heat_transfer: HeatTransfer,
+    pub friction: Friction,
+    pub ambient: Ambient,
+    pub operating: Operating,
+    pub ecu: Option<EcuConfig>,
+}
+
+impl EngineConfig {
+    pub fn turbo_on(&self) -> bool {
+        self.turbo.as_ref().map_or(false, |t| t.enabled)
+    }
+}
+
+/// A number from the TypeScript side, which writes the non-finite ones as "NaN",
+/// "Infinity" or "-Infinity" (JSON has no such numbers); null reads as NaN.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Lenient {
+    Num(f64),
+    Str(String),
+    Null(()),
+}
+
+fn lenient(v: Lenient) -> f64 {
+    match v {
+        Lenient::Num(x) => x,
+        Lenient::Str(s) if s == "Infinity" => f64::INFINITY,
+        Lenient::Str(s) if s == "-Infinity" => f64::NEG_INFINITY,
+        _ => f64::NAN,
+    }
+}
+
+fn de_f64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Lenient::deserialize(d).map(lenient)
+}
+
+fn de_f64s<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
+    Vec::<Lenient>::deserialize(d).map(|v| v.into_iter().map(lenient).collect())
+}
+
+fn de_opt_f64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Option::<Lenient>::deserialize(d).map(|v| v.map(lenient))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Vvt {
+    pub intake: f64,
+    pub exhaust: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct WarmTurbo {
+    #[serde(deserialize_with = "de_f64")]
+    pub omega: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub actuator: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub integral: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub flow: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarmEcu {
+    #[serde(deserialize_with = "de_f64")]
+    pub retard: f64,
+    #[serde(default, deserialize_with = "de_opt_f64")]
+    pub charge: Option<f64>,
+    #[serde(default, deserialize_with = "de_opt_f64")]
+    pub egr_valve: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct WarmStart {
+    #[serde(deserialize_with = "de_f64s")]
+    pub gas: Vec<f64>,
+    #[serde(deserialize_with = "de_f64s")]
+    pub temperatures: Vec<f64>,
+    pub turbo: Option<WarmTurbo>,
+    pub ecu: Option<WarmEcu>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimulationOptions {
+    pub step: Option<f64>,
+    pub max_cycles: Option<u32>,
+    pub min_cycles: Option<u32>,
+    pub tolerance: Option<f64>,
+    pub trace: Option<bool>,
+    pub warm_start: Option<WarmStart>,
+    pub transient: Option<bool>,
+    /// Adaptive step (Dormand-Prince 5(4)) with this relative tolerance instead of fixed RK4.
+    pub adaptive: Option<f64>,
+    /// Largest adaptive step, deg (default 3).
+    pub max_step: Option<f64>,
+}
+
+pub use crate::layout::firing_offsets;
+
+pub const CATALYST_VOLUME_RATIO: f64 = 1.0;
+pub const FILTER_VOLUME_RATIO: f64 = 1.2;
+pub const PORT_AIR_SHARE: f64 = 0.3;
+pub const DIRECT_INJECTION_ANGLE: f64 = 420.0;
+pub const FUEL_TEMPERATURE: f64 = 320.0;
+pub const DEFAULT_DIESEL_INJECTION: (f64, f64) = (6.0, 1600e5);
+
+pub mod turbo_data {
+    pub const COMPRESSOR_EFFICIENCY: f64 = 0.74;
+    /// Efficiency island, work coefficient: see TURBO_DATA in src/core/config.ts.
+    pub const COMPRESSOR_BEST_FLOW: f64 = 0.068;
+    pub const COMPRESSOR_CHOKE_FLOW: f64 = 0.187;
+    pub const COMPRESSOR_SLIP: f64 = 0.65;
+    pub const TURBINE_PEAK_EFFICIENCY: f64 = 0.72;
+    pub const OPTIMUM_BLADE_SPEED_RATIO: f64 = 0.7;
+    /// Variable geometry: peak efficiency and best blade speed ratio by vane position (see TS).
+    pub const VGT_BEST_POSITION: f64 = 0.6;
+    pub const VGT_EFFICIENCY_FALL_CLOSED: f64 = 0.7;
+    pub const VGT_EFFICIENCY_FALL_OPEN: f64 = 1.0;
+    pub const VGT_BSR_CLOSED: f64 = 0.44;
+    pub const VGT_BSR_SLOPE: f64 = 0.4;
+    pub const TURBINE_WHEEL_RATIO: f64 = 0.9;
+    /// Bearing friction, P = k omega^2, for a 45 mm compressor wheel (scales with its area).
+    pub const BEARING_LOSS45: f64 = 1.0e-6;
+    pub const INERTIA45: f64 = 1.2e-5;
+    pub const CONTROL_GAIN: f64 = 2.0;
+    pub const CONTROL_TIME: f64 = 0.3;
+    pub const ACTUATOR_STROKE: f64 = 0.3;
+    pub const INTERCOOLER_EFFECTIVENESS: f64 = 0.75;
+    pub const WASTEGATE_RATIO: f64 = 1.2;
+    pub const PEDAL_SPLIT: f64 = 0.5;
+    pub const MIN_VANE_OPENING: f64 = 0.35;
+    pub const OPEN_LOOP_BELOW: f64 = 5000.0;
+    pub const START_TIP_SPEED: f64 = 15.0;
+}
+
+pub mod diesel_data {
+    pub const NOZZLE_AREA_PER_VOLUME: f64 = 1.9e-4;
+    pub const NOZZLE_CD: f64 = 0.75;
+    pub const IDLE_SHARE: f64 = 0.12;
+    pub const FULL_PEDAL_FROM: f64 = 0.85;
+    pub const FULL_PEDAL_TO: f64 = 0.95;
+    pub const FULL_PEDAL_FUEL: f64 = 2.0;
+    pub const PREMIXED_DURATION: f64 = 0.5e-3;
+    pub const PREMIXED_WIEBE_A: f64 = 5.0;
+    pub const PREMIXED_WIEBE_M: f64 = 2.0;
+    pub const TURBULENCE_SHARE: f64 = 0.2;
+    pub const SPRAY_LAMBDA: f64 = 1.4;
+    pub const SWIRL_RATIO: f64 = 4.0;
+    pub const MIXING: f64 = 2.0;
+    pub const DISSIPATION: f64 = 0.3;
+    pub const FLAME_RESIDENCE: f64 = 0.12e-3;
+    pub const SOOT_FORMATION: f64 = 14.0;
+    pub const SOOT_OXIDATION: f64 = 2000.0;
+    pub const SOOT_FORMATION_ENERGY: f64 = 52335.0;
+    pub const SOOT_OXIDATION_ENERGY: f64 = 58615.0;
+    pub const FILTER_EFFICIENCY: f64 = 0.99;
+    pub const SCR_CONVERSION: f64 = 0.92;
+    pub const SCR_LIGHT_OFF: f64 = 500.0;
+}

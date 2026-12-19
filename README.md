@@ -1,0 +1,509 @@
+# Engine lab
+
+An interactive four-stroke engine simulator for learning how engine parameters
+affect the cycle, torque, power, efficiency and knock, for petrol and diesel engines. Runs entirely in the
+browser: React UI, physics in Web Workers. The physics core is written twice: the
+TypeScript reference (`src/core`) and a Rust port compiled to WebAssembly
+(`rust/engine-core`), which the app runs; both give the same numbers bit for bit.
+
+## Physics
+
+A 0D, crank-angle-resolved model (the same family as the "quasi-dimensional"
+tools used in industry before 1D gas dynamics):
+
+- **Network of gas volumes**: fixed-state reservoirs, intake/exhaust plenums and
+  cylinders, joined by compressible-flow restrictions (throttle, valves,
+  tailpipe). Each volume stores species masses and absolute internal energy, and
+  the whole system is integrated with RK4 in crank angle (0.5° step: results match
+  0.1° within 0.05 %). The step is also capped at 60 µs, so it shortens below
+  ~1400 rpm: at 0.5° and 1000 rpm the turbocharged engines diverged. A step check at
+  full load (0.25° against 0.5°) agrees within 0.5 % on every preset tried except the
+  TJ2005 V10 at 4900 rpm, far below its working range, where 0.25° gives 8 % more
+  torque (a strong runner resonance; that point is not step-converged).
+- **Cylinder layout**: in line, V (any bank angle) or boxer. The firing comes from the
+  geometry: a cylinder is at TDC when its crankpin points along its own axis, and the cam
+  picks one of every two such passes (the most even choice). With split crankpins the engine
+  fires evenly in its firing order at any V angle; with shared pins (one per pair, laid out
+  as an in-line crank of half the cylinders) it fires evenly only at the angle that suits
+  the crank, otherwise unevenly (a 90° V-twin at 270°/450°, a 90° V6 at 90°/150°, a 90° V10
+  at 54°/72°/90°); a V8 can also have the cross-plane crank. Two banks get two exhaust
+  collectors (see the limitations).
+- **Balance** (its own tab, computed from the run, not part of the cycle): free forces and
+  moments of the reciprocating masses (piston, pin, rings and a third of the rod, estimated
+  from bore and stroke or typed in), first and second order, each split into the vector
+  turning with the crank (crank counterweights cancel it) and the one turning against it
+  (a balance shaft at crank speed; the second order needs shafts at twice crank speed).
+  Rotating masses are taken as fully counterweighted, cylinders 1.25 bores apart. It gives
+  the textbook results: an inline four's 4λ second-order force, an inline three's √3
+  rocking couple, a cross-plane V8's √10 first-order couple, a flat-plane V8's 4√2·λ
+  second-order force, nothing for an inline six or a 60° V12. Crank torque over a cycle,
+  gas plus piston inertia, from cylinder 1's pressure shifted to each cylinder, and the
+  speed swing it gives, δ = ΔE / (J ω²). The tab leads with what two engine mounts, one at each
+  end of the block, feel over a turn (counterweights fitted): both pushed together is a free
+  force, one against the other a free moment, so an inline three's zero free force with its
+  rocking couple is plain to see.
+- **Thermodynamics**: NASA 7-coefficient polynomials (GRI-Mech 3.0) with
+  *absolute* enthalpies, so combustion heat appears from composition changes and
+  energy is conserved by construction. The LHV is derived, not assumed.
+- **Combustion**: Wiebe burn law. Duration scales with engine speed and with the
+  Metghalchi-Keck laminar flame speed (λ, temperature, pressure, residual gas).
+  Lean, stoichiometric and rich products (water-gas shift equilibrium).
+- **Diesel (compression ignition)**: a C12H23 surrogate (LHV 42.85 MJ/kg as liquid).
+  No throttle: the pedal asks for a share of the full-load fuel of the engine as configured
+  (its boost and smoke limit), rising to twice that from 85 % to 95 % pedal, and a smoke
+  limiter caps it to the measured air (λ ≥ the ECU's smoke map; air blown through to the
+  exhaust, by an EGR valve held open with the intake above the exhaust, fools it, so the smoke
+  warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then): at full pedal the limiter
+  sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
+  real driver's-wish map. Common-rail injection from the start of injection at a
+  nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size). Ignition when the
+  Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T) reaches 1. Watson's
+  share of the fuel injected during the delay burns as a premixed spike; the rest burns
+  as fast as the spray mixes (Chmela-Orthaber style: turbulent kinetic energy from the
+  jet plus port swirl, over the chamber size), slowed by the O2 the burned gas no
+  longer has. Emissions: thermal NO in the products of a stoichiometric spray flame at
+  its adiabatic temperature (with dissociation) that mix away within ~0.1 ms; Hiroyasu
+  soot formation and oxidation; oxidation catalyst, particulate filter and SCR.
+- **Miller cycle**: an intake that closes before BDC (negative closing angle) is just
+  valve timing; the model handles it like any other.
+- **Wall heat**: Woschni correlation (or adiabatic).
+- **Friction**: Chen-Flynn FMEP.
+- **Knock**: Livengood-Wu integral with the Douaud-Eyzat autoignition delay.
+- **Runners**: each intake and exhaust runner is split into lumped segments joined
+  by links that integrate the momentum equation (wall friction, sonic mass-flux
+  limit). Ram and wave tuning appear: runner length moves the torque peak.
+- **EGR**: exhaust plenum to intake plenum through a valve and an optional cooler; with
+  the ECU on, a loop moves the valve each cycle to hold the EGR rate its map asks for, and
+  shuts it when the boost sits above the exhaust pressure (the flow would go backwards).
+- **Turbocharger**: a shaft with real inertia, integrated every step from the energy
+  the turbine gives and the compressor and the bearings take. Bearing friction is viscous,
+  P = kω², fitted to measurements on 40-46 mm passenger-car turbos (about 110 W at
+  100 000 rpm, 400 W at 190 000; Serrano et al., Energy 2014): a few % of the turbine
+  power at load, up to half of it near idle, where a fixed mechanical efficiency would
+  leave the rotor almost unbraked (it coasts with a time constant of a few seconds). The turbine is a nozzle between the
+  exhaust manifold and the downpipe whose efficiency follows the blade speed ratio
+  (zero at standstill, peak 0.72 at U/c_s 0.7). A variable-geometry turbine's peak falls
+  away from 60 % vane opening, to 0.54 shut and 0.61 fully open, and its best blade speed
+  ratio drops to 0.44 as the vanes close (gas-stand maps of three passenger-car diesel
+  VGTs, Serrano et al., Energy Convers. Manage. 2016). Measured over a settled cycle the
+  turbo as a whole (compressor × turbine × bearings) gives about 0.45-0.5 at low speed and
+  full load, the range published for such engines; at those speeds the time-mean exhaust
+  manifold pressure can sit below the boost, as with efficient modern VGTs, and the
+  pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
+  and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
+  its tip speed (Euler work σU², σ = 0.65 as measured on a backswept 49 mm Garrett GT1749V
+  wheel, so the rotor turns at its real speed) with an efficiency that falls away from its
+  best flow coefficient and collapses near choke. Its surge line, also from the GT1749V's
+  measured map (Shaaban, Univ. Hannover dissertation 2004) and scaled to each wheel's size
+  as a flow coefficient m/(ρ₁a₁D²), flags operating points with too little air for the
+  pressure ratio: the diagnosis calls it damage, the calibration keeps 5 % of flow clear of
+  it. The stock DW10 keeps 8 % at 1500 rpm, full pedal. A PI controller drives the wastegate, or the
+  vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
+  (petrol pedal below half, or no target above ambient) it opens the bypass at the
+  actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
+  never reach (that PI crept to the same place over hundreds of cycles). Steady state means the
+  shaft has stopped speeding up, as on a real dyno; the same physics gives turbo lag
+  in the pedal-step transient (`pedalStep` in `src/core/analysis.ts`).
+- **Starting state** of a cold run (no warm start): air box at the inlet state, intake
+  side at the pressure where a part-shut throttle passes what the engine draws, rotor at
+  the speed of the boost asked for. Only the path to steady state depends on it: from
+  ambient everywhere, the first cycles ran near full load and the air box took hundreds of
+  cycles to cool to its steady temperature, so near-closed-throttle points never settled.
+- **Steady state**: imep and air within the tolerance from one cycle to the next, and the
+  mass, fuel (carbon held as fuel, CO2 and CO) and energy stored in the volumes within three
+  tolerances of what goes through a cycle. The balances catch slow drifts the cycle-to-cycle
+  test lets through (a rich start mixture washing out of an F1 air box: +2.7 % torque).
+- **Sound** (`src/ui/sound.ts`), synthesised in the time domain: each cylinder's
+  exhaust pulse in its primary, with pulse-to-pulse and cylinder-to-cylinder
+  combustion variation; finite-amplitude steepening (each part travels at
+  c + (γ+1)/2·u, so strong pulses approach a shock) along the primaries and then the
+  collector and tail; a turbine that passes 40 % of the pulsation, smoothed above
+  ~900 Hz, plus the compressor whistle (shaft order and 6-blade passing frequency,
+  louder with boost); radiation from the open end as dQ/dt below f = c/(2πa) and as
+  Q above it; a silencer low-pass on road exhausts. Loudness follows the physical
+  level, square-root compressed. The dyno tab plays a full-throttle pull through the
+  sweep's points ending on the rev limiter (steady-state physics at each rpm, no
+  turbo lag). Assumed: 0.5 m of collector and tail, the turbine's transmission and
+  smoothing, the blade count.
+- **ECU** (`src/core/ecu.ts`): maps looked up every cycle from what a real ECU
+  measures: engine speed, pedal and the charge (the air the last cycle took in,
+  relative to filling the displacement at ambient density). Spark and lambda over
+  rpm × charge, boost target over rpm, and for diesel injection start over rpm ×
+  pedal and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
+  that takes over from the lambda map as the pedal goes from 85 % to 95 % (power
+  enrichment by throttle position, as real ECUs do). With EGR fitted, an EGR map over
+  rpm × pedal sets the EGR rate the ECU aims for, and an integral loop on the measured
+  rate moves the valve each cycle (production ECUs close the loop on the air-flow meter):
+  with the valve on a map alone, the rate swung with the pressure across it, from 10 to
+  32 % at the same opening when the turbine changed. The default asks for none at idle and
+  at full pedal (a target of none shuts the valve), 35 / 20 / 5 % at 10 / 50 / 80 % pedal on
+  a diesel and 10-15 % at part load on a petrol engine. With cam phasers (`vvt`: how
+  far the intake cam can advance and the exhaust cam retard from the cam card), two cam
+  maps over rpm × pedal set where they sit; each cylinder takes a new position
+  mid-expansion (90° after firing TDC, both valves shut), so no valve event is skipped.
+  The SkyActiv-G, 1KR (intake only), 1.4 TSI and 1.5 eTSI have them; their default maps
+  keep the cams parked at the cam card. The default spark map is the model's own MBT
+  estimate (50 % burned at 9° ATDC from its burn-duration correlation and Wiebe);
+  closed-loop knock control retards it where the engine knocks. On a steady point
+  it homes in on the knock limit by bisection on the settled engine; in a transient
+  it works like a real one (+2° per knock event, −0.15° per clean cycle). Rev limiter
+  and overrun as fuel cuts (combustion stops that cycle). Every preset ships with a
+  calibration (rev limit, full-load enrichment, the 1.4 TSI's boost taper); the ECU
+  tab edits the maps, explains how that base calibration is made, and goes back to it.
+- **Automatic calibration** (`src/core/calibrate.ts`): the maps calibrated by simulation,
+  cell by cell across the worker pool, for a goal, like a car's drive modes: economy (least
+  fuel per kWh below full pedal, all the power with it floored), power (most torque at every
+  pedal) and stage 1 (power with a remap's limits on the same hardware, below). A diesel's
+  fuel is set by the pedal, so best torque and least fuel per kWh coincide and its economy
+  and power maps came out the same in 46 of 50 cells: diesels get power and stage 1 only.
+  With a turbo, first the full-pedal boost at each speed (petrol: tried with the rich
+  full-load mixture, knock control giving it its spark; diesel: with the injection up to
+  6° later too, a remapper's trade, as the sequential search, boost on the stock timing and
+  then timing, left the DW10 at 369 N·m at 2000 rpm where 2.1 bar with 4° less advance gives
+  426 within the same peak-pressure limit); then each cell (rpm × pedal): petrol spark for best
+  torque held 2° below the knock limit, lambda (power: best torque; economy: λ 1 with a
+  catalyst, least fuel per kWh without), after the cams (a grid up to each phaser's range)
+  and the EGR rate target (0, 10, 20, 30 %), chosen first with the rest of the ECU on since they
+  move the charge; diesel start of injection (best torque, which at
+  the fuel the pedal sets is also least fuel) and smoke limit. Limits for economy and power: no
+  damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
+  pressure, BMEP, visible smoke) clear, compressor tip below 500 m/s; what belongs to the
+  operating point (overrun, residual gas at light load) does not count. Stage 1 keeps the
+  exhaust and knock limits but goes up to just short of the diagnosis's damage thresholds:
+  peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
+  (32 / 30), compressor tip 515 m/s (520), diesel smoke λ 1.15. What it would cost (turbo
+  life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
+  surge line holds the stage 1 boost to 1.65 bar at 1500 rpm and the tip speed tapers it
+  from 2.33 bar at 2000 to 1.5 at 4800: 388 N·m at 1500, 468 at 2000, 131 kW (178 PS) at
+  4000, against 400-420 N·m and 185-190 PS for remaps of the real engine (which also keep
+  the torque down for the clutch and the dual-mass flywheel). While searching, a
+  new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
+  BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
+  already has needs only the limits themselves, except the boost. A value changes only
+  if it gains more than 0.3 %. The petrol part-pedal cells' charges set the lambda and
+  spark map rows (interpolated, held flat beyond); the full-pedal cells' mixture goes to
+  the full-pedal mixture map, so a rich full load does not leak into the part-load rows
+  (on an engine without a turbo half pedal fills almost as much as full). Every cell is
+  then run again with the assembled maps, so the before/after shown is what applying
+  them gives.
+- **Road test** (`src/core/drive.ts`): the engine with free speed, cycle by cycle with
+  the full model. Each cycle's brake torque speeds the crankshaft up against a car in
+  one gear (rolling resistance, aerodynamic drag, the car's mass seen through the
+  gearing) or against nothing in neutral. The ECU adds idle speed control (a PI loop on
+  the throttle bypass), overrun fuel cut and the rev limiter. Optional gear changes, at a
+  set rpm or at the best point, from the full-pedal curve (the learned map's top row when
+  there is one, else a sweep across the worker pool): scanning down from the rev limit,
+  the highest speed where the next gear still gives more force at the wheels, so a
+  torque hump in the middle of the range (the V12's) does not pull the change down to
+  it. Down a gear near idle; the automatic boxes (automated manual, dual clutch, seamless)
+  also kick down at 90 % pedal or more, straight to the lowest gear that stays 300 rpm under
+  its change-up point. Gearbox types:
+  - *manual* and *automated manual*: lift and clutch out for the change time, then the
+    clutch comes back in with the pedal and slips, up to 1.4× an estimated peak torque,
+    with engine and car as two bodies until their speeds meet (momentum kept at the
+    lock); the automated one is slower;
+  - *dual clutch*: no lift and no gap; the next gear's clutch takes over, its torque
+    ramping from the engine's own to full capacity over the hand-over time, and slips
+    until the engine has been pulled down to the new speed;
+  - *seamless* (racing): both gears engaged for an instant, the engine snapped to the new
+    speed by the dogs (momentum kept, the kinetic energy difference lost);
+  - *racing sequential*: a short ignition cut with the pedal down, then the dogs;
+  - *CVT*: no steps; the ratio moves within the range of the car's gears (full sweep in
+    1.5 s) to hold the engine at its peak power speed at full pedal and lower with less
+    pedal, with 5 % more loss than gears. The ratio change itself costs force:
+    `(m + Je G² η/r²) dv/dt = Te G η/r − Je Ġ v G η/r² − F`.
+
+  Two ECU helpers, each can be switched off. *Torque intervention* (dual clutch, changing
+  up): while the next clutch pulls the engine down, the spark is retarded 30° (a diesel
+  gets half the fuel), about half the torque, through a simulator input both engines
+  share (TS and Rust). The clutch slips for less time and heats less (eTSI: 21.5 → 15.6 kJ
+  over two changes; the V12: 27.9 → 13.8 kJ), but the cut torque is heat in the exhaust,
+  not drive, so 0–100 is no quicker; a petrol turbo spins up a little from it (the
+  anti-lag idea), a diesel's slows. *Throttle blip* (changing down): the throttle opens for
+  the torque that would close the gap to the lower gear's speed over three cycles (the
+  torque from an opening arrives over that many, the manifold filling), less what the
+  engine already gave; a dual clutch or a dog box waits with the drive open (up to 0.4 s)
+  until the engine is within 50 rpm, a manual's driver blips during the change time.
+
+  The energy lost in each change (clutch slip or dog impact) is shown in a table.
+  Computed in a worker
+  (slower than real time, see below), then played back at real speed with sound,
+  charts and gauges in step. The sound synthesiser takes each cycle's own exhaust
+  pulses, so turbo lag, fuel cuts and knock retard are heard as computed.
+- **Diagnosis** (`src/core/diagnostics.ts`, Diagnosis tab): the plausibility checks of each
+  point (would it exist, run, or break) run at full pedal across the speed range on the
+  worker pool, and are put together: each problem once, at its worst, with the speeds where
+  it shows, what to change and why. Besides the single-point checks: knock the ECU cannot
+  stop with all its retard (30°), heavy knock retard, and mean effective pressure past what
+  road engines carry (petrol 25/30 bar, diesel 28/32). A hot exhaust in the same speeds as the
+  knock is shown as its consequence (late spark), not with the usual cure (more advance). The
+  SkyActiv-G with a turbo at 2 bar: knock at full retard from 2250 rpm, exhaust above 1050 °C,
+  the compressor tip past 600 m/s; a 30 % bigger compressor (cooler charge), 9:1 and 98 RON
+  stop the knock.
+  Alongside, the temperatures along the gas's way at each speed: outside air, after the
+  compressor and the intercooler, intake manifold (mean), the charge as the intake closes,
+  the peak mean cylinder gas, the peak burned gas behind the flame (spark engines; the
+  diesel flame for diesels), the exhaust manifold (mean) and the walls (a setting). The
+  Cycle tab shows the same list for its point.
+- **Slow points explain themselves** (`src/core/settling.ts`): `run` logs every cycle
+  (mean effective pressure, air, turbo speed and wastegate, knock retard) and reports it live.
+  Past 40 cycles the app shows what is still moving: a turbo spooling up or coasting down
+  (fitted as a geometric approach: where it ends and in how many cycles), a turbo starved with
+  the wastegate already shut, a turbo or engine swinging instead of settling (and whether the
+  swing dies out), a rotor running away towards bursting with the wastegate wide open, knock
+  control still searching. The point shown in the app is not held to the usual cycle limit:
+  it runs a cycle at a time (`beginRun`/`advanceRun`/`finishRun`, the same sequence as `run`
+  bit for bit) and keeps going until it settles or the user stops it, and then shows the point
+  as it is, with the same notes in its diagnosis (a backstop stops it at 5000 cycles). A warm start from the previous point was tried for speed and left out
+  (`scripts/warm-survey.ts`): up to 2.5 % off on the presets, slower when the pedal comes up,
+  and a different solution on engines with two steady states.
+- **Textbook-to-reality ladder** (`src/core/ideal.ts`): the same trapped charge
+  through an air-standard Otto (or, for diesel, Diesel) cycle, a fuel-air cycle, then incomplete
+  combustion, finite burn, heat loss, gas exchange and friction.
+
+### Quick and full computing
+
+The app has a switch, Quick (the default) or Full, kept in the browser. Quick settles each
+steady point to 0.5 % instead of 0.1 % (about 1.7 times faster; measured on seven points of
+five presets, within 1 % of torque and fuel) and runs the dyno a point every 250 rpm (500 past
+9000 rpm) instead of 100 (250): 2.5 to 6.7 times faster, peak torque and power within 1 %, but
+features narrower than the step (a turbo coming in, an intake resonance) come out smoother,
+up to 16 % between two points on the DW10's boost knee. A quick point or dyno sweep offers
+to run again with the full model. Live pedal, turbo response, the learned maps, the routes
+and the ECU calibration always run full. Tried and left out: a dyno read off the learned map
+(instant, but up to 27-31 % off between map rows on the CBR600RR's resonances and the turbo
+engines' low-speed boost rise), a 1° integration step (diverges at low speed), the adaptive
+step (slower on the turbo engines) and a quick ECU calibration (every other rpm column and
+fewer pedals interpolated, fewer candidates: 3-4 times faster but 7 % less full-load torque
+and 10 % more part-load fuel than the full one on the 1.5 eTSI).
+
+### Validation
+
+`npm test` checks species data against tabulated values, element and energy
+conservation, reversibility of adiabatic motoring, p·V^γ compression, the Otto
+efficiency from its own p-V loop, first-law closure of the converged engine cycle
+(exact to round-off, storage change included, turbine work included), runner tuning, EGR effects, turbocharger behaviour
+(boost threshold, wastegate, variable geometry, intercooler, shaft power balance),
+and that a stock engine lands in the range of real naturally aspirated engines
+(BMEP, VE, efficiency, peak pressure).
+
+### Known limitations
+
+- Runners are a coarse acoustic discretisation (4 segments, no convective
+  momentum flux): resonances are right in frequency but approximate in shape.
+- Single-zone cylinder; the end-gas temperature for knock is estimated
+  isentropically. Knock verdicts are qualitative.
+- Fuel injection is lumped: port injection takes 30 % of the latent heat from
+  the air (the rest from the port walls); direct injection adds liquid fuel to
+  the cylinder at 60° after intake TDC and evaporates it at once. No spray, no
+  wall film, no stratified charge. 'Ideal' mode keeps the premixed-vapour
+  textbook assumption.
+- No dissociation in burned gas (peak temperatures slightly high).
+- One turbocharger, no maps: fixed peak efficiencies, a parabolic choke and blade
+  speed characteristic, no turbine housing heat loss. Surge is a line the diagnosis
+  checks, not modelled flow: past it the simulated compressor still holds its pressure.
+  The efficiency island is wider than the measured GT1749V's, which chokes near a flow
+  coefficient m/(ρ₁UD²) of 0.10 against 0.19 here: at high rpm the model passes more air. One exhaust
+  collector, so twin-scroll pulse separation is not modelled.
+- V and boxer engines share one intake plenum; on the exhaust side each bank has its own
+  collector (a quarter of the exhaust volume) and downpipe, joined in a Y (no crossover pipe).
+  The banks are otherwise identical: no bank-to-bank differences in breathing or cooling.
+- Cam phasers are ideal: any position within their range, taken in full from one cycle to
+  the next (each cylinder latches it mid-expansion). Real oil-pressure phasers move at a
+  few hundred crank degrees a second, need oil pressure (they stay parked at cranking and
+  often at idle), and some systems have only two or three positions (early VVT, cam
+  switching such as VTEC). The automatic calibration tries 0/15/30/45° only.
+- The tailpipe is an orifice into the open air: gas it draws back mixes at once into the
+  last exhaust volume, so at light load that volume fills with fresh air (on a naturally
+  aspirated engine at closed pedal 20-80 %; the single-cylinder SR500 40-90 % even at
+  full load; turbo engines 0 %, the turbine stands in the way). A plug-flow tailpipe
+  (backflow returns the exhaust that just left) was measured in its limit, an endless
+  pipe, over 84 points on every preset: driving points move under 1 % (most under
+  0.1 %), engine braking at closed pedal by up to 2 N·m, no point converges that did
+  not before. Left out. Most of what that air did was through the residual-gas estimate,
+  since measured against the cylinder's own burned gas instead of the plenum's.
+- Friction (Chen-Flynn) and Woschni are calibrated on road engines and extrapolated
+  to 20,000 rpm for the Formula 1 presets; with the lumped runners missing much of
+  their wave tuning, those land 14-28 % below their published power.
+- Exhaust ports, manifold and downpipe lose heat by Dittus-Boelter convection to
+  fixed wall temperatures, scaled by 0.6 to match measured exhaust temperatures
+  (about 9 % of the fuel energy). Port injection cools the air upstream of the
+  throttle, which overstates part-load air flow by about 1 %.
+- Emissions are estimates layered on the single zone: thermal NO (Zeldovich) in a
+  burned-gas temperature split from the mean with a two-zone mixing rule and a
+  dissociation correction; CO from CO2 dissociation equilibrium frozen as the burned gas cools through 2300 K;
+  HC from the combustion inefficiency. The three-way catalyst uses fixed
+  conversion-vs-lambda curves and a light-off ramp; catalyst and particulate
+  filter are porous elements (laminar + quadratic pressure drop).
+
+- Diesel: one injection (no pilot, so the premixed spike of a no-pilot engine), one
+  spray model for every chamber, no wall wetting. The NO residence time and the soot
+  constants are calibrated, not predicted: soot is the roughest estimate (its trend
+  with λ, EGR and injection timing is the point).
+- Road test: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
+  (no shunt). Fuel mixed upstream (port or ideal vapour) is carried from the throttle,
+  so a fuel cut is modelled as no combustion rather than as an empty intake.
+- Speed: with the Rust/Wasm core one engine cycle costs about 20 ms (single cylinder),
+  40-50 ms (four cylinders, turbo or not) and 90-135 ms (Formula 1 V8-V12) on one core,
+  whatever the rpm (1440 RK4 steps of 0.5°); the TypeScript simulator takes about three
+  times as long. A road test is therefore around real time for the single, up to 2×
+  slower for the four-cylinder cars and 5-13× for the Formula 1 engines.
+  An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
+  event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
+  against the fixed 0.5°: 1.5-3× faster near the top of each engine's range, but 1.2-2.5×
+  slower below about 4000 rpm. Below that rpm the step count hardly moves with the
+  tolerance: what holds the step back is stability, the lumped exhaust runner segments
+  ringing after each blowdown (tens of µs), not accuracy. It also shifts NOx by up to 15 %
+  and peak pressure by 1 %, which are integrated once per step outside the ODE. Going
+  faster at low rpm would need an implicit treatment of the pipe links.
+
+## Calibration against real engines
+
+The presets are real engines. `npx tsx scripts/compare-real-engines.ts [preset]` runs
+each at full load at rating conditions (99 kPa, 25 °C) with knock-limited spark found by
+a spark sweep; with `--ecu` each point runs on the preset's own ECU instead (its maps
+and knock control, as in the car). Model calibration: Woschni ×1.4, friction with
+accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losses.
+
+| Preset | Published | Simulated on its ECU |
+|---|---|---|
+| Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−9 %) |
+| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (216 @ 5000), 137 kW |
+| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 90 N·m (96 @ 4500), 50 kW (−4 %) |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 172 N·m @ 1500, 231-240 N·m @ 2000-3500, 113-114 kW @ 5500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Miller (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 214 N·m @ 1500 (spark 19° after TDC), 232-235 N·m @ 2500-3500, 109-110 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 215 N·m @ 1250 (0.70 bar of boost), 340-349 N·m @ 1500-2500, 110-114 kW @ 3500-4500 |
+| Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
+| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 465 kW (−14 %, spark sweep) |
+
+Naturally aspirated road cars land within about ±5 % on their base calibration, cams
+parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
+The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
+goes from 185 to 207 N·m.
+The turbo petrol engines are 5-10 % low on their torque plateau: the knock model is
+pessimistic at low rpm, so knock control retards the spark to after TDC. The 1.4 TSI's
+boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
+real one does. The 1.5 eTSI keeps λ 1 everywhere (no enrichment) with 0.9 bar of boost.
+The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); it
+reaches full boost too early at 1250 rpm, where the real engine is still spooling. The
+single and the motorcycle are 5-11 % low where their unknown pipe geometry and the
+lumped wave model matter most. The Formula 1 engines are well short: their figures
+depend on strong intake and exhaust wave tuning the lumped runners only partly
+reproduce, and friction and heat transfer are extrapolated far beyond the road engines
+they were fitted to. Valve sizes, cam timing and pipes are not published for most of
+these engines; the presets use typical values.
+
+## Routes: the fast model
+
+Whole trips (the WLTP and NEDC cycles, a mountain pass, a steady cruise) take hours with
+the full model, so the Routes tab drives on a learned map instead (`src/core/engineMap.ts`,
+`roadSim.ts`, `routes.ts`):
+
+- **Learning.** The full model, ECU active, at the idle speed (850 rpm, 9 % of the rev limit on
+  engines that rev higher) and 10 rpms from 15 %
+  of the rev limit up to it, × 10 pedal positions, warm-started
+  along each row: torque, fuel, air, boost, exhaust temperature and tailpipe CO, HC, NOx and
+  PM. Plus the motoring torque with the fuel cut, and for turbo engines a pedal step from
+  0.2 to 1 at three speeds: the torque available at once (after 0.15 s, when the manifold
+  has filled) and the time to 63 % of the rest. The jobs run across the worker pool;
+  `scripts/learn-map.ts <preset> public/maps/` ships a preset's map with the site.
+- **Driving.** Every 0.1 s: a driver with feed-forward plus proportional control on speed,
+  looking ahead to brake for slower stretches; among the gears that keep the engine above
+  lugging, below 88 % of the rev limit and with 15 % torque in reserve (1.5 s between
+  shifts), the highest (normal driver), the one that burns least for the power asked for
+  right now (eco, from the map) or the highest above 55 % of the rev limit (sport). Every
+  route is driven all three ways and compared: eco is within about 1 % of the normal driver
+  (changing up early already keeps the engine at low speed and wide throttle, where it
+  pumps and rubs least), sport burns 15–60 % more; clutch slip at launch, idle in neutral when stopped, overrun fuel cut, brakes for
+  the rest. Turbo engines get a first-order spool state between the immediate and the full
+  torque. Drag uses the standard atmosphere at the route's altitude; naturally aspirated
+  engines scale with ambient pressure, turbo engines are taken to make it up.
+- **Outputs.** l/100 km, CO₂ from the fuel's carbon, pollutants in mg/km, per phase, and the
+  operating points over the efficiency map.
+- **Performance** (`performance.ts`), in milliseconds from the map: 0–100 km/h, the standing
+  400 m, 80–120 km/h in each of the top three gears (from a steady 80, the turbo at the
+  cruising pedal), top speed and the steepest climb each gear holds. Full pedal with the
+  map's turbo lag, launch with the clutch slipping at the speed of most torque, changes up
+  at the best points with 0.3 s of no drive, and the tyres passing at most a share of the
+  weight (0.6 for a car, 0.9 for a motorcycle: wheelspin and wheelie). The vehicles are
+  generic (compact, city car, diesel saloon, motorcycle, Formula 1) except the 1.5 eTSI's, a
+  Cupra León ST 1.5 eTSI 150 DSG (2023): 1441 kg, 225/40 R18, DQ200 seven-speed ratios, drag
+  area fitted to the 216 km/h top speed. It gives 0–100 km/h in 9.4 s (published 8.9), 215 km/h
+  and 5.93 l/100 km, 136 g/km on the WLTP (published 6.1, 137 g/km; no mild hybrid in the model).
+- **CVT on the line of least fuel** (road test, with the map): the pedal asks for power;
+  the ECU picks the engine speed that makes it on the least fuel and the throttle that gives
+  it at the current speed (torque-based control). On these maps it saves 0–3 % over holding
+  speeds proportional to the pedal: their efficiency is flat across the speeds a CVT can
+  choose from.
+
+The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp`
+package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
+start and catalyst light-off, start-stop, gear-shift indicators of the regulation.
+
+## Layout
+
+```
+src/core/        physics, no UI dependencies
+  thermo/          species data, fuels, gas mixture model
+  models/          swappable submodels (combustion, heat transfer, friction, knock)
+  engines/         engine presets (data)
+  simulator.ts     volume network, ODE system, cycle convergence
+  ideal.ts         ideal cycles and loss ladder
+  analysis.ts      dyno sweep, spark sweep, pedal step (turbo lag)
+  ecu.ts           ECU maps, knock control, default calibration
+  layout.ts        inline, V and boxer: banks and the firing the crank gives
+  balance.ts       free forces and moments, crank torque and speed swing
+  drive.ts         road test: free engine speed against a vehicle or in neutral
+  engineMap.ts     the fast model: maps learned from the full model
+  roadSim.ts       routes driven on the map: driver, gear strategies, brakes, consumption
+  performance.ts   0–100, 400 m, 80–120, top speed and gradeability from the map
+  routes.ts        WLTP, NEDC, mountain pass and cruise routes (wltc.ts: the WLTC trace)
+  backend.ts       picks the simulator: Rust/Wasm when loaded, TypeScript otherwise
+  wasmSim.ts       the Rust simulator behind the EngineSimulator API (JSON across the boundary)
+  wasm/            the compiled core (scripts/build-wasm.sh)
+rust/engine-core/ the Rust port of simulator.ts and its models, same operations in the same order
+public/maps/     learned maps of the presets
+src/ui/          React app, workers (the dyno sweep is split across a pool), charts, translations (en, es)
+tests/           vitest
+```
+
+New engines are configs (`EngineConfig`), new physics are new components or
+models. Roadmap: a crossover pipe between the banks, twin turbos, pilot injection,
+live driving on the fast model, real routes from a GPS track.
+
+## Development
+
+```
+npm install
+npm run dev        # http://localhost:5173
+npm test           # includes the Rust/TypeScript parity test (tests/wasm.test.ts)
+npm run build:wasm # Rust → src/core/wasm (needs rustup target wasm32-unknown-unknown)
+npm run build      # build:wasm + type check + bundle
+scripts/publish-local.sh   # build and copy dist/ to PUBLISH_DIR (or ~/.config/engine-sim/publish-dir)
+```
+
+The Rust core imports `exp`, `log`, `pow`, `sin`, `cos` and `cbrt` from JavaScript's
+`Math` (feature `js-math`): that is what makes it bit-identical to the TypeScript
+simulator, and it is faster than Rust's software libm in WebAssembly. Any change to the
+physics goes into both; `npx tsx scripts/wasm-parity.ts [presets]` (`MODE=step|drive|run`)
+compares them field by field and times them, `scripts/wasm-bench.ts` times the
+steady-state setup with each.
+
+## License
+
+Copyright (C) 2026 Rafa Campos
+
+Engine lab is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, version 3.
+It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty
+of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the license for details.
+
+Set `VITE_SOURCE_URL` when building a public copy: the "About the model" panel then links to the
+source, as the AGPL asks of a modified version offered to users over a network.
+
+Real engines and makes appear only as reference data (published specifications to compare the
+simulation against); this project has no connection with their makers. Third-party data: the WLTC
+speed trace from UN GTR No. 15 (as tabulated in the JRC `wltp` package, EUPL), NASA polynomial
+coefficients from GRI-Mech 3.0.

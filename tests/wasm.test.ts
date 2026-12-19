@@ -1,0 +1,178 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { cloneConfig, setCylinderCount } from '../src/core/config';
+import { Layout, setLayout } from '../src/core/layout';
+import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
+import { EngineSimulator } from '../src/core/simulator';
+import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
+
+initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url)));
+
+// The Rust port must give exactly the TypeScript numbers (same operations, JavaScript's Math).
+describe('Rust/Wasm simulator', () => {
+  for (const id of Object.keys(PRESETS)) {
+    it(`matches the TypeScript simulator bit for bit: ${id}`, () => {
+      const e = cloneConfig(PRESETS[id]);
+      e.operating.throttle = 0.7;
+      const opts = { trace: true, transient: true };
+      const ts = new EngineSimulator(cloneConfig(e), opts);
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      for (let i = 0; i < 3; i++) {
+        // A transient: pedal, speed, a torque intervention, then a fuel cut on the last cycle.
+        for (const s of [ts, rs]) {
+          s.fuelCut = i === 2;
+          s.sparkRetard = i === 1 ? 15 : 0;
+          s.fuelScale = i === 1 ? 0.6 : 1;
+          s.setOperating(e.operating.rpm * (1 + 0.1 * i), i === 1 ? 0.2 : 0.7);
+        }
+        expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
+      }
+      expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+      rs.free();
+    });
+  }
+
+  for (const [n, layout] of [
+    [2, { kind: 'v', bankAngle: 90, crank: 'shared' }],
+    [4, { kind: 'boxer' }],
+    [6, { kind: 'v', bankAngle: 90, crank: 'shared' }],
+    [8, { kind: 'v', bankAngle: 90, crank: 'cross' }],
+  ] as [number, Layout][]) {
+    it(`matches the TypeScript simulator with two banks: ${n} ${layout.kind} ${layout.crank ?? ''}`, () => {
+      const e = cloneConfig(REFERENCE_ENGINES.inline4_2l);
+      setCylinderCount(e, n);
+      setLayout(e, layout);
+      if (n === 4) e.exhaust.runnerLength = 0;
+      const ts = new EngineSimulator(cloneConfig(e), { trace: true });
+      const rs = new WasmEngineSimulator(cloneConfig(e), { trace: true });
+      expect(rs.step()).toEqual(ts.step());
+      rs.free();
+    });
+  }
+
+  it('starts a part-pedal engine on the mixture the ECU asks for, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.yamaha_sr500);
+    e.ecu!.lambda!.z = e.ecu!.lambda!.z.map((r) => r.map(() => 0.9));
+    e.operating.throttle = 0.7;
+    const opts = { trace: false, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    for (let i = 0; i < 2; i++) expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
+    rs.free();
+  });
+
+  it('moves the cam phasers like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.mazda_skyactiv_20);
+    e.ecu!.camIntake!.z = e.ecu!.camIntake!.z.map((r, j) => r.map(() => 10 * j));
+    e.ecu!.camExhaust!.z = e.ecu!.camExhaust!.z.map((r, j) => r.map(() => 30 - 5 * j));
+    e.operating.throttle = 0.3;
+    const opts = { trace: true, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    for (let i = 0; i < 3; i++) {
+      for (const s of [ts, rs]) s.setOperating(e.operating.rpm, i === 1 ? 0.9 : 0.3);
+      const r = ts.step(i > 0);
+      expect(rs.step(i > 0)).toEqual(r);
+    }
+    rs.free();
+  });
+
+  it('follows the EGR map like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.toyota_1kr);
+    e.operating.throttle = 0.9;
+    const opts = { trace: false, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    // 90 % pedal: halfway from the default's 10 % rate (80 % pedal) to none (full pedal).
+    // The loop moves the valve each cycle, in step on both sides.
+    const valves: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const r = ts.step(i > 0);
+      expect(r.ecu!.egr).toBeCloseTo(0.05, 12);
+      valves.push(r.ecu!.egrValve!);
+      expect(rs.step(i > 0)).toEqual(r);
+    }
+    expect(new Set(valves).size).toBeGreaterThan(1);
+    rs.free();
+  });
+
+  it('blends the full-pedal mixture map like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.yamaha_sr500);
+    e.ecu = { ...e.ecu!, enrich: { x: [1000, 7000], z: [0.85, 0.95] } };
+    e.operating.throttle = 0.9;
+    const opts = { trace: false, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    for (let i = 0; i < 2; i++) expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
+    rs.free();
+  });
+
+  it('takes odd inputs as the TypeScript does: a warm start of another layout, NaN in it, no knockControl', () => {
+    const e = cloneConfig(PRESETS.vw_14tsi);
+    e.operating.throttle = 0.8;
+    delete (e.ecu as Partial<typeof e.ecu>)!.knockControl;
+    const other = new EngineSimulator(cloneConfig(PRESETS.yamaha_sr500), { trace: false });
+    other.step();
+    const ws = other.stateSnapshot();
+    ws.turbo = { omega: 9000, actuator: NaN, integral: 0, flow: 0 };
+    ws.temperatures[0] = NaN;
+    const opts = { trace: false, transient: true, warmStart: ws };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    const r = ts.step();
+    expect(r.turbo!.speed).toBeGreaterThan(1000);
+    expect(rs.step()).toEqual(r);
+    rs.free();
+  });
+
+  it('runs to a steady cycle like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.yamaha_sr500);
+    const opts = { trace: false };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    expect(rs.run()).toEqual(ts.run());
+    // Warm start from the converged state (it crosses the JSON boundary both ways).
+    const state = ts.stateSnapshot();
+    expect(rs.stateSnapshot()).toEqual(state);
+    const warm = { trace: false, warmStart: state, transient: true };
+    expect(new WasmEngineSimulator(cloneConfig(e), warm).step()).toEqual(new EngineSimulator(cloneConfig(e), warm).step());
+  });
+
+  it('goes from a settled run into cycles as they come like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.vw_15etsi);
+    e.operating.throttle = 0.25;
+    const ts = new EngineSimulator(cloneConfig(e), { trace: false });
+    const rs = new WasmEngineSimulator(cloneConfig(e), { trace: false });
+    expect(rs.run()).toEqual(ts.run());
+    for (const s of [ts, rs]) {
+      s.beginTransient();
+      s.setOperating(e.operating.rpm, 1);
+    }
+    for (let i = 0; i < 3; i++) expect(rs.step()).toEqual(ts.step());
+    rs.free();
+  });
+
+  it('runs a few cycles at a time exactly as in one go, and stops where asked', () => {
+    const e = cloneConfig(PRESETS.vw_14tsi);
+    const opts = { trace: false };
+    const whole = new EngineSimulator(cloneConfig(e), opts).run();
+    for (const sim of [new EngineSimulator(cloneConfig(e), opts), new WasmEngineSimulator(cloneConfig(e), opts)]) {
+      sim.beginRun();
+      while (!sim.advanceRun(7));
+      expect(sim.finishRun()).toEqual(whole);
+    }
+    // Stopped early: the same state in both, with the cycles gone through.
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    for (const sim of [ts, rs]) {
+      sim.beginRun();
+      sim.advanceRun(10);
+      sim.advanceRun(5);
+      expect(sim.runCycles).toBe(15);
+    }
+    const early = ts.finishRun();
+    expect(rs.finishRun()).toEqual(early);
+    expect(early.converged).toBe(false);
+    expect(early.settling!.imep).toHaveLength(15);
+  }, 300000);
+});

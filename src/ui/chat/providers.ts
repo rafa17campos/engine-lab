@@ -1,0 +1,167 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { ChatContext, runTool, TOOLS } from './tools';
+
+/**
+ * The chat's language model, with the user's own key (kept in their browser, sent only to
+ * that provider). Each provider keeps its conversation in its own format.
+ */
+export type Provider = 'anthropic' | 'openrouter';
+
+export interface ChatEvents {
+  /** Text of the reply as it arrives. */
+  onText: (delta: string) => void;
+  /** A tool starts or ends (result is JSON text; error when it failed). */
+  onTool: (call: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => void;
+}
+
+export const ANTHROPIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+
+/** Turns without a final answer before giving up (each one is a model call). */
+const MAX_TURNS = 16;
+
+export function systemPrompt(language: string): string {
+  return [
+    'You are the assistant of Engine lab, an educational internal-combustion engine simulator that runs in the browser.',
+    'The model is a 0-D crank-angle simulation: cylinder thermodynamics with real gas properties, Wiebe combustion (diesel: injection and ignition delay), Woschni heat transfer, Chen-Flynn friction, knock by an autoignition integral, gas exchange through valves, tuned runners and plenums, a turbocharger, EGR and an ECU with maps and knock control.',
+    'Use the tools to look at the loaded engine, simulate it, diagnose it, find fixes and design engines. Every number you give about this engine must come from a tool result; say when something is a general rule rather than a simulated value.',
+    'With the ECU on, spark, mixture, boost, injection timing, smoke limit, EGR and cams come from its maps, not from the sidebar: read them with get_ecu and change them with set_ecu_map. A remap or "stage 1" is ECU work: prefer apply_calibration (goal stage1) when get_ecu says one comes precalculated.',
+    'To try settings quickly (a power test, "what if it had 2 bar of boost"), you may switch the ECU off (set_ecu) and set spark, lambda or smoke limit, boost and injection timing on the sidebar (set_parameters): one value holds at every rpm, so it is quicker than editing every map cell. Say that it is a test: without the ECU there is no knock control, no rev limiter and no per-rpm map, so it is not a calibration; switch it back on (or apply a calibration) for the real thing.',
+    'Change the engine (set_parameters, set_ecu, set_ecu_map, apply_calibration, apply_fixes, use_design) only when the user asked for it or agreed; say what you changed.',
+    'The user may know little about engines: explain the physics behind each answer plainly, briefly, with the numbers that matter.',
+    `Reply in the user's language (the app is in ${language === 'es' ? 'Spanish' : 'English'}). Short paragraphs, no tables unless they help.`,
+  ].join('\n');
+}
+
+/** Tool input checks the model's arguments; the tools also check their own. */
+const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** A tool run that a stop interrupts (its simulations are cancelled and never answer). */
+function toolRun(name: string, input: Record<string, unknown>, ctx: ChatContext, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(new Error('aborted')); return; }
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    runTool(name, input, ctx).then(resolve, reject);
+  });
+}
+
+// ---- Anthropic --------------------------------------------------------------------------
+
+export type AnthropicHistory = Anthropic.Beta.BetaMessageParam[];
+
+export async function chatAnthropic(
+  key: string, model: string, history: AnthropicHistory, ctx: ChatContext, language: string, ev: ChatEvents, signal: AbortSignal,
+): Promise<AnthropicHistory> {
+  // The key is the user's own and stays in their browser: calling from the page is the point.
+  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  const tools: Anthropic.Beta.BetaTool[] = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }));
+  // Haiku has no server-side fallback when a safety classifier declines.
+  const fallback = model.startsWith('claude-haiku') ? {} : { fallbacks: 'default' as const, betas: ['server-side-fallback-2026-07-01'] as Anthropic.Beta.AnthropicBeta[] };
+  const messages = [...history];
+  let retries = 0;
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const stream = client.beta.messages.stream({
+      model,
+      max_tokens: 64000,
+      system: systemPrompt(language),
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium' },
+      tools,
+      messages,
+      ...fallback,
+    }, { signal });
+    stream.on('text', ev.onText);
+    let message: Anthropic.Beta.BetaMessage;
+    try {
+      message = await stream.finalMessage();
+      retries = 0;
+    } catch (err) {
+      // A tool input that could not be parsed, or a dropped connection: the turn again.
+      if (err instanceof Anthropic.APIError || signal.aborted || retries++ >= 2) throw err;
+      continue;
+    }
+    if (message.stop_reason === 'refusal') throw new Error('refusal');
+    if (message.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: message.content }); continue; }
+    const uses = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
+    messages.push({ role: 'assistant', content: message.content });
+    if (!uses.length) return messages;
+    // A tool input cut off by the length limit can parse as a valid, truncated object.
+    if (message.stop_reason === 'max_tokens') throw new Error('max_tokens');
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    for (const u of uses) {
+      ev.onTool({ id: u.id, name: u.name, input: u.input });
+      let result: string, error = false;
+      try {
+        result = isObject(u.input) ? await toolRun(u.name, u.input, ctx, signal) : JSON.stringify({ error: 'input must be an object' });
+        error = result.startsWith('{"error"');
+      } catch (e) {
+        if (signal.aborted) throw e;
+        result = JSON.stringify({ error: String((e as Error).message ?? e) });
+        error = true;
+      }
+      ev.onTool({ id: u.id, name: u.name, input: u.input, result, error });
+      results.push({ type: 'tool_result', tool_use_id: u.id, content: result, ...(error ? { is_error: true } : {}) });
+    }
+    messages.push({ role: 'user', content: results });
+  }
+  throw new Error('too many steps');
+}
+
+// ---- OpenRouter (OpenAI-style chat completions) -----------------------------------------
+
+type OrMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+export type OpenRouterHistory = OrMessage[];
+
+const OPENROUTER = 'https://openrouter.ai/api/v1';
+
+/** The models OpenRouter offers that can use tools (public list, no key needed). */
+export async function openRouterModels(): Promise<string[]> {
+  const res = await fetch(`${OPENROUTER}/models`);
+  if (!res.ok) return [];
+  const data = (await res.json()) as { data?: { id: string; supported_parameters?: string[] }[] };
+  return (data.data ?? []).filter((m) => m.supported_parameters?.includes('tools')).map((m) => m.id);
+}
+
+export async function chatOpenRouter(
+  key: string, model: string, history: OpenRouterHistory, ctx: ChatContext, language: string, ev: ChatEvents, signal: AbortSignal,
+): Promise<OpenRouterHistory> {
+  const messages = [...history];
+  const tools = TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+  for (let turn = 0; turn < MAX_TURNS; turn++) {
+    const res = await fetch(`${OPENROUTER}/chat/completions`, {
+      method: 'POST',
+      signal,
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Engine lab' },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt(language) }, ...messages], tools }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(`OpenRouter ${res.status}: ${(body as { error?: { message?: string } }).error?.message ?? res.statusText}`);
+    }
+    const data = await res.json() as { choices?: { message: OrMessage & { role: 'assistant' }; finish_reason?: string }[]; error?: { message?: string } };
+    const choice = data.choices?.[0];
+    if (!choice) throw new Error(data.error?.message ?? 'no reply');
+    const msg = choice.message;
+    if (msg.content) ev.onText(msg.content);
+    messages.push({ role: 'assistant', content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
+    if (!msg.tool_calls?.length) return messages;
+    for (const call of msg.tool_calls) {
+      let input: unknown, result: string, error = false;
+      try { input = JSON.parse(call.function.arguments || '{}'); } catch { input = undefined; }
+      ev.onTool({ id: call.id, name: call.function.name, input });
+      try {
+        result = isObject(input) ? await toolRun(call.function.name, input, ctx, signal) : JSON.stringify({ error: 'arguments must be a JSON object' });
+        error = result.startsWith('{"error"');
+      } catch (e) {
+        if (signal.aborted) throw e;
+        result = JSON.stringify({ error: String((e as Error).message ?? e) });
+        error = true;
+      }
+      ev.onTool({ id: call.id, name: call.function.name, input, result, error });
+      messages.push({ role: 'tool', tool_call_id: call.id, content: result });
+    }
+  }
+  throw new Error('too many steps');
+}
