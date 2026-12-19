@@ -217,9 +217,10 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.65 bar at 1500 rpm and the tip speed tapers it
-  from 2.33 bar at 2000 to 1.5 at 4800: 388 N·m at 1500, 468 at 2000, 131 kW (178 PS) at
-  4000, against 400-420 N·m and 185-190 PS for remaps of the real engine (which also keep
-  the torque down for the clutch and the dual-mass flywheel). While searching, a
+  from 2.25 bar at 2000 to 1.05 at 4800: 365 N·m at 1500, 439 at 2000, 104 kW (141 PS) at
+  3000, against 400-420 N·m and 185-190 PS for remaps of the real engine (which also keep
+  the torque down for the clutch and the dual-mass flywheel). The measured GT1749V map
+  chokes early, so the top end falls short already on the stock engine. While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
@@ -432,9 +433,9 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−9 %) |
 | Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (216 @ 5000), 137 kW |
 | Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 90 N·m (96 @ 4500), 50 kW (−4 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 172 N·m @ 1500, 231-240 N·m @ 2000-3500, 113-114 kW @ 5500-6000 |
-| VW EA211 evo 1.5 eTSI L4, Miller (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 214 N·m @ 1500 (spark 19° after TDC), 232-235 N·m @ 2500-3500, 109-110 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 215 N·m @ 1250 (0.70 bar of boost), 340-349 N·m @ 1500-2500, 110-114 kW @ 3500-4500 |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 169 N·m @ 1500 (0.42 bar of boost), 232-243 N·m @ 2000-3500, 108 kW @ 5500-6000 (−2 %) |
+| VW EA211 evo 1.5 eTSI L4, Miller (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 214 N·m @ 1500 (spark 19° after TDC), 228-235 N·m @ 2500-3500, 102-103 kW @ 5500-6000 (−6 %) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 204 N·m @ 1250 (0.67 bar of boost), 335-345 N·m @ 1500-2500, 98 kW @ 3000-3750 (−11 %: the measured GT1749V map chokes early, and the ECU's boost taper above 3000 rpm keeps the tip near 500 m/s) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
