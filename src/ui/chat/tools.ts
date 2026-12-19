@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { displacedVolume, EngineConfig } from '../../core/config';
+import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
 import { diagnoseGeometry, diagnoseRange } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
@@ -410,7 +410,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         })),
         boost_bar: c.boosts.map((b) => ({ rpm: b.rpm, bar: r1(b.boost / 1e5, 2) })),
         cells_out_of_limits_after: c.cells.filter((x) => !x.after.ok).length,
-        limits: { bmep_bar: limits.bmep[kind], peak_pressure_bar: limits.pMax[kind], exhaust_max_c: 980, compressor_tip_m_s: limits.tip, ...(kind === 'diesel' ? { smoke_lambda: limits.smokeLambda } : {}) },
+        limits: { bmep_bar: limits.bmep[kind], peak_pressure_bar: limits.pMax[kind], exhaust_max_c: 980, compressor_tip_m_s: config.turbo ? compressorOf(config.turbo, kind === 'diesel').maxTip - limits.tipBelow : null, ...(kind === 'diesel' ? { smoke_lambda: limits.smokeLambda } : {}) },
       });
     }
     case 'design_engine': {

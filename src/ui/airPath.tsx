@@ -440,7 +440,9 @@ export function AirPathView({ config, result: r, index, onOpenGroup }: Props) {
     // Flow over the least the surge line allows at this pressure ratio (below 100 %: surge).
     const surgeLine = (tb: NonNullable<CycleResult['turbo']>): [string, string][] => {
       const m = surgeMargin(e, tb);
-      return m === undefined ? [] : [[tip('surge'), share(1 + m)]];
+      const lines: [string, string][] = m === undefined ? [] : [[tip('surge'), share(1 + m)]];
+      if (e.turbo?.restrictor) lines.push([tip('restrictor'), bar(tb.inletPressure)]);
+      return lines;
     };
     const kW = (w: number) => `${num(w / 1000, Math.abs(w) < 9950 ? 1 : 0)} kW`;
     const flowAll = perSecond(r.airPerCycle + r.fuelPerCycle);

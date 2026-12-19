@@ -122,13 +122,24 @@ tools used in industry before 1D gas dynamics):
   manifold pressure can sit below the boost, as with efficient modern VGTs, and the
   pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
   and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
-  its tip speed (Euler work σU², σ = 0.65 as measured on a backswept 49 mm Garrett GT1749V
-  wheel, so the rotor turns at its real speed) with an efficiency that falls away from its
-  best flow coefficient and collapses near choke. Its surge line, also from the GT1749V's
-  measured map (Shaaban, Univ. Hannover dissertation 2004) and scaled to each wheel's size
-  as a flow coefficient m/(ρ₁a₁D²), flags operating points with too little air for the
-  pressure ratio: the diagnosis calls it damage, the calibration keeps 5 % of flow clear of
-  it. The stock DW10 keeps 8 % at 1500 rpm, full pedal. A PI controller drives the wastegate, or the
+  its tip speed (Euler work σU², so the rotor turns at its real speed) with an efficiency
+  that falls away from its best flow coefficient and collapses at choke. Each turbo picks one
+  of three compressor families, every one from a measured map: road with variable geometry
+  (Garrett GT1749V, backswept 49 mm wheel; Shaaban, Univ. Hannover dissertation 2004: σ 0.65,
+  peak 74 %, a wide map that chokes early), road petrol (Garrett GT2052 catalogue map: σ 0.70,
+  peak 77 %) and racing (Garrett G25-550: σ 0.64, peak 80 %, best flow and choke at higher flow
+  coefficients, a 581 m/s burst tip and ball bearings, whose friction factor of one half is an
+  estimate). The default follows the turbine: variable geometry or diesel takes the first,
+  otherwise the petrol one. The trim (inducer² / exducer², %) scales every flow of the map
+  against the measured wheel's. Each map's surge line, scaled to the wheel as a flow
+  coefficient m/(ρ₁a₁D²), flags operating points with too little air for the pressure ratio:
+  the diagnosis calls it damage, the calibration keeps 5 % of flow clear of it. An optional
+  air restrictor (the FIA/WRC style brida, a diameter in mm) sits before the compressor as a
+  venturi into a small plenum: the throat chokes at sonic speed (Cd 0.98, the diffuser
+  recovering 85 % of the throat's pressure drop), so above that flow the compressor draws
+  the plenum down and spins faster instead of passing more air. The DW10's own ECU tapers
+  its boost target above 3000 rpm (1.5 bar to 0.95 at 4800), keeping the measured map's tip
+  near 500 m/s. A PI controller drives the wastegate, or the
   vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
   (petrol pedal below half, or no target above ambient) it opens the bypass at the
   actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
@@ -198,11 +209,12 @@ tools used in industry before 1D gas dynamics):
   move the charge; diesel start of injection (best torque, which at
   the fuel the pedal sets is also least fuel) and smoke limit. Limits for economy and power: no
   damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
-  pressure, BMEP, visible smoke) clear, compressor tip below 500 m/s; what belongs to the
+  pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below its family's burst speed
+  (500-510 m/s on the road wheels, 561 on the racing one); what belongs to the
   operating point (overrun, residual gas at light load) does not count. Stage 1 keeps the
   exhaust and knock limits but goes up to just short of the diagnosis's damage thresholds:
   peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
-  (32 / 30), compressor tip 515 m/s (520), diesel smoke λ 1.15. What it would cost (turbo
+  (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.65 bar at 1500 rpm and the tip speed tapers it
   from 2.33 bar at 2000 to 1.5 at 4800: 388 N·m at 1500, 468 at 2000, 131 kW (178 PS) at
@@ -345,12 +357,15 @@ and that a stock engine lands in the range of real naturally aspirated engines
   textbook assumption.
 - No dissociation in the single zone's energy balance (peak temperatures slightly high);
   it is only estimated for the emissions and the flame temperatures they use.
-- One turbocharger, no full maps: the compressor's work coefficient and surge line come
-  from one measured map (the GT1749V's) scaled by wheel size; otherwise fixed peak
-  efficiencies, a parabolic choke and blade speed characteristic, no turbine housing heat loss. Surge is a line the diagnosis
-  checks, not modelled flow: past it the simulated compressor still holds its pressure.
-  The efficiency island is wider than the measured GT1749V's, which chokes near a flow
-  coefficient m/(ρ₁UD²) of 0.10 against 0.19 here: at high rpm the model passes more air. One exhaust
+- One turbocharger and three compressor maps: each turbo uses one of three measured
+  families (GT1749V, GT2052, G25-550) with its work coefficient, efficiency island, choke
+  and surge line scaled by wheel size and trim, not the map of the actual part; fixed
+  turbine efficiencies, a blade speed characteristic, no turbine housing heat loss. Surge is
+  a line the diagnosis checks, not modelled flow: past it the simulated compressor still
+  holds its pressure. The efficiency falls on a parabola in the flow coefficient rather than
+  following the measured islands' shape. The restrictor is a choked venturi with a fixed
+  discharge coefficient and pressure recovery; the ball bearings' friction factor is an
+  estimate. One exhaust
   collector, so twin-scroll pulse separation is not modelled.
 - V and boxer engines share one intake plenum; on the exhaust side each bank has its own
   collector (a quarter of the exhaust volume) and downpipe, joined in a Y (no crossover pipe).

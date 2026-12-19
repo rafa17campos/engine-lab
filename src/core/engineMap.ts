@@ -75,8 +75,11 @@ export interface EngineMap {
  *     turbine loses less efficiency with the vanes closed (75 % of the peak, was 64 %).
  * 12 (turbo engines only): the compressor's measured work coefficient (the rotor turns at its
  *    real speed) and surge line. Engines without a turbo keep 11: nothing they run changed.
+ * 13 (turbo engines only): three kinds of compressor from measured maps (road VGT, road petrol,
+ *    racing) with their own islands, choke and bearings, the trim, an air restrictor; the
+ *    DW10's stock boost tapers at high rpm.
  */
-export const MAP_PHYSICS = 12;
+export const MAP_PHYSICS = 13;
 /** The last version that changed engines without a turbo. */
 const MAP_PHYSICS_NO_TURBO = 11;
 

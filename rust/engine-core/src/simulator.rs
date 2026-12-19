@@ -68,6 +68,8 @@ enum NodeName {
     Filter,
     TurbineOut,
     EgrCooler,
+    Ambient,
+    Restrictor,
 }
 
 #[derive(Clone)]
@@ -128,6 +130,8 @@ struct Connection {
     inertia: Option<Inertia>,
     porous: Option<PorousLaw>,
     turbine: bool,
+    /// A venturi (air restrictor): the share of the drop to its throat its diffuser gives back.
+    venturi: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -241,6 +245,8 @@ struct TurboState {
     t3: f64,
     flow: f64,
     eta: f64,
+    comp: Compressor,
+    p1: f64,
     e_t: f64,
     e_c: f64,
 }
@@ -394,6 +400,8 @@ pub struct EngineSimulator {
     emis_sum: EmisSum,
     diesel_last: Option<DieselCycle>,
     egr_conn: usize,
+    /// Volume between an air restrictor and the compressor (NONE: none); the last slot.
+    restrictor_node: usize,
     /// EGR valve opening the ECU asks for, share of the configured one.
     egr_share: f64,
     /// Cam phasers (deg of crank): intake advance and exhaust retard, per cylinder and as the ECU asks.
@@ -522,6 +530,7 @@ impl EngineSimulator {
             emis_sum: EmisSum::default(),
             diesel_last: None,
             egr_conn: NONE,
+            restrictor_node: NONE,
             egr_share: 1.0,
             cam_in: vec![0.0; n_cyl],
             cam_ex: vec![0.0; n_cyl],
@@ -658,6 +667,7 @@ impl EngineSimulator {
             let tb = sim.config.turbo.clone().unwrap();
             let vgt = tb.variable_geometry.unwrap_or(false);
             let d = tb.compressor_diameter;
+            let comp = compressor_of(&tb, diesel);
             let target_p = amb.pressure + tb.boost * sim.boost_demand();
             sim.turbo = Some(TurboState {
                 vgt,
@@ -665,7 +675,7 @@ impl EngineSimulator {
                 nozzle_area: 0.0,
                 wastegate_area: 0.0,
                 j: td::INERTIA45 * m::pow(d / 0.045, 5.0),
-                kb: td::BEARING_LOSS45 * m::pow(d / 0.045, 2.0),
+                kb: comp.bearing * td::BEARING_LOSS45 * m::pow(d / 0.045, 2.0),
                 rc: d / 2.0,
                 rt: (td::TURBINE_WHEEL_RATIO * d) / 2.0,
                 omega: 0.0,
@@ -677,7 +687,9 @@ impl EngineSimulator {
                 e_t: 0.0,
                 e_c: 0.0,
                 flow: 0.0,
-                eta: td::COMPRESSOR_EFFICIENCY,
+                eta: comp.efficiency,
+                comp,
+                p1: amb.pressure,
             });
         }
         let cooler = if egr_on {
@@ -688,6 +700,14 @@ impl EngineSimulator {
         };
         let collectors: Vec<usize> = if banked { (0..2).map(|_| add(&mut sim, NodeKind::Plenum, NodeName::ExhaustBank, bank_v, 0, None, None)).collect() } else { Vec::new() };
         let collector_of = |sim: &EngineSimulator, c: usize| if banked { collectors[bank_of[c]] } else { sim.exhaust_node };
+        // Air restrictor: ambient -> throat -> the duct ahead of the compressor (see TypeScript).
+        let restrictor = if turbo_on { sim.config.turbo.as_ref().and_then(|t| t.restrictor).unwrap_or(0.0) } else { 0.0 };
+        let mut ambient_node = NONE;
+        if restrictor > 0.0 {
+            ambient_node = add(&mut sim, NodeKind::Reservoir, NodeName::Ambient, 0.0, 0, Some(Fixed { p: amb.pressure, t: amb.temperature, y: air }), None);
+            let v = RESTRICTOR_VOLUME_RATIO * sim.geom.displaced * n_cyl as f64;
+            sim.restrictor_node = add(&mut sim, NodeKind::Plenum, NodeName::Restrictor, v, 0, None, None);
+        }
         sim.n_slots = slot;
 
         let mut n_inertial = 0usize;
@@ -699,12 +719,13 @@ impl EngineSimulator {
                 inertia: Some(Inertia { index: n_inertial, area: (m::PI / 4.0) * d * d, dx, diameter: d, minor }),
                 porous: None,
                 turbine: false,
+                venturi: None,
             });
             n_inertial += 1;
             sim.connections.len() - 1
         };
         let orifice = |sim: &mut EngineSimulator, a: usize, b: usize, area: Area| -> usize {
-            sim.connections.push(Connection { a, b, area, inertia: None, porous: None, turbine: false });
+            sim.connections.push(Connection { a, b, area, inertia: None, porous: None, turbine: false, venturi: None });
             sim.connections.len() - 1
         };
 
@@ -761,23 +782,28 @@ impl EngineSimulator {
                 ts.nozzle_area = (m::PI / 4.0) * m::pow(td_.turbine_diameter, 2.0);
                 ts.wastegate_area = td::WASTEGATE_RATIO * ts.nozzle_area;
             }
-            sim.connections.push(Connection { a: tail_from, b: turbo_out_node, area: Area::Turbine, inertia: None, porous: None, turbine: true });
+            sim.connections.push(Connection { a: tail_from, b: turbo_out_node, area: Area::Turbine, inertia: None, porous: None, turbine: true, venturi: None });
             let gate = orifice(&mut sim, tail_from, turbo_out_node, Area::Wastegate);
             sim.nodes[exhaust_node].wall.as_mut().unwrap().link2 = gate as isize;
             tail_from = turbo_out_node;
         }
         if cat_node != NONE {
-            sim.connections.push(Connection { a: tail_from, b: cat_node, area: Area::Fixed(0.0), inertia: None, porous: Some(catalyst_law(cat_v)), turbine: false });
+            sim.connections.push(Connection { a: tail_from, b: cat_node, area: Area::Fixed(0.0), inertia: None, porous: Some(catalyst_law(cat_v)), turbine: false, venturi: None });
             sim.porous_catalyst = Some(sim.connections.len() - 1);
             tail_from = cat_node;
         }
         if filter_node != NONE {
             let soot = at.as_ref().unwrap().soot_load;
-            sim.connections.push(Connection { a: tail_from, b: filter_node, area: Area::Fixed(0.0), inertia: None, porous: Some(filter_law(filter_v, soot)), turbine: false });
+            sim.connections.push(Connection { a: tail_from, b: filter_node, area: Area::Fixed(0.0), inertia: None, porous: Some(filter_law(filter_v, soot)), turbine: false, venturi: None });
             sim.porous_filter = Some(sim.connections.len() - 1);
             tail_from = filter_node;
         }
         sim.tailpipe_conn = orifice(&mut sim, tail_from, outlet, Area::Fixed(tail_a));
+        if sim.restrictor_node != NONE {
+            let throat = RESTRICTOR_CD * (m::PI / 4.0) * restrictor * restrictor;
+            let rn = sim.restrictor_node;
+            sim.connections.push(Connection { a: ambient_node, b: rn, area: Area::Fixed(throat), inertia: None, porous: None, turbine: false, venturi: Some(1.0 - RESTRICTOR_LOSS) });
+        }
         if egr_on {
             let g = egr.as_ref().unwrap();
             let full = (m::PI / 4.0) * m::pow(g.diameter, 2.0);
@@ -835,9 +861,10 @@ impl EngineSimulator {
             }
             let v = if kind == NodeKind::Cylinder { sim.geom.volume(-180.0 - sim.offsets[cylinder]) } else { volume };
             let hot = matches!(name, NodeName::Exhaust | NodeName::ExhaustBank | NodeName::ExhaustRunner | NodeName::EgrCooler | NodeName::TurbineOut);
-            let yy = if hot { air } else { fresh };
+            let duct = matches!(name, NodeName::Restrictor);
+            let yy = if hot || duct { air } else { fresh };
             // The air box, ahead of the throttle, holds air as it comes in; the rest starts a little warm.
-            let t = if hot { 700.0 } else if matches!(name, NodeName::Airbox) { inlet_t } else { amb.temperature + 20.0 };
+            let t = if hot { 700.0 } else if matches!(name, NodeName::Airbox) { inlet_t } else if duct { amb.temperature } else { amb.temperature + 20.0 };
             sim.fill_node(i, &yy, amb.pressure, t, v);
         }
         let ws = sim.options.warm_start.clone();
@@ -894,8 +921,8 @@ impl EngineSimulator {
                 let ts = sim.turbo.as_mut().unwrap();
                 let k = 0.4 / 1.4;
                 let pr = ts.target_p / amb.pressure;
-                let work = (1005.0 * amb.temperature * (m::pow(pr, k) - 1.0)) / td::COMPRESSOR_EFFICIENCY;
-                ts.omega = m::max(m::sqrt(work / td::COMPRESSOR_SLIP), td::START_TIP_SPEED) / ts.rc;
+                let work = (1005.0 * amb.temperature * (m::pow(pr, k) - 1.0)) / ts.comp.efficiency;
+                ts.omega = m::max(m::sqrt(work / ts.comp.slip), td::START_TIP_SPEED) / ts.rc;
             }
             sim.apply_boost();
         }
@@ -964,25 +991,32 @@ impl EngineSimulator {
     }
 
     fn apply_boost(&mut self) {
-        let t1 = self.config.ambient.temperature;
         let amb_p = self.config.ambient.pressure;
+        let ta = self.config.ambient.temperature;
         let intercooler = self.config.turbo.as_ref().map_or(false, |t| t.intercooler);
         let k = 0.4 / 1.4;
-        let (work, t3, eta) = {
+        // Behind an air restrictor the compressor works from the duct's pressure and temperature.
+        let r = self.restrictor_node;
+        let behind = r != NONE && self.p[r] > 0.0;
+        let p_behind = if behind { self.p[r] } else { amb_p };
+        let t1 = if behind { self.t[r] } else { ta };
+        let (work, t3, eta, p1) = {
             let ts = self.turbo.as_mut().unwrap();
+            ts.p1 = p_behind;
             ts.u = ts.omega * ts.rc;
-            let work = td::COMPRESSOR_SLIP * ts.u * ts.u;
+            let work = ts.comp.slip * ts.u * ts.u;
             ts.t2 = t1 + work / 1005.0;
-            ts.t3 = if intercooler { ts.t2 - td::INTERCOOLER_EFFECTIVENESS * (ts.t2 - t1) } else { ts.t2 };
-            let rho1 = amb_p / (287.0 * t1);
+            // The intercooler cools towards the outside air.
+            ts.t3 = if intercooler { ts.t2 - td::INTERCOOLER_EFFECTIVENESS * (ts.t2 - ta) } else { ts.t2 };
+            let rho1 = ts.p1 / (287.0 * t1);
             let phi = if ts.u > 1.0 { ts.flow / (rho1 * ts.u * m::pow(2.0 * ts.rc, 2.0)) } else { 0.0 };
-            let best = td::COMPRESSOR_BEST_FLOW;
-            let choke = td::COMPRESSOR_CHOKE_FLOW;
+            let best = ts.comp.best_flow;
+            let choke = ts.comp.choke_flow;
             let x = if phi > best { (phi - best) / (choke - best) } else { (best - phi) / best };
-            ts.eta = td::COMPRESSOR_EFFICIENCY * m::max(1.0 - (if phi > best { 1.0 } else { 0.4 }) * x * x, 0.05);
-            (work, ts.t3, ts.eta)
+            ts.eta = ts.comp.efficiency * m::max(1.0 - (if phi > best { 1.0 } else { 0.4 }) * x * x, 0.05);
+            (work, ts.t3, ts.eta, ts.p1)
         };
-        let new_p = amb_p * m::pow(1.0 + (eta * work) / (1005.0 * t1), 1.0 / k);
+        let new_p = p1 * m::pow(1.0 + (eta * work) / (1005.0 * t1), 1.0 / k);
         let fy = self.nodes[self.inlet_node].fixed.as_ref().unwrap().y;
         let new_t = if self.injection == Injection::Port {
             self.cooled_temperature(&fy, t3, PORT_AIR_SHARE * fy[I_FUEL] * self.gas.fuel.latent_heat)
@@ -1005,7 +1039,7 @@ impl EngineSimulator {
             ts.e_t = y_t;
             ts.e_c = y_c;
             if ts.u > 1.0 {
-                ts.flow += (d_c / (td::COMPRESSOR_SLIP * ts.u * ts.u * dt) - ts.flow) * m::min(dt / 0.05, 1.0);
+                ts.flow += (d_c / (ts.comp.slip * ts.u * ts.u * dt) - ts.flow) * m::min(dt / 0.05, 1.0);
             }
             let energy = 0.5 * ts.j * ts.omega * ts.omega + d_t - d_c - ts.kb * ts.omega * ts.omega * dt;
             ts.omega = m::sqrt((2.0 * m::max(energy, 0.0)) / ts.j);
@@ -1400,7 +1434,11 @@ impl EngineSimulator {
             } else {
                 let area = self.area_at(c.area, theta);
                 if area > 0.0 {
-                    if self.p[a] >= self.p[b] {
+                    if let (Some(v), true) = (c.venturi, self.p[a] >= self.p[b]) {
+                        // The throat pressure, from what the diffuser recovers on the way to b.
+                        let p_throat = m::max((self.p[b] - v * self.p[a]) / (1.0 - v), 0.0);
+                        mdot = orifice_mass_flow(area, self.p[a], self.t[a], self.r[a], self.gamma[a], p_throat);
+                    } else if self.p[a] >= self.p[b] {
                         mdot = orifice_mass_flow(area, self.p[a], self.t[a], self.r[a], self.gamma[a], self.p[b]);
                     } else {
                         mdot = -orifice_mass_flow(area, self.p[b], self.t[b], self.r[b], self.gamma[b], self.p[a]);
@@ -1435,7 +1473,7 @@ impl EngineSimulator {
                         Some(f) => f.y[I_FUEL],
                         None => y[up_node.slot * SLOT + I_FUEL] / self.mass[up],
                     };
-                    dy[self.compressor_acc] += mdot * (1.0 - fuel_share) * td::COMPRESSOR_SLIP * m::pow(ts.u, 2.0) * dtdth;
+                    dy[self.compressor_acc] += mdot * (1.0 - fuel_share) * ts.comp.slip * m::pow(ts.u, 2.0) * dtdth;
                 }
             }
             let acc = self.acc_base + j * CONN_ACC;
@@ -1465,6 +1503,15 @@ impl EngineSimulator {
                     dy[o + k] += sign * mdot * yk[k] * dtdth;
                 }
                 dy[o + NS] += sign * mdot * (if sign > 0.0 { h_up - w_turbine } else { h_up }) * dtdth;
+            }
+            // Behind a restrictor the compressor draws the air it delivers from the duct ahead of it.
+            if j == self.inlet_conn && self.restrictor_node != NONE {
+                let r = self.restrictor_node;
+                let o = self.nodes[r].slot * SLOT;
+                for k in 0..NS {
+                    dy[o + k] -= (mdot * y[o + k]) / self.mass[r] * dtdth;
+                }
+                dy[o + NS] -= mdot * self.hm[r] * dtdth;
             }
         }
 
@@ -2473,7 +2520,9 @@ impl EngineSimulator {
         let mut carbon = 0.0;
         let mm = &self.gas.molar_mass;
         let c_fuel = self.gas.fuel.c;
-        for s in 0..self.n_slots {
+        // The restrictor's duct (the last slot) is outside the engine, as the air before the compressor.
+        let slots = if self.restrictor_node != NONE { self.n_slots - 1 } else { self.n_slots };
+        for s in 0..slots {
             for k in 0..NS {
                 mass += self.y[s * SLOT + k];
             }
@@ -2642,7 +2691,7 @@ impl EngineSimulator {
         let ts = self.turbo.as_ref()?;
         let amb = &self.config.ambient;
         let per_second = self.config.operating.rpm / 120.0;
-        let rho1 = amb.pressure / (287.0 * amb.temperature);
+        let rho1 = ts.p1 / (287.0 * amb.temperature);
         let phi = ts.flow / (rho1 * ts.u * m::pow(2.0 * ts.rc, 2.0));
         Some(TurboResult {
             speed: Num((ts.omega * 30.0) / m::PI),
@@ -2652,7 +2701,8 @@ impl EngineSimulator {
             wastegate: Num(self.wastegate_opening()),
             vanes: if ts.vgt { Some(Num(self.vane_opening())) } else { None },
             compressor_efficiency: Num(ts.eta),
-            choke_share: Num(phi / td::COMPRESSOR_CHOKE_FLOW),
+            choke_share: Num(phi / ts.comp.choke_flow),
+            inlet_pressure: Num(ts.p1),
             compressor_outlet_t: Num(ts.t2),
             charge_t: Num(ts.t3),
             turbine_power: Num(turbine_work * per_second - ts.kb * ts.omega * ts.omega),

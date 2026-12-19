@@ -43,7 +43,7 @@ const COLUMN_IDS: Record<string, string[]> = {
   egt: ['exhaustHot', 'exhaustWarm'],
   tip: ['turboOverspeed'],
   bmep: ['bmepExtreme', 'bmepHigh'],
-  boost: ['boostShort', 'compressorChoke', 'compressorSurge'],
+  boost: ['boostShort', 'compressorChoke', 'compressorSurge', 'restrictorLimit'],
 };
 
 export function DoctorTab({ doctor, repair, config, stale, onRepair }: {

@@ -147,7 +147,8 @@ export function designEngine(
   // Turbo: a compressor wheel for the air of that power, a turbine nozzle to match.
   if (turbo && e.turbo) {
     const comp = (brief.use === 'diesel' ? 0.049 : 0.04) * Math.sqrt(brief.power / 110);
-    e.turbo = { ...e.turbo, enabled: true, boost: R.boost! * 1e5, compressorDiameter: comp, turbineDiameter: 0.45 * comp, intercooler: true };
+    // A racing engine gets a racing compressor (machined wheel, ball bearings); the rest, the one for their fuel.
+    e.turbo = { ...e.turbo, enabled: true, boost: R.boost! * 1e5, compressorDiameter: comp, turbineDiameter: 0.45 * comp, intercooler: true, ...(brief.use === 'race' ? { compressor: 'racing' as const, compressorTrim: 65 } : {}) };
     say(brief.use === 'diesel' ? 'turbo.diesel' : 'turbo.petrol', { boost: R.boost!, compressor: comp * 1000, turbine: 0.45 * comp * 1000, vgt: e.turbo.variableGeometry ? 1 : 0 });
   }
 

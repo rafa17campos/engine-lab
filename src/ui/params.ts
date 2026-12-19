@@ -1,8 +1,9 @@
-import { DEFAULT_DIESEL_INJECTION, EngineConfig, setCylinderCount } from '../core/config';
+import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, setCylinderCount } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
-import { tempBoth } from './format';
+import { num, tempBoth } from './format';
+import i18n from './i18n';
 
 /** Settings the UI offers on top of the engine config. */
 export interface Extras {
@@ -77,6 +78,8 @@ const turboOf = (s: UiState) => {
   const scale = Math.sqrt((c.count * Math.PI * c.bore ** 2 * c.stroke) / 4 / 1.4e-3);
   return { enabled: false, boost: 1e5, turbineDiameter: 0.02 * scale, compressorDiameter: 0.04 * scale, intercooler: true, variableGeometry: false };
 };
+/** The turbo's kind of compressor, by default the one for its fuel. */
+const familyOf = (s: UiState): CompressorFamily => compressorFamily(turboOf(s), isDiesel(s));
 const setTurbo = (s: UiState, patch: Partial<NonNullable<EngineConfig['turbo']>>) => (s.config.turbo = { ...turboOf(s), ...patch });
 const atOf = (s: UiState) => s.config.aftertreatment ?? { catalyst: false, filter: false, sootLoad: 0 };
 const egrOf = (s: UiState) => s.config.egr ?? { opening: 0, diameter: 0.016, cooled: true };
@@ -209,6 +212,17 @@ export const PARAMS: ParamDef[] = [
     get: (s) => (turboOf(s).variableGeometry ? 'yes' : 'no'), set: (s, v) => setTurbo(s, { variableGeometry: v === 'yes' }),
   },
   {
+    kind: 'select', key: 'compressorType', group: 'turbo', options: [...COMPRESSOR_FAMILIES],
+    get: (s) => familyOf(s), set: (s, v) => setTurbo(s, { compressor: v as CompressorFamily, compressorTrim: COMPRESSOR_DATA[v as CompressorFamily].trim }),
+  },
+  {
+    ...slider('compressorTrim', 'turbo', 40, 80, 1, '', (s) => turboOf(s).compressorTrim ?? COMPRESSOR_DATA[familyOf(s)].trim, (s, v) => setTurbo(s, { compressorTrim: v })),
+    typical: [45, 70],
+  },
+  {
+    ...slider('restrictor', 'turbo', 0, 60, 0.5, 'mm', (s) => (turboOf(s).restrictor ?? 0) * MM, (s, v) => setTurbo(s, { restrictor: v > 0 ? v / MM : undefined }), 1),
+  },
+  {
     kind: 'select', key: 'intercooler', group: 'turbo', options: ['yes', 'no'],
     get: (s) => (turboOf(s).intercooler ? 'yes' : 'no'), set: (s, v) => setTurbo(s, { intercooler: v === 'yes' }),
   },
@@ -255,6 +269,7 @@ const withFormat = (key: string, format: (v: number) => string) => {
 };
 withFormat('wallTemperature', (v) => tempBoth(v));
 withFormat('ambientTemperature', (v) => tempBoth(v + 273.15));
+withFormat('restrictor', (v) => (v > 0 ? `${num(v, 1)} mm` : i18n.t('params.restrictor.none')));
 
 export const GROUPS: Group[] = ['drive', 'ecu', 'block', 'head', 'breathing', 'turbo', 'aftertreatment', 'egr', 'fuel', 'ambient', 'model'];
 

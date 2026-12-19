@@ -4,7 +4,8 @@
  * instead of settling, a rotor running away towards bursting, knock control still searching.
  * Works on a partial log too (live, while the point runs).
  */
-import type { EngineConfig } from './config';
+import { compressorOf, type EngineConfig } from './config';
+import { FUELS } from './thermo/fuels';
 import type { SettleLog } from './simulator';
 
 /** Cycles looked at to judge the trend. */
@@ -12,7 +13,6 @@ const WINDOW = 24;
 /** The first cycles move from the starting guess, not from the engine: left out. */
 const SKIP = 6;
 /** Compressor tip speed where aluminium wheels burst, m/s (as the diagnostics). */
-const BURST_TIP = 520;
 /** Cycles the geometric approach is fitted on, and cycles summed into one step. */
 const LONG_WINDOW = 60;
 const BLOCK = 4;
@@ -107,6 +107,8 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
   const ts = log.turboSpeed && trend(log.turboSpeed, SETTLED.turbo);
   if (ts) {
     const D = e.turbo?.compressorDiameter ?? 0;
+    // Tip speed the wheel bursts at (cast or machined, see COMPRESSOR_DATA).
+    const BURST_TIP = e.turbo ? compressorOf(e.turbo, !!FUELS[e.fuel.id]?.compressionIgnition).maxTip : Infinity;
     const tip = (rpm: number) => (rpm * Math.PI * D) / 60;
     const krpm = (v: number) => v / 1000;
     // The controller can still bleed the turbine unless the wastegate (or vanes) is already wide
@@ -131,7 +133,7 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
       if (ts.projected !== undefined) values.projected = krpm(ts.projected);
       if (ts.cyclesLeft !== undefined) values.cyclesLeft = ts.cyclesLeft;
       const damage = helpless && ts.projected !== undefined && D > 0 && tip(ts.projected) > BURST_TIP;
-      if (damage) values.tip = tip(ts.projected!);
+      if (damage) { values.tip = tip(ts.projected!); values.burst = BURST_TIP; }
       out.push({ id: ts.rate > 0 ? 'turboSpooling' : 'turboCoasting', values, damage });
       // Coasting down with the wastegate (or vanes) shut: the exhaust cannot drive it any harder.
       if (ts.rate < 0 && gate < 0.02) out.push({ id: 'turboStarved', values: { krpm: krpm(ts.projected ?? ts.last) } });

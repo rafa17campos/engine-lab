@@ -19,7 +19,7 @@
  * Jobs are independent (a worker pool runs them): first the boost by rpm, then the cells
  * with that boost. `assembleEcu` turns the results into maps on the ECU's own axes.
  */
-import { cloneConfig, DEFAULT_DIESEL_INJECTION, EngineConfig } from './config';
+import { cloneConfig, compressorOf, DEFAULT_DIESEL_INJECTION, EngineConfig } from './config';
 import { diagnoseResult, isNote, LOAD_WARN, surgeMargin } from './diagnostics';
 import { ecuCommand, EcuConfig, lookup1D, lookup2D, Map2D } from './ecu';
 import { runPoint, sparkSweep } from './analysis';
@@ -92,7 +92,7 @@ const nearest = <T extends { value: number }>(cands: T[], v: number) => cands.re
  * The limits a goal keeps to. Stock: the diagnosis's warnings (what a maker leaves for
  * durability, emissions and bad fuel). Stage 1: a remap's, on the same hardware, just short
  * of the diagnosis's damage thresholds (peak pressure 205 / 140 bar, BMEP 32 / 30 bar,
- * compressor tip 520 m/s), with a little visible smoke allowed (λ 1.15). Exhaust temperature
+ * the compressor's burst tip speed), with a little visible smoke allowed (λ 1.15). Exhaust temperature
  * and knock stay where they are: past them parts melt or crack at once.
  */
 export interface Limits {
@@ -102,17 +102,17 @@ export interface Limits {
   pMax: { petrol: number; diesel: number };
   /** Richest diesel lambda, overall or in the cylinder. */
   smokeLambda: number;
-  /** Fastest compressor tip, m/s. */
-  tip: number;
+  /** Compressor tip speed kept below the wheel's burst speed, m/s. */
+  tipBelow: number;
 }
 // Knock retard is not a warning that counts: it is the ECU doing its job, and its cost shows in the torque.
 export const STOCK_LIMITS: Limits = {
   warnings: new Set(['exhaustWarm', 'pressureHigh', 'bmepHigh', 'smoke']),
-  bmep: LOAD_WARN.bmep, pMax: LOAD_WARN.pMax, smokeLambda: LOAD_WARN.smokeLambda, tip: 500,
+  bmep: LOAD_WARN.bmep, pMax: LOAD_WARN.pMax, smokeLambda: LOAD_WARN.smokeLambda, tipBelow: 20,
 };
 export const STAGE1_LIMITS: Limits = {
   warnings: new Set(['exhaustWarm']),
-  bmep: { petrol: 29, diesel: 31 }, pMax: { petrol: 137, diesel: 200 }, smokeLambda: 1.15, tip: 515,
+  bmep: { petrol: 29, diesel: 31 }, pMax: { petrol: 137, diesel: 200 }, smokeLambda: 1.15, tipBelow: 5,
 };
 export const limitsFor = (goal: CalibrationGoal): Limits => (goal === 'stage1' ? STAGE1_LIMITS : STOCK_LIMITS);
 /**
@@ -136,7 +136,7 @@ export function withinLimits(e: EngineConfig, r: CycleResult, margin = false, li
   if (!Number.isFinite(r.torque)) return false;
   if (r.knock.occurs) return false;
   if (r.meanExhaustTemperature > CALIBRATION.exhaustMax - (margin ? CALIBRATION.exhaustMargin : 0)) return false;
-  if (r.turbo && r.turbo.tipSpeed > limits.tip - (margin ? CALIBRATION.tipMargin : 0)) return false;
+  if (r.turbo && e.turbo && r.turbo.tipSpeed > compressorOf(e.turbo, isDieselConfig(e)).maxTip - limits.tipBelow - (margin ? CALIBRATION.tipMargin : 0)) return false;
   if (margin && r.turbo && r.turbo.boost > 0.2e5 && (surgeMargin(e, r.turbo) ?? 1) < CALIBRATION.surgeMargin) return false;
   const kind = isDieselConfig(e) ? 'diesel' : 'petrol';
   const k = margin ? 1 - CALIBRATION.loadMargin : 1;

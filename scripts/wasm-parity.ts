@@ -37,6 +37,8 @@ for (const id of ids) {
   if (tweak.includes('instant')) e.combustion.model = 'instant';
   if (tweak.includes('adiabatic')) e.heatTransfer.model = 'adiabatic';
   if (tweak.includes('egr') && e.egr) e.egr.opening = 0.3;
+  if (tweak.includes('racing') && e.turbo) e.turbo = { ...e.turbo, compressor: 'racing', compressorTrim: 65 };
+  if (tweak.includes('restrictor') && e.turbo) e.turbo = { ...e.turbo, restrictor: 0.03 };
   const opts = mode === 'run' ? { trace: true } : { trace: true, transient: true };
   // A scripted sequence for 'drive': pedal and rpm changes plus fuel cut, on a warm start.
   const script = (sim: any, i: number) => {

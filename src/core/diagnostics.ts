@@ -1,4 +1,4 @@
-import { EngineConfig, TURBO_DATA } from './config';
+import { compressorOf, EngineConfig } from './config';
 import type { TurboResult } from './simulator';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
@@ -25,11 +25,14 @@ export interface Diagnostic {
  * this pressure ratio, minus 1 (below 0: in surge). Undefined while it hardly compresses.
  */
 export function surgeMargin(e: EngineConfig, tb: TurboResult): number | undefined {
-  const pr = (e.ambient.pressure + tb.boost) / e.ambient.pressure;
+  if (!e.turbo) return undefined;
+  const p1 = tb.inletPressure ?? e.ambient.pressure;
+  const pr = (e.ambient.pressure + tb.boost) / p1;
   if (pr < 1.1 || tb.tipSpeed < 1) return undefined;
+  const comp = compressorOf(e.turbo, !!FUELS[e.fuel.id]?.compressionIgnition);
   // m / (rho1 a1 D^2) from the flow coefficient m / (rho1 U D^2) the result carries.
-  const flow = (tb.chokeShare * TURBO_DATA.compressorChokeFlow * tb.tipSpeed) / Math.sqrt(1.4 * 287 * e.ambient.temperature);
-  const { ratio, flow: line } = TURBO_DATA.surgeLine;
+  const flow = (tb.chokeShare * comp.chokeFlow * tb.tipSpeed) / Math.sqrt(1.4 * 287 * e.ambient.temperature);
+  const { ratio, flow: line } = comp.surge;
   const n = ratio.length;
   // Linear along the line, extended along the end segments.
   const i = pr <= ratio[1] ? 0 : pr >= ratio[n - 2] ? n - 2 : ratio.findIndex((r, k) => pr >= r && pr < ratio[k + 1]);
@@ -144,8 +147,9 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   if (cat && cat.lightOff < 0.5) out.push({ id: 'catalystCold', severity: 'warning', values: { celsius: egt } });
   const tb = r.turbo;
   if (tb) {
-    // Aluminium compressor wheels burst somewhere above ~520 m/s at the tip.
-    if (tb.tipSpeed > 520) out.push({ id: 'turboOverspeed', severity: 'damage', values: { krpm: tb.speed / 1000, tip: tb.tipSpeed } });
+    // Cast aluminium compressor wheels burst somewhere above ~520 m/s at the tip, forged and
+    // machined ones go further (see COMPRESSOR_DATA).
+    if (tb.tipSpeed > compressorOf(e.turbo!, !!FUELS[e.fuel.id]?.compressionIgnition).maxTip) out.push({ id: 'turboOverspeed', severity: 'damage', values: { krpm: tb.speed / 1000, tip: tb.tipSpeed } });
     // Choke: more flow than the wheel can pass at its speed. Only while it compresses: with the
     // pedal shut the wheel idles and the air just goes through it (the flow coefficient on a
     // slow tip speed reads high, but nothing chokes).
@@ -154,6 +158,8 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
     // (the "chu-chu"), the boost cannot be held and the thrust bearing takes the blows.
     const surge = surgeMargin(e, tb);
     if (surge !== undefined && surge < 0 && tb.boost > 0.2e5) out.push({ id: 'compressorSurge', severity: 'damage', values: { ratio: (e.ambient.pressure + tb.boost) / e.ambient.pressure, short: -surge * 100 } });
+    // An air restrictor at its limit: the air through its throat is sonic, no more gets in.
+    if (e.turbo?.restrictor && tb.inletPressure !== undefined && tb.inletPressure < 0.935 * e.ambient.pressure) out.push({ id: 'restrictorLimit', severity: 'info', values: { mm: e.turbo.restrictor * 1000 } });
     if (tb.compressorOutletT - 273.15 > 200) out.push({ id: 'compressorHot', severity: 'warning', values: { celsius: tb.compressorOutletT - 273.15 } });
     if (tb.target > 0.1e5 && tb.boost < 0.9 * tb.target) out.push({ id: 'boostShort', severity: 'warning', values: { boost: tb.boost / 1e5, target: tb.target / 1e5 } });
   }

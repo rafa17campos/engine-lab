@@ -79,6 +79,11 @@ pub struct Turbo {
     pub compressor_diameter: f64,
     pub intercooler: bool,
     pub variable_geometry: Option<bool>,
+    /// Kind of compressor: "vgt", "petrol" or "racing" (default: "vgt" with variable geometry or on a diesel).
+    pub compressor: Option<String>,
+    pub compressor_trim: Option<f64>,
+    /// Air restrictor throat diameter ahead of the compressor, m.
+    pub restrictor: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -322,12 +327,36 @@ pub const DIRECT_INJECTION_ANGLE: f64 = 420.0;
 pub const FUEL_TEMPERATURE: f64 = 320.0;
 pub const DEFAULT_DIESEL_INJECTION: (f64, f64) = (6.0, 1600e5);
 
+/// A kind of compressor from a measured map (see COMPRESSOR_DATA in src/core/config.ts), flows
+/// scaled to the wheel's trim. The surge line is only read by the diagnosis (TypeScript).
+#[derive(Clone, Copy, Debug)]
+pub struct Compressor {
+    pub slip: f64,
+    pub efficiency: f64,
+    pub best_flow: f64,
+    pub choke_flow: f64,
+    pub bearing: f64,
+}
+
+pub fn compressor_of(t: &Turbo, diesel: bool) -> Compressor {
+    // slip, efficiency, best flow, choke flow, trim, bearing
+    let family = t.compressor.as_deref().unwrap_or(if t.variable_geometry.unwrap_or(false) || diesel { "vgt" } else { "petrol" });
+    let (slip, efficiency, best, choke, trim, bearing) = match family {
+        "vgt" => (0.65, 0.74, 0.07, 0.12, 55.0, 1.0),
+        "racing" => (0.64, 0.8, 0.13, 0.17, 65.0, 0.5),
+        _ => (0.7, 0.77, 0.1, 0.14, 53.0, 1.0),
+    };
+    let k = t.compressor_trim.unwrap_or(trim) / trim;
+    Compressor { slip, efficiency, best_flow: best * k, choke_flow: choke * k, bearing }
+}
+
+/// Air restrictor: venturi discharge coefficient, unrecovered share of the drop to its throat,
+/// and the duct ahead of the compressor relative to the displacement (see config.ts).
+pub const RESTRICTOR_CD: f64 = 0.98;
+pub const RESTRICTOR_LOSS: f64 = 0.15;
+pub const RESTRICTOR_VOLUME_RATIO: f64 = 1.0;
+
 pub mod turbo_data {
-    pub const COMPRESSOR_EFFICIENCY: f64 = 0.74;
-    /// Efficiency island, work coefficient: see TURBO_DATA in src/core/config.ts.
-    pub const COMPRESSOR_BEST_FLOW: f64 = 0.068;
-    pub const COMPRESSOR_CHOKE_FLOW: f64 = 0.187;
-    pub const COMPRESSOR_SLIP: f64 = 0.65;
     pub const TURBINE_PEAK_EFFICIENCY: f64 = 0.72;
     pub const OPTIMUM_BLADE_SPEED_RATIO: f64 = 0.7;
     /// Variable geometry: peak efficiency and best blade speed ratio by vane position (see TS).

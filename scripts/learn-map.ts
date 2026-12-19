@@ -31,7 +31,8 @@ if (process.env.ROW) {
       if (next >= jobs) { if (running === 0) resolve(); return; }
       const i = next++;
       running++;
-      execFile('npx', ['tsx', 'scripts/learn-map.ts', id, ''], { env: { ...process.env, ROW: String(i) }, maxBuffer: 1 << 26 }, (err, stdout) => {
+      // The same node and loader as this process (npx is npx.cmd on Windows, which execFile cannot run).
+      execFile(process.execPath, [...process.execArgv, process.argv[1], id, ''], { env: { ...process.env, ROW: String(i) }, maxBuffer: 1 << 26 }, (err, stdout) => {
         if (err) throw err;
         results[i] = stdout;
         running--;

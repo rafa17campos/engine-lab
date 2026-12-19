@@ -152,7 +152,7 @@ export const VW_14TSI: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(25), maxLift: mm(8.5), open: 40, close: 5, cd: 0.65 },
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(50), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true },
+  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'petrol' },
   fuel: { ...base.fuel, injection: 'direct' },
   // Fast-burning high-tumble chamber; at full boost and low rpm the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -177,7 +177,7 @@ export const VW_15ETSI: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(24.5), maxLift: mm(8.5), open: 40, close: 5, cd: 0.65 },
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(50), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, variableGeometry: true },
+  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, variableGeometry: true, compressor: 'vgt' },
   fuel: { ...base.fuel, injection: 'direct' },
   // Knock-limited at full boost and mid rpm: the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -199,7 +199,7 @@ export const PSA_DW10CTED4: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(22.5), maxLift: mm(7.5), open: 45, close: 4, cd: 0.6 },
   intake: { plenumVolume: cc(2500), throttleDiameter: mm(60), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(55), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true },
+  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true, compressor: 'vgt', compressorTrim: 55 },
   // High-pressure cooled EGR (manifold to intake, before the turbine): 15-25 % of the charge
   // at light load, none once the boost is above the manifold pressure.
   egr: { opening: 0.2, diameter: mm(25), cooled: true },
@@ -272,7 +272,9 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   vw_14tsi: { revLimit: 6500, enrich: 4500, boost: [[0, 1e5], [4000, 1e5], [5000, 0.8e5], [6000, 0.55e5], [6500, 0.5e5]] },
   // Euro 6d: λ 1 everywhere, no full-load enrichment.
   vw_15etsi: { revLimit: 6500 },
-  psa_dw10cted4: { revLimit: 4800 },
+  // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
+  // GT1749V map (the wheel near choke at high rpm spins fast for little more pressure).
+  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [3000, 1.5e5], [3500, 1.35e5], [4000, 1.15e5], [4500, 1.05e5], [4800, 0.95e5]] },
   honda_cbr600rr: { revLimit: 15000 },
   cosworth_ca2006: { revLimit: 20000 },
   cosworth_tj2005: { revLimit: 19500 },

@@ -129,6 +129,7 @@ pub struct TurboResult {
     pub vanes: Option<Num>,
     pub compressor_efficiency: Num,
     pub choke_share: Num,
+    pub inlet_pressure: Num,
     #[serde(rename = "compressorOutletT")]
     pub compressor_outlet_t: Num,
     #[serde(rename = "chargeT")]

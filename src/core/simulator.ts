@@ -1,5 +1,5 @@
 import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
@@ -53,6 +53,12 @@ interface Connection {
   b: number;
   /** Effective area (Cd included) at a global crank angle (quasi-steady orifices). */
   area: (theta: number) => number;
+  /**
+   * A venturi rather than a sharp orifice (an air restrictor): its diffuser gives back this
+   * share of the drop to the throat, so the throat sits lower than the pressure behind it and
+   * goes sonic with the pressure behind only a few % down.
+   */
+  venturi?: number;
   /**
    * Pipe element with gas inertia: its mass flow is a state integrated from the
    * momentum equation instead of a quasi-steady orifice relation.
@@ -359,6 +365,8 @@ export interface TurboResult {
   compressorEfficiency: number;
   /** Flow coefficient m/(rho1 U D^2) relative to the choke value (1 = choked). */
   chokeShare: number;
+  /** Pressure at the compressor inlet, Pa: ambient, or less behind an air restrictor. */
+  inletPressure: number;
   /** Air temperature after the compressor and after the intercooler, K. */
   compressorOutletT: number;
   chargeT: number;
@@ -494,6 +502,8 @@ export class EngineSimulator {
   /** Diesel state of cylinder 1's last finished cycle (for the results). */
   private dieselLast?: DieselCycle;
   readonly egrConn: number = -1;
+  /** Volume between an air restrictor and the compressor (-1: none); kept last of the slots. */
+  private readonly restrictorNode: number = -1;
   readonly intakePortNode: number[] = [];
   readonly exhaustPortNode: number[] = [];
   readonly nInertial: number;
@@ -531,6 +541,8 @@ export class EngineSimulator {
     U: number; T2: number; T3: number;
     /** Compressor mass flow, smoothed (kg/s), and the efficiency it gives. */
     flow: number; eta: number;
+    /** The compressor's kind and size, and the pressure at its inlet (Pa: ambient, or behind a restrictor). */
+    comp: CompressorData; p1: number;
     /** Turbine and compressor energy accumulated this cycle, at the last step. */
     eT: number; eC: number;
   };
@@ -658,15 +670,24 @@ export class EngineSimulator {
     if (turboOn) {
       const vgt = !!e.turbo!.variableGeometry;
       const D = e.turbo!.compressorDiameter;
+      const comp = compressorOf(e.turbo!, !!FUELS[e.fuel.id].compressionIgnition);
       this.turboState = {
         vgt, targetP: amb.pressure + e.turbo!.boost * this.boostDemand(), nozzleArea: 0, wastegateArea: 0,
-        J: TURBO_DATA.inertia45 * (D / 0.045) ** 5, kb: TURBO_DATA.bearingLoss45 * (D / 0.045) ** 2, rc: D / 2, rt: (TURBO_DATA.turbineWheelRatio * D) / 2,
-        omega: 0, actuator: 0, integral: 0, U: 0, T2: amb.temperature, T3: amb.temperature, eT: 0, eC: 0, flow: 0, eta: TURBO_DATA.compressorEfficiency,
+        J: TURBO_DATA.inertia45 * (D / 0.045) ** 5, kb: comp.bearing * TURBO_DATA.bearingLoss45 * (D / 0.045) ** 2, rc: D / 2, rt: (TURBO_DATA.turbineWheelRatio * D) / 2,
+        omega: 0, actuator: 0, integral: 0, U: 0, T2: amb.temperature, T3: amb.temperature, eT: 0, eC: 0, flow: 0, eta: comp.efficiency, comp, p1: amb.pressure,
       };
     }
     const cooler = egrOn ? add({ kind: 'plenum', name: 'egr-cooler', volume: 3e-4, heat: { ua: egr!.cooled ? 40 : 0, T: 363 } }) : -1;
     const collectors = banked ? [0, 1].map(() => add({ kind: 'plenum', name: 'exhaust-bank', volume: bankV })) : [];
     const collectorOf = (c: number) => (banked ? collectors[bankOf[c]] : this.exhaustNode);
+    // Air restrictor: ambient -> throat -> the duct ahead of the compressor, which draws from it.
+    // Outside the engine as the compressor sees it: its slot is the last, left out of the totals.
+    const restrictor = turboOn ? e.turbo!.restrictor ?? 0 : 0;
+    let ambientNode = -1;
+    if (restrictor > 0) {
+      ambientNode = add({ kind: 'reservoir', name: 'ambient', fixed: { p: amb.pressure, T: amb.temperature, Y: air } });
+      this.restrictorNode = add({ kind: 'plenum', name: 'restrictor', volume: RESTRICTOR_VOLUME_RATIO * this.geom.displaced * e.cylinders.count });
+    }
     this.nSlots = slot;
 
     let nInertial = 0;
@@ -740,6 +761,10 @@ export class EngineSimulator {
       tailFrom = filterNode;
     }
     this.tailpipeConn = this.connections.push({ name: 'tailpipe', a: tailFrom, b: outlet, area: () => tailA }) - 1;
+    if (this.restrictorNode >= 0) {
+      const throat = RESTRICTOR_CD * (Math.PI / 4) * restrictor * restrictor;
+      this.connections.push({ name: 'restrictor', a: ambientNode, b: this.restrictorNode, area: () => throat, venturi: 1 - RESTRICTOR_LOSS });
+    }
     if (egrOn) {
       const full = (Math.PI / 4) * egr!.diameter ** 2;
       const valveA = 0.8 * full * egr!.opening;
@@ -775,9 +800,9 @@ export class EngineSimulator {
       if (n.kind === 'reservoir') continue;
       const V = n.kind === 'cylinder' ? this.geom.volume(-180 - this.offsets[n.cylinder!]) : n.volume!;
       const hot = n.name === 'exhaust' || n.name === 'exhaust-bank' || n.name === 'exhaust-runner' || n.name === 'egr-cooler' || n.name === 'turbine-out';
-      const Y = hot ? air : fresh;
+      const Y = hot || n.name === 'restrictor' ? air : fresh;
       // The air box, ahead of the throttle, holds air as it comes in; the rest starts a little warm.
-      const T = hot ? 700 : n.name === 'airbox' ? inletT : amb.temperature + 20;
+      const T = hot ? 700 : n.name === 'airbox' ? inletT : n.name === 'restrictor' ? amb.temperature : amb.temperature + 20;
       this.fillNode(i, Y, amb.pressure, T, V);
     }
     const ws = options.warmStart;
@@ -815,8 +840,8 @@ export class EngineSimulator {
       if (!(ws && ws.gas.length === this.accBase && ws.turbo)) {
         const k = 0.4 / 1.4;
         const pr = ts.targetP / amb.pressure;
-        const work = (1005 * amb.temperature * (Math.pow(pr, k) - 1)) / TURBO_DATA.compressorEfficiency;
-        ts.omega = Math.max(Math.sqrt(work / TURBO_DATA.compressorSlip), TURBO_DATA.startTipSpeed) / ts.rc;
+        const work = (1005 * amb.temperature * (Math.pow(pr, k) - 1)) / ts.comp.efficiency;
+        ts.omega = Math.max(Math.sqrt(work / ts.comp.slip), TURBO_DATA.startTipSpeed) / ts.rc;
       }
       this.applyBoost();
     }
@@ -882,19 +907,25 @@ export class EngineSimulator {
   private applyBoost() {
     const ts = this.turboState!;
     const e = this.config;
-    const T1 = e.ambient.temperature;
     const k = 0.4 / 1.4;
+    // Behind an air restrictor the compressor works from the duct's pressure and temperature.
+    const r = this.restrictorNode;
+    const behind = r >= 0 && this.p[r] > 0;
+    ts.p1 = behind ? this.p[r] : e.ambient.pressure;
+    const T1 = behind ? this.T[r] : e.ambient.temperature;
     ts.U = ts.omega * ts.rc;
-    const work = TURBO_DATA.compressorSlip * ts.U * ts.U;
+    const work = ts.comp.slip * ts.U * ts.U;
     ts.T2 = T1 + work / 1005;
-    ts.T3 = e.turbo!.intercooler ? ts.T2 - TURBO_DATA.intercoolerEffectiveness * (ts.T2 - T1) : ts.T2;
+    // The intercooler cools towards the outside air.
+    const Ta = e.ambient.temperature;
+    ts.T3 = e.turbo!.intercooler ? ts.T2 - TURBO_DATA.intercoolerEffectiveness * (ts.T2 - Ta) : ts.T2;
     const f = this.nodes[this.inletNode].fixed!;
-    const rho1 = e.ambient.pressure / (287 * T1);
+    const rho1 = ts.p1 / (287 * T1);
     const phi = ts.U > 1 ? ts.flow / (rho1 * ts.U * (2 * ts.rc) ** 2) : 0;
-    const best = TURBO_DATA.compressorBestFlow, choke = TURBO_DATA.compressorChokeFlow;
+    const best = ts.comp.bestFlow, choke = ts.comp.chokeFlow;
     const x = phi > best ? (phi - best) / (choke - best) : (best - phi) / best;
-    ts.eta = TURBO_DATA.compressorEfficiency * Math.max(1 - (phi > best ? 1 : 0.4) * x * x, 0.05);
-    f.p = e.ambient.pressure * Math.pow(1 + (ts.eta * work) / (1005 * T1), 1 / k);
+    ts.eta = ts.comp.efficiency * Math.max(1 - (phi > best ? 1 : 0.4) * x * x, 0.05);
+    f.p = ts.p1 * Math.pow(1 + (ts.eta * work) / (1005 * T1), 1 / k);
     f.T = this.injection === 'port' ? this.cooledTemperature(f.Y, ts.T3, PORT_AIR_SHARE * f.Y[I_FUEL] * this.gas.fuel.latentHeat) : ts.T3;
   }
 
@@ -911,7 +942,7 @@ export class EngineSimulator {
     ts.eT = y[this.turbineAcc]; ts.eC = y[this.compressorAcc];
     // Air flow through the compressor, smoothed over ~50 ms: the intercooler and charge pipes
     // even out the intake pulses the wheel sees.
-    if (ts.U > 1) ts.flow += (dC / (TURBO_DATA.compressorSlip * ts.U * ts.U * dt) - ts.flow) * Math.min(dt / 0.05, 1);
+    if (ts.U > 1) ts.flow += (dC / (ts.comp.slip * ts.U * ts.U * dt) - ts.flow) * Math.min(dt / 0.05, 1);
     const energy = 0.5 * ts.J * ts.omega * ts.omega + dT - dC - ts.kb * ts.omega * ts.omega * dt;
     ts.omega = Math.sqrt((2 * Math.max(energy, 0)) / ts.J);
     const f = this.nodes[this.inletNode].fixed!;
@@ -1240,7 +1271,11 @@ export class EngineSimulator {
       } else {
         const A = c.area(theta);
         if (A > 0) {
-          if (this.p[a] >= this.p[b]) mdot = orificeMassFlow(A, this.p[a], this.T[a], this.R[a], this.gamma[a], this.p[b]);
+          if (c.venturi !== undefined && this.p[a] >= this.p[b]) {
+            // The throat pressure, from what the diffuser recovers on the way to b.
+            const pThroat = Math.max((this.p[b] - c.venturi * this.p[a]) / (1 - c.venturi), 0);
+            mdot = orificeMassFlow(A, this.p[a], this.T[a], this.R[a], this.gamma[a], pThroat);
+          } else if (this.p[a] >= this.p[b]) mdot = orificeMassFlow(A, this.p[a], this.T[a], this.R[a], this.gamma[a], this.p[b]);
           else mdot = -orificeMassFlow(A, this.p[b], this.T[b], this.R[b], this.gamma[b], this.p[a]);
         }
       }
@@ -1268,7 +1303,7 @@ export class EngineSimulator {
       // only: fuel mixed upstream rides along in the inlet but is not counted as compressed).
       if (j === this.inletConn && this.turboState && mdot > 0) {
         const fuelShare = upNode.kind === 'reservoir' ? upNode.fixed!.Y[I_FUEL] : y[upNode.slot * SLOT + I_FUEL] / this.mass[up];
-        dy[this.compressorAcc] += mdot * (1 - fuelShare) * TURBO_DATA.compressorSlip * this.turboState.U ** 2 * dtdth;
+        dy[this.compressorAcc] += mdot * (1 - fuelShare) * this.turboState.comp.slip * this.turboState.U ** 2 * dtdth;
       }
       const acc = this.accBase + j * CONN_ACC;
       dy[acc] += mdot * dtdth;
@@ -1286,6 +1321,13 @@ export class EngineSimulator {
           dy[o + k] += sign * mdot * Yk * dtdth;
         }
         dy[o + NS] += sign * mdot * (sign > 0 ? hUp - wTurbine : hUp) * dtdth;
+      }
+      // Behind a restrictor the compressor draws the air it delivers from the duct ahead of it.
+      if (j === this.inletConn && this.restrictorNode >= 0) {
+        const r = this.restrictorNode;
+        const o = this.nodes[r].slot * SLOT;
+        for (let k = 0; k < NS; k++) dy[o + k] -= (mdot * y[o + k]) / this.mass[r] * dtdth;
+        dy[o + NS] -= mdot * this.hm[r] * dtdth;
       }
     }
 
@@ -2018,7 +2060,9 @@ export class EngineSimulator {
   private storedTotals(y: Float64Array) {
     let mass = 0, energy = 0, carbon = 0;
     const mm = this.gas.molarMass, cFuel = this.gas.fuel.c;
-    for (let s = 0; s < this.nSlots; s++) {
+    // The restrictor's duct (the last slot) is outside the engine, as the air before the compressor.
+    const slots = this.restrictorNode >= 0 ? this.nSlots - 1 : this.nSlots;
+    for (let s = 0; s < slots; s++) {
       for (let k = 0; k < NS; k++) mass += y[s * SLOT + k];
       energy += y[s * SLOT + NS];
       // Carbon atoms held as fuel, CO2 and CO, mol: what is left of the fuel let in.
@@ -2163,7 +2207,7 @@ export class EngineSimulator {
     if (!ts) return undefined;
     const amb = this.config.ambient;
     const perSecond = this.config.operating.rpm / 120;
-    const rho1 = amb.pressure / (287 * amb.temperature);
+    const rho1 = ts.p1 / (287 * amb.temperature);
     const phi = ts.flow / (rho1 * ts.U * (2 * ts.rc) ** 2);
     return {
       speed: (ts.omega * 30) / Math.PI,
@@ -2173,7 +2217,8 @@ export class EngineSimulator {
       wastegate: this.wastegateOpening(),
       vanes: ts.vgt ? this.vaneOpening() : undefined,
       compressorEfficiency: ts.eta,
-      chokeShare: phi / TURBO_DATA.compressorChokeFlow,
+      chokeShare: phi / ts.comp.chokeFlow,
+      inletPressure: ts.p1,
       compressorOutletT: ts.T2,
       chargeT: ts.T3,
       turbinePower: turbineWork * perSecond - ts.kb * ts.omega * ts.omega,

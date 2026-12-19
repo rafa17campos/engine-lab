@@ -58,10 +58,17 @@ export interface EngineConfig {
   /**
    * Turbocharger. boost: gauge pressure the controller aims for at full pedal (Pa).
    * turbineDiameter: equivalent diameter of the turbine nozzle (sets how much exhaust it
-   * swallows). compressorDiameter: compressor wheel tip diameter (sets the shaft speed for
-   * a given boost and, with it, the rotor inertia).
+   * swallows: in the real thing, the A/R of its housing). compressorDiameter: compressor wheel
+   * tip diameter (sets the shaft speed for a given boost and, with it, the rotor inertia).
+   * compressor: the kind of compressor (see COMPRESSOR_DATA; by default 'vgt' with variable
+   * geometry or on a diesel, 'petrol' otherwise), with its
+   * trim (inducer over exducer area, %: the flow it passes for its size). restrictor: throat
+   * diameter of an air restrictor ahead of the compressor, as racing rules impose (m).
    */
-  turbo?: { enabled: boolean; boost: number; turbineDiameter: number; compressorDiameter: number; intercooler: boolean; variableGeometry?: boolean };
+  turbo?: {
+    enabled: boolean; boost: number; turbineDiameter: number; compressorDiameter: number; intercooler: boolean; variableGeometry?: boolean;
+    compressor?: CompressorFamily; compressorTrim?: number; restrictor?: number;
+  };
   /** Calibration of the knock model: multiplies the autoignition delay (higher = less knock). */
   knock?: { delayMultiplier: number };
   fuel: {
@@ -144,35 +151,98 @@ export const FILTER_VOLUME_RATIO = 1.2;
  * Turbine: efficiency peaks at a blade speed ratio U/c_s of 0.7 and falls to zero at
  * standstill (a parabola, the usual radial-turbine shape).
  */
+export type CompressorFamily = 'vgt' | 'petrol' | 'racing';
+export const COMPRESSOR_FAMILIES: CompressorFamily[] = ['vgt', 'petrol', 'racing'];
+
+/**
+ * A kind of compressor, from one measured map, in flow coefficients that carry over to any
+ * wheel size: phi = m/(rho1 U D^2) for the efficiency island (U the tip speed, D the wheel's
+ * outer diameter), and m/(rho1 a1 D^2) (a1 the inlet speed of sound) for the surge line, whose
+ * pressure ratio grows with the tip Mach number. Flows scale with the trim (the inducer's area).
+ */
+export interface CompressorData {
+  /** Work coefficient (power input factor): work per kg = slip * U^2. */
+  slip: number;
+  /** Peak efficiency, at the best flow coefficient; falls on a parabola to zero at choke. */
+  efficiency: number;
+  bestFlow: number;
+  chokeFlow: number;
+  /** Trim of the measured wheel, %: the flows above are for it. */
+  trim: number;
+  /** Surge line: least flow coefficient m/(rho1 a1 D^2) at each pressure ratio. */
+  surge: { ratio: number[]; flow: number[] };
+  /** Tip speed the wheel bursts past, m/s. */
+  maxTip: number;
+  /** Bearing friction relative to journal bearings. */
+  bearing: number;
+}
+
+/**
+ * Speed lines read off the maps: the work coefficient from the pressure ratio and efficiency
+ * on each line (0.9 would be a radial wheel; backswept wheels give 0.62-0.72), the island and
+ * choke on the lines' ends, the surge line as the smallest stable flow on each line, extended
+ * past the last point along its slope. Corrected flows to 1 bar and 293 K (dissertation) or
+ * 0.962 bar and 303 K (Garrett).
+ */
+export const COMPRESSOR_DATA: Record<CompressorFamily, CompressorData> = {
+  /**
+   * Road turbo with variable geometry: Garrett GT1749V, 49 mm, 55 trim, cast wheel, journal
+   * bearings, measured on a gas stand (Shaaban, Univ. Hannover dissertation 2004, Fig. A-33,
+   * A-34, A-91; the PSA DW10's GTB1749VK is this wheel, 36/49 mm). Built wide on the surge
+   * side, for torque at low engine speed: what diesels and downsized petrol engines with
+   * variable geometry ask of it.
+   */
+  vgt: {
+    slip: 0.65, efficiency: 0.74, bestFlow: 0.07, chokeFlow: 0.12, trim: 55,
+    surge: { ratio: [1.16, 1.29, 1.45, 1.67, 1.95, 2.29, 2.7], flow: [0.0104, 0.0156, 0.0218, 0.0286, 0.0438, 0.0531, 0.0656] },
+    maxTip: 520, bearing: 1,
+  },
+  /**
+   * Petrol road turbo with a wastegate: Garrett GT2052, 52 mm, 53 trim, cast wheel, journal
+   * bearings (Garrett Performance Catalog vol. 9, 2023: max 194 700 rpm). Its island sits at
+   * more flow and its surge line about 1.5 times the VGT wheel's flow, trim for trim.
+   */
+  petrol: {
+    slip: 0.7, efficiency: 0.77, bestFlow: 0.1, chokeFlow: 0.14, trim: 53,
+    surge: { ratio: [1.28, 1.48, 1.72, 2.04, 2.43, 2.87, 3.29], flow: [0.029, 0.0377, 0.0478, 0.071, 0.0956, 0.1123, 0.1275] },
+    maxTip: 530, bearing: 1,
+  },
+  /**
+   * Racing: Garrett G25-550, 60 mm, 65 trim (same catalogue): forged and fully machined wheel
+   * (max 185 000 rpm, 581 m/s), ball bearings, 80 % peak efficiency, pressure ratio up to 4.
+   * Ball bearings take about half the friction of journal ones (an estimate: Garrett quotes
+   * the quicker spool, not the loss).
+   */
+  racing: {
+    slip: 0.64, efficiency: 0.8, bestFlow: 0.13, chokeFlow: 0.17, trim: 65,
+    surge: { ratio: [1.29, 1.63, 1.98, 2.31, 2.71, 3.18], flow: [0.0261, 0.0414, 0.056, 0.0691, 0.0865, 0.1039] },
+    maxTip: 581, bearing: 0.5,
+  },
+};
+
+/** The kind of compressor a turbo has: as set, or the one that goes with its turbine and fuel. */
+export function compressorFamily(turbo: NonNullable<EngineConfig['turbo']>, diesel: boolean): CompressorFamily {
+  return turbo.compressor ?? (turbo.variableGeometry || diesel ? 'vgt' : 'petrol');
+}
+
+/** The compressor of a turbo: its kind with the flows scaled to its trim. */
+export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>, diesel: boolean): CompressorData {
+  const d = COMPRESSOR_DATA[compressorFamily(turbo, diesel)];
+  const k = (turbo.compressorTrim ?? d.trim) / d.trim;
+  return { ...d, bestFlow: d.bestFlow * k, chokeFlow: d.chokeFlow * k, surge: { ratio: d.surge.ratio, flow: d.surge.flow.map((f) => f * k) } };
+}
+
+/**
+ * Air restrictor (racing rules: a ring ahead of the compressor). A smooth venturi: discharge
+ * coefficient, and the share of the drop to its throat its diffuser does not give back (so
+ * it chokes with the pressure behind it about 7 % down, against 47 % for a sharp orifice).
+ * The duct between it and the compressor, relative to the engine's displacement.
+ */
+export const RESTRICTOR_CD = 0.98;
+export const RESTRICTOR_LOSS = 0.15;
+export const RESTRICTOR_VOLUME_RATIO = 1;
+
 export const TURBO_DATA = {
-  /** Peak compressor efficiency, at the flow coefficient m/(rho1*U*D^2) of best efficiency. */
-  compressorEfficiency: 0.74,
-  /**
-   * The efficiency island was set with a work coefficient of 0.9; with the measured 0.65 the
-   * wheel turns sqrt(0.9/0.65) faster for the same work, so its flow coefficients are the old
-   * ones (0.08, 0.22) over that: the efficiency at each operating point stays as it was. The
-   * measured GT1749V map chokes earlier, near 0.10 (left as it is: see the README).
-   */
-  compressorBestFlow: 0.068,
-  /** Flow coefficient where the wheel chokes: efficiency falls on a parabola to zero there. */
-  compressorChokeFlow: 0.187,
-  /**
-   * Work coefficient (power input factor) of the compressor: work per kg = this * U^2. A
-   * backswept passenger-car wheel: 0.62-0.67 over the measured map of the Garrett GT1749V
-   * (49 mm wheel, 42 deg blade exit angle; Shaaban, Univ. Hannover dissertation 2004, Fig. A-33,
-   * A-34, A-91: pressure ratio and efficiency against the speed lines), 0.9 being a radial wheel.
-   */
-  compressorSlip: 0.65,
-  /**
-   * Surge line: the least flow the wheel holds at each pressure ratio, as the flow coefficient
-   * m / (rho1 a1 D^2) (inlet density and speed of sound, wheel diameter: geometrically similar
-   * wheels surge at the same value). From the same GT1749V map (Fig. A-34: the smallest stable
-   * flow on each speed line, 60 000-180 000 rpm, reduced to 1 bar and 293 K), beyond the last
-   * point extrapolated along its slope. Passenger-car diesel VGT compressors are built wide on
-   * this side (low-speed torque): a petrol performance map like Garrett's GT2052 surges at
-   * about 1.5 times this flow.
-   */
-  surgeLine: { ratio: [1.16, 1.29, 1.45, 1.67, 1.95, 2.29, 2.7], flow: [0.0104, 0.0156, 0.0218, 0.0286, 0.0438, 0.0531, 0.0656] },
   turbinePeakEfficiency: 0.72,
   optimumBladeSpeedRatio: 0.7,
   /**
