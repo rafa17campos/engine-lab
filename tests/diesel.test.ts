@@ -88,10 +88,10 @@ describe('diesel (compression ignition)', () => {
   }, 120000);
 });
 
-describe('Miller cycle (1.5 eTSI)', () => {
-  it('closing the intake before BDC keeps 12.5:1 out of knock at full boost', () => {
+describe('Miller cycle (1.5 TSI evo2)', () => {
+  it('closing the intake before BDC keeps 12:1 out of knock at full boost', () => {
     // Fixed spark (no ECU): knock control would hide the difference by retarding.
-    const miller = cloneConfig(PRESETS.vw_15etsi);
+    const miller = cloneConfig(PRESETS.vw_15tsi_evo2);
     miller.ecu = undefined;
     const otto = cloneConfig(miller);
     otto.intakeValve.close = 40;

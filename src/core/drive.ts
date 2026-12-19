@@ -665,7 +665,8 @@ export function defaultVehicle(presetId: string): Vehicle {
   // against 6.1 published (no mild hybrid here), 0-100 in 9.4 s against 8.9, 215 km/h (the fit was at MAP_PHYSICS 8). Seven-speed DQ200: 1st-4th 3.765/2.273/1.531/1.133
   // on a 4.438 final drive, 5th-7th 0.974/0.777/0.653 on 3.227 (published DQ200 figures; the
   // exact ones of this car are not public).
-  if (presetId === 'vw_15etsi') {
+  // The evo2 goes in the same car, to compare the two engines.
+  if (presetId === 'vw_15etsi' || presetId === 'vw_15tsi_evo2') {
     Object.assign(v, { mass: 1516, wheelRadius: 0.315, dragArea: 0.74, rollingResistance: 0.011, gears: [16.71, 10.09, 6.79, 5.03, 3.14, 2.51, 2.11] });
   }
   return v;

@@ -163,11 +163,12 @@ export const VW_14TSI: EngineConfig = {
 };
 
 /**
- * VW EA211 evo 1.5 TSI (Cupra León ST 1.5 eTSI 150, 2023): 1.5 L four, 12.5:1, Miller cycle,
- * variable-geometry turbo, 350 bar direct injection. 150 PS (110 kW) @ 5000-6000,
- * 250 N·m @ 1500-3500. The intake cam closes the valve before BDC (Miller): the charge
- * expands and cools before compression, so the high compression ratio does not knock, and
- * the turbo makes up the air. The 48 V mild-hybrid belt starter is not modelled.
+ * VW EA211 evo 1.5 TSI, first evo (Cupra León ST 1.5 eTSI 150, 2023): 1.5 L four, 10.5:1,
+ * wastegate turbo, 350 bar direct injection. 150 PS (110 kW) @ 5000-6000,
+ * 250 N·m @ 1500-3500. Otto cycle: of the first evo, only the 96 kW four (with a
+ * variable-geometry turbo and 12.5:1) and the three cylinder run the Miller cycle (Volkswagen
+ * press release, 2016), so the intake cam is the 1.4 TSI's (EA211 family). The 48 V
+ * mild-hybrid belt starter is not modelled.
  */
 export const VW_15ETSI: EngineConfig = {
   ...base,
@@ -175,17 +176,34 @@ export const VW_15ETSI: EngineConfig = {
   // Cam phasers, intake and exhaust cam adjusters: cam card = parked position.
   vvt: { intake: 50, exhaust: 40 },
   aftertreatment: { catalyst: true, filter: true, sootLoad: 0.5 },
-  cylinders: { count: 4, bore: mm(74.5), stroke: mm(85.9), rodLength: mm(140), compressionRatio: 12.5, firingOrder: [1, 3, 4, 2] },
-  intakeValve: { count: 2, diameter: mm(28), maxLift: mm(8.5), open: 0, close: -30, cd: 0.65 },
+  cylinders: { count: 4, bore: mm(74.5), stroke: mm(85.9), rodLength: mm(140), compressionRatio: 10.5, firingOrder: [1, 3, 4, 2] },
+  intakeValve: { count: 2, diameter: mm(28), maxLift: mm(8.5), open: 5, close: 40, cd: 0.65 },
   exhaustValve: { count: 2, diameter: mm(24.5), maxLift: mm(8.5), open: 40, close: 5, cd: 0.65 },
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(50), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
-  // Compressor inducer 33.85 mm (catalogue data): trim 65 on the 42 mm wheel.
-  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, variableGeometry: true, compressor: 'vgt', compressorTrim: 65 },
+  // Compressor inducer 33.85 mm (catalogue data): trim 65 on the 42 mm wheel; the wide road
+  // map, as on the 1.4 TSI.
+  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, compressor: 'vgt', compressorTrim: 65 },
   fuel: { ...base.fuel, injection: 'direct' },
   // Knock-limited at full boost and mid rpm: the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
   operating: { rpm: 2500, throttle: 1 },
+};
+
+/**
+ * VW EA211 evo2 1.5 TSI (Golf 8.5 1.5 eTSI 150, 2024): 1.5 L four, 12:1 (Škoda), Miller cycle,
+ * variable-geometry turbo, 350 bar direct injection. 150 PS (110 kW) @ 5000-6000,
+ * 250 N·m @ 1500-3500 (Volkswagen press release, 2021). The intake cam closes the valve
+ * before BDC (Miller): the charge expands and cools before compression, so the high
+ * compression ratio does not knock, and the turbo makes up the air. The turbo's wheel sizes
+ * are not public: the first evo's are taken. Mild hybrid not modelled.
+ */
+export const VW_15TSI_EVO2: EngineConfig = {
+  ...VW_15ETSI,
+  name: 'vw_15tsi_evo2',
+  cylinders: { ...VW_15ETSI.cylinders, compressionRatio: 12 },
+  intakeValve: { ...VW_15ETSI.intakeValve, open: 0, close: -30 },
+  turbo: { ...VW_15ETSI.turbo!, variableGeometry: true },
 };
 
 /**
@@ -274,8 +292,12 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   toyota_1kr: { revLimit: 6500, enrich: 4500 },
   // Boost tapers off at high speed, holding power near the rated 110 kW.
   vw_14tsi: { revLimit: 6500, enrich: 4500, boost: [[0, 1e5], [4000, 1e5], [5000, 0.8e5], [6000, 0.55e5], [6500, 0.5e5]] },
-  // Euro 6d: λ 1 everywhere, no full-load enrichment.
-  vw_15etsi: { revLimit: 6500 },
+  // Euro 6d: λ 1 everywhere, no full-load enrichment. Without Miller the wastegate turbo's
+  // 0.9 bar fills the engine past its rating above 4000 rpm: the boost tapers off, holding
+  // power near the rated 110 kW (as on the 1.4 TSI).
+  vw_15etsi: { revLimit: 6500, boost: [[0, 0.9e5], [4000, 0.9e5], [4500, 0.8e5], [5500, 0.5e5], [6000, 0.45e5], [6500, 0.4e5]] },
+  // Euro 6d / Euro 7 ready: λ 1 everywhere.
+  vw_15tsi_evo2: { revLimit: 6500 },
   // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
   // GT1749V map (the wheel near choke at high rpm spins fast for little more pressure).
   psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [4000, 1.5e5], [4500, 1.4e5], [4800, 1.3e5]] },
@@ -307,6 +329,7 @@ export const PRESETS: Record<string, EngineConfig> = {
   toyota_1kr: withEcu('toyota_1kr', TOYOTA_1KR),
   vw_14tsi: withEcu('vw_14tsi', VW_14TSI),
   vw_15etsi: withEcu('vw_15etsi', VW_15ETSI),
+  vw_15tsi_evo2: withEcu('vw_15tsi_evo2', VW_15TSI_EVO2),
   psa_dw10cted4: withEcu('psa_dw10cted4', PSA_DW10CTED4),
   honda_cbr600rr: withEcu('honda_cbr600rr', HONDA_CBR600RR),
   cosworth_ca2006: withEcu('cosworth_ca2006', COSWORTH_CA2006),

@@ -10,7 +10,8 @@
  * (SkyActiv-G 2.0); Toyota 1KR-FE specification tables; VW EA211 1.4 TSI (CZDA) data;
  * Cosworth CA2006 and TJ2005 (Grand Prix Engines notes, F1Technical); Honda RA121E
  * (Honda's own engine page: 735 PS @ 13,500); VW EA211 evo 1.5 TSI 150 (auto-data.net, autohints);
- * PSA DW10CTED4 2.0 HDi 150 (PSA HDi engine data, autohints, mymotorlist).
+ * PSA DW10CTED4 2.0 HDi 150 (PSA HDi engine data, autohints, mymotorlist); VW EA211 evo2 1.5 TSI
+ * 150 (Volkswagen press release, 2021).
  * Diesels have no spark: the injection start is swept instead, best torque with peak
  * pressure below 190 bar (what the block is built for; the ECU's limiter holds it right at 190).
  */
@@ -24,6 +25,7 @@ const REFS: Record<string, Ref> = {
   toyota_1kr: { torque: [94, 3600], power: [52, 6000], rpms: [1500, 2500, 3600, 4500, 5000, 6000, 6500], enrich: 4500 },
   // Euro 6d: this engine keeps λ 1 everywhere, no full-load enrichment.
   vw_15etsi: { torque: [250, 2500], power: [110, 5500], rpms: [1500, 2500, 3500, 4500, 5500, 6000] },
+  vw_15tsi_evo2: { torque: [250, 2500], power: [110, 5500], rpms: [1500, 2500, 3500, 4500, 5500, 6000] },
   psa_dw10cted4: { torque: [340, 2000], power: [110, 3750], rpms: [1250, 1500, 2000, 2500, 3000, 3750, 4500] },
   vw_14tsi: { torque: [250, 2500], power: [110, 5500], rpms: [1250, 1500, 2000, 2500, 3500, 4500, 5500, 6000], enrich: 4500 },
   honda_cbr600rr: { torque: [66, 11250], power: [88, 13500], rpms: [6000, 8000, 10000, 11250, 12500, 13500, 14500] },

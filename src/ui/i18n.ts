@@ -50,7 +50,8 @@ const en = {
     cosworth_tj2005: 'Cosworth TJ2005 V10 (Red Bull RB1 and Minardi PS05, 2005) · Formula 1, 3.0 L',
     honda_ra121e: 'Honda RA121E V12 (McLaren MP4/6, 1991) · Formula 1, 3.5 L',
     psa_dw10cted4: 'PSA DW10C 2.0 HDi 150 L4 (Citroën C4, 2010-2014) · common-rail diesel, VGT turbo',
-    vw_15etsi: 'VW EA211 evo 1.5 eTSI 150 PS L4 (Cupra León ST, 2023) · Miller cycle, VGT turbo',
+    vw_15etsi: 'VW EA211 evo 1.5 eTSI 150 PS L4 (Cupra León ST, 2023) · turbo, Otto cycle',
+    vw_15tsi_evo2: 'VW EA211 evo2 1.5 eTSI 150 PS L4 (Golf 8.5, 2024) · Miller cycle, VGT turbo',
   },
   groups: {
     drive: 'Driving',
@@ -1315,7 +1316,8 @@ const es: typeof en = {
     cosworth_tj2005: 'Cosworth TJ2005 V10 (Red Bull RB1 y Minardi PS05, 2005) · Fórmula 1, 3.0 L',
     honda_ra121e: 'Honda RA121E V12 (McLaren MP4/6, 1991) · Fórmula 1, 3.5 L',
     psa_dw10cted4: 'PSA DW10C 2.0 HDi 150 L4 (Citroën C4, 2010-2014) · diésel common rail, turbo de geometría variable',
-    vw_15etsi: 'VW EA211 evo 1.5 eTSI 150 CV L4 (Cupra León ST, 2023) · ciclo Miller, turbo de geometría variable',
+    vw_15etsi: 'VW EA211 evo 1.5 eTSI 150 CV L4 (Cupra León ST, 2023) · turbo, ciclo Otto',
+    vw_15tsi_evo2: 'VW EA211 evo2 1.5 eTSI 150 CV L4 (Golf 8.5, 2024) · ciclo Miller, turbo de geometría variable',
   },
   groups: {
     drive: 'Conducción',

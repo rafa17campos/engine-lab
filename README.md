@@ -183,7 +183,7 @@ tools used in industry before 1D gas dynamics):
   far the intake cam can advance and the exhaust cam retard from the cam card), two cam
   maps over rpm × pedal set where they sit; each cylinder takes a new position
   mid-expansion (90° after firing TDC, both valves shut), so no valve event is skipped.
-  The SkyActiv-G, 1KR (intake only), 1.4 TSI and 1.5 eTSI have them; their default maps
+  The SkyActiv-G, 1KR (intake only), 1.4 TSI and both 1.5 eTSIs have them; their default maps
   keep the cams parked at the cam card. The default spark map is the model's own MBT
   estimate (50 % burned at 9° ATDC from its burn-duration correlation and Wiebe);
   closed-loop knock control retards it where the engine knocks. On a steady point
@@ -448,7 +448,9 @@ goes from 185 to 207 N·m.
 The turbo petrol engines are 5-10 % low on their torque plateau: the knock model is
 pessimistic at low rpm, so knock control retards the spark to after TDC. The 1.4 TSI's
 boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
-real one does. The 1.5 eTSI keeps λ 1 everywhere (no enrichment) with 0.9 bar of boost.
+real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
+10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
+variable geometry) holds 0.9 bar to the rev limit.
 The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); it
 reaches full boost too early at 1250 rpm, where the real engine is still spooling. The
 single and the motorcycle are 5-11 % low where their unknown pipe geometry and the
@@ -505,10 +507,11 @@ learned map instead (`src/core/engineMap.ts`,
   at the best points with 0.3 s of no drive, and the tyres passing at most a share of the
   weight (0.6 for a car, 0.9 for a motorcycle: wheelspin and wheelie). The vehicles are
   generic (compact, city car, diesel saloon, motorcycle, two Formula 1 cars with tyre grip
-  1.4 and 4 m² of downforce area) except the 1.5 eTSI's, a
-  Cupra León ST 1.5 eTSI 150 DSG (2023): 1441 kg, 225/40 R18, DQ200 seven-speed ratios, drag
+  1.4 and 4 m² of downforce area) except the 1.5 eTSIs' (the evo2 goes in the same car, to
+  compare them), a Cupra León ST 1.5 eTSI 150 DSG (2023): 1441 kg, 225/40 R18, DQ200 seven-speed ratios, drag
   area fitted to the 216 km/h top speed. It gives 0–100 km/h in 9.4 s (published 8.9), 215 km/h
-  and 5.93 l/100 km, 136 g/km on the WLTP (published 6.1, 137 g/km; no mild hybrid in the model).
+  and 5.93 l/100 km, 136 g/km on the WLTP (published 6.1, 137 g/km; no mild hybrid in the model;
+  figures from MAP_PHYSICS 8, when the preset still had the Miller cam).
 - **CVT on the line of least fuel** (road test, with the map): the pedal asks for power;
   the ECU picks the engine speed that makes it on the least fuel and the throttle that gives
   it at the current speed (torque-based control). On these maps it saves 0–3 % over holding
