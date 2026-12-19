@@ -7,7 +7,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PRESETS } from '../src/core/engines/presets';
 import { cloneConfig, EngineConfig } from '../src/core/config';
@@ -15,6 +15,14 @@ import { assembleEcu, BoostResult, calibrateBoost, calibrationGoals, calibrateCe
 import { initWasmSync } from '../src/core/wasmSim';
 import { calibrationHash, ShippedCalibration } from '../src/ui/calibrationCache';
 import { mapKey } from '../src/core/engineMap';
+
+// A calibration is a background batch: run below normal priority so it yields to the rest of the
+// machine. The job processes inherit it.
+try {
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+} catch {
+  // not allowed here: stay at the default priority
+}
 
 initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
 const OUT = 'public/calibrations/';
