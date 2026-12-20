@@ -29,7 +29,7 @@ export function surgeMargin(e: EngineConfig, tb: TurboResult): number | undefine
   const p1 = tb.inletPressure ?? e.ambient.pressure;
   const pr = (e.ambient.pressure + tb.boost) / p1;
   if (pr < 1.1 || tb.tipSpeed < 1) return undefined;
-  const comp = compressorOf(e.turbo, !!FUELS[e.fuel.id]?.compressionIgnition);
+  const comp = compressorOf(e.turbo);
   // m / (rho1 a1 D^2) from the flow coefficient m / (rho1 U D^2) the result carries.
   const flow = (tb.chokeShare * comp.chokeFlow * tb.tipSpeed) / Math.sqrt(1.4 * 287 * e.ambient.temperature);
   const { ratio, flow: line } = comp.surge;
@@ -39,6 +39,9 @@ export function surgeMargin(e: EngineConfig, tb: TurboResult): number | undefine
   const least = line[i] + ((line[i + 1] - line[i]) * (pr - ratio[i])) / (ratio[i + 1] - ratio[i]);
   return flow / Math.max(least, 1e-6) - 1;
 }
+
+/** Compressor flow over the flow at the end of its measured speed lines the choke warning starts at. */
+export const CHOKE_WARN = 1;
 
 export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115, diesel: 185 }, smokeLambda: 1.2 };
 
@@ -149,11 +152,12 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   if (tb) {
     // Cast aluminium compressor wheels burst somewhere above ~520 m/s at the tip, forged and
     // machined ones go further (see COMPRESSOR_DATA).
-    if (tb.tipSpeed > compressorOf(e.turbo!, !!FUELS[e.fuel.id]?.compressionIgnition).maxTip) out.push({ id: 'turboOverspeed', severity: 'damage', values: { krpm: tb.speed / 1000, tip: tb.tipSpeed } });
-    // Choke: more flow than the wheel can pass at its speed. Only while it compresses: with the
-    // pedal shut the wheel idles and the air just goes through it (the flow coefficient on a
-    // slow tip speed reads high, but nothing chokes).
-    if (tb.chokeShare > 0.85 && tb.boost > 0.2e5) out.push({ id: 'compressorChoke', severity: 'warning', values: { efficiency: tb.compressorEfficiency * 100 } });
+    if (tb.tipSpeed > compressorOf(e.turbo!).maxTip) out.push({ id: 'turboOverspeed', severity: 'damage', values: { krpm: tb.speed / 1000, tip: tb.tipSpeed } });
+    // Choke: more flow than the wheel can pass at its speed, past the end of its measured speed
+    // lines (where the efficiency is down to COMPRESSOR_LINE_END and falls steeply). Only while
+    // it compresses: with the pedal shut the wheel idles and the air just goes through it (the
+    // flow coefficient on a slow tip speed reads high, but nothing chokes).
+    if (tb.chokeShare > CHOKE_WARN && tb.boost > 0.2e5) out.push({ id: 'compressorChoke', severity: 'warning', values: { efficiency: tb.compressorEfficiency * 100 } });
     // Surge: too little flow for the pressure ratio; the flow breaks down and reverses in bursts
     // (the "chu-chu"), the boost cannot be held and the thrust bearing takes the blows.
     const surge = surgeMargin(e, tb);

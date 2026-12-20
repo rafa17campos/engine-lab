@@ -60,8 +60,8 @@ export interface EngineConfig {
    * turbineDiameter: equivalent diameter of the turbine nozzle (sets how much exhaust it
    * swallows: in the real thing, the A/R of its housing). compressorDiameter: compressor wheel
    * tip diameter (sets the shaft speed for a given boost and, with it, the rotor inertia).
-   * compressor: the kind of compressor (see COMPRESSOR_DATA; by default 'vgt' with variable
-   * geometry or on a diesel, 'petrol' otherwise), with its
+   * compressor: the kind of compressor (see COMPRESSOR_DATA; by default 'wide', the road
+   * one with the wide map), with its
    * trim (inducer over exducer area, %: the flow it passes for its size). restrictor: throat
    * diameter of an air restrictor ahead of the compressor, as racing rules impose (m).
    */
@@ -151,8 +151,10 @@ export const FILTER_VOLUME_RATIO = 1.2;
  * Turbine: efficiency peaks at a blade speed ratio U/c_s of 0.7 and falls to zero at
  * standstill (a parabola, the usual radial-turbine shape).
  */
-export type CompressorFamily = 'vgt' | 'petrol' | 'racing';
-export const COMPRESSOR_FAMILIES: CompressorFamily[] = ['vgt', 'petrol', 'racing'];
+export type CompressorFamily = 'wide' | 'highFlow' | 'racing';
+export const COMPRESSOR_FAMILIES: CompressorFamily[] = ['wide', 'highFlow', 'racing'];
+/** Names the kinds had when they were told apart by the engine they went on (saved engines keep them). */
+const LEGACY_FAMILIES: Record<string, CompressorFamily> = { vgt: 'wide', petrol: 'highFlow' };
 
 /**
  * A kind of compressor, from one measured map, in flow coefficients that carry over to any
@@ -161,9 +163,15 @@ export const COMPRESSOR_FAMILIES: CompressorFamily[] = ['vgt', 'petrol', 'racing
  * pressure ratio grows with the tip Mach number. Flows scale with the trim (the inducer's area).
  */
 export interface CompressorData {
-  /** Work coefficient (power input factor): work per kg = slip * U^2. */
+  /**
+   * Work coefficient (power input factor): work per kg = (slip - backsweep * phi) * U^2. With
+   * backswept blades the air leaves the wheel slower around as more of it flows (Euler), so
+   * each speed line falls towards its high-flow end: slip is the coefficient with no flow,
+   * backsweep its fall per unit of flow coefficient (for the measured wheel's trim).
+   */
   slip: number;
-  /** Peak efficiency, at the best flow coefficient; falls on a parabola to zero at choke. */
+  backsweep: number;
+  /** Peak efficiency, at the best flow coefficient; falls on a parabola to COMPRESSOR_LINE_END at chokeFlow. */
   efficiency: number;
   bestFlow: number;
   chokeFlow: number;
@@ -178,32 +186,38 @@ export interface CompressorData {
 }
 
 /**
- * Speed lines read off the maps: the work coefficient from the pressure ratio and efficiency
- * on each line (0.9 would be a radial wheel; backswept wheels give 0.62-0.72), the island and
- * choke on the lines' ends, the surge line as the smallest stable flow on each line, extended
- * past the last point along its slope. Corrected flows to 1 bar and 293 K (dissertation) or
- * 0.962 bar and 303 K (Garrett).
+ * Speed lines read off the maps. The work coefficient on each line comes from its pressure
+ * ratio and efficiency, work = cp T1 (PR^0.286 - 1) / efficiency, over U^2: it falls about
+ * in a straight line with the flow coefficient, from 0.65-0.8 by the surge line to 0.4-0.5 at
+ * the lines' high-flow ends (slip and backsweep are that line's intercept and slope; a single
+ * value, as before MAP_PHYSICS 15, made the wheel spin too slowly at high flow, so it passed
+ * too little air there at any boost). The island and choke on the lines' ends, the surge line
+ * as the smallest stable flow on each line, extended past the last point along its slope.
+ * Corrected flows to 1 bar and 293 K (dissertation) or 0.962 bar and 303 K (Garrett). The
+ * Garrett maps are drawn, not tabulated: their coefficients are good to about 5 %.
  */
 export const COMPRESSOR_DATA: Record<CompressorFamily, CompressorData> = {
   /**
-   * Road turbo with variable geometry: Garrett GT1749V, 49 mm, 55 trim, cast wheel, journal
-   * bearings, measured on a gas stand (Shaaban, Univ. Hannover dissertation 2004, Fig. A-33,
-   * A-34, A-91; the PSA DW10C's GTB1449VZL, Garrett 783248, has the same 36.4/49 mm, 55 trim wheel). Built wide on the surge
-   * side, for torque at low engine speed: what diesels and downsized petrol engines with
-   * variable geometry ask of it.
+   * Road turbo with a wide map: Garrett GT1749V, 49 mm, 55 trim, cast wheel, journal
+   * bearings, measured on a gas stand (Shaaban, Univ. Hannover dissertation 2004, Fig. A-91:
+   * pressure ratio and efficiency against flow on five speed lines, which give the work
+   * coefficient 0.865 - 3.9 phi and the 58 % efficiency at phi 0.10-0.114; the PSA DW10C's GTB1449VZL, Garrett 783248, has the same 36.4/49 mm, 55 trim wheel). Built wide on the surge
+   * side, for torque at low engine speed: what diesels and downsized petrol engines ask
+   * of it, with variable geometry or a wastegate. The default.
    */
-  vgt: {
-    slip: 0.65, efficiency: 0.74, bestFlow: 0.07, chokeFlow: 0.12, trim: 55,
+  wide: {
+    slip: 0.865, backsweep: 3.9, efficiency: 0.74, bestFlow: 0.075, chokeFlow: 0.11, trim: 55,
     surge: { ratio: [1.16, 1.29, 1.45, 1.67, 1.95, 2.29, 2.7], flow: [0.0104, 0.0156, 0.0218, 0.0286, 0.0438, 0.0531, 0.0656] },
     maxTip: 520, bearing: 1,
   },
   /**
-   * Petrol road turbo with a wastegate: Garrett GT2052, 52 mm, 53 trim, cast wheel, journal
+   * Road turbo for more flow: Garrett GT2052, 52 mm, 53 trim, cast wheel, journal
    * bearings (Garrett Performance Catalog vol. 9, 2023: max 194 700 rpm). Its island sits at
-   * more flow and its surge line about 1.5 times the VGT wheel's flow, trim for trim.
+   * more flow and its surge line about 1.5 times the wide-map wheel's flow, trim for trim:
+   * more air at high rpm for the wheel's size, less boost held at low rpm.
    */
-  petrol: {
-    slip: 0.7, efficiency: 0.77, bestFlow: 0.1, chokeFlow: 0.14, trim: 53,
+  highFlow: {
+    slip: 0.97, backsweep: 3.0, efficiency: 0.77, bestFlow: 0.1, chokeFlow: 0.14, trim: 53,
     surge: { ratio: [1.28, 1.48, 1.72, 2.04, 2.43, 2.87, 3.29], flow: [0.029, 0.0377, 0.0478, 0.071, 0.0956, 0.1123, 0.1275] },
     maxTip: 530, bearing: 1,
   },
@@ -214,35 +228,36 @@ export const COMPRESSOR_DATA: Record<CompressorFamily, CompressorData> = {
    * the quicker spool, not the loss).
    */
   racing: {
-    slip: 0.64, efficiency: 0.8, bestFlow: 0.13, chokeFlow: 0.17, trim: 65,
+    slip: 1.06, backsweep: 3.8, efficiency: 0.8, bestFlow: 0.13, chokeFlow: 0.17, trim: 65,
     surge: { ratio: [1.29, 1.63, 1.98, 2.31, 2.71, 3.18], flow: [0.0261, 0.0414, 0.056, 0.0691, 0.0865, 0.1039] },
     maxTip: 581, bearing: 0.5,
   },
 };
 
-/** The kind of compressor a turbo has: as set, or the one that goes with its turbine and fuel. */
-export function compressorFamily(turbo: NonNullable<EngineConfig['turbo']>, diesel: boolean): CompressorFamily {
-  return turbo.compressor ?? (turbo.variableGeometry || diesel ? 'vgt' : 'petrol');
+/** The kind of compressor a turbo has: as set, or the road one with the wide map. */
+export function compressorFamily(turbo: NonNullable<EngineConfig['turbo']>): CompressorFamily {
+  const set = turbo.compressor as string | undefined;
+  if (set === undefined) return 'wide';
+  const kind = LEGACY_FAMILIES[set] ?? set;
+  return kind in COMPRESSOR_DATA ? (kind as CompressorFamily) : 'wide';
 }
 
 /** The compressor of a turbo: its kind with the flows scaled to its trim. */
-export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>, diesel: boolean): CompressorData {
-  const d = COMPRESSOR_DATA[compressorFamily(turbo, diesel)];
+export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>): CompressorData {
+  const d = COMPRESSOR_DATA[compressorFamily(turbo)];
   const k = (turbo.compressorTrim ?? d.trim) / d.trim;
-  return { ...d, bestFlow: d.bestFlow * k, chokeFlow: d.chokeFlow * k, surge: { ratio: d.surge.ratio, flow: d.surge.flow.map((f) => f * k) } };
+  return { ...d, backsweep: d.backsweep / k, bestFlow: d.bestFlow * k, chokeFlow: d.chokeFlow * k, surge: { ratio: d.surge.ratio, flow: d.surge.flow.map((f) => f * k) } };
 }
 
 /**
  * Compressor efficiency at the high-flow end of the measured speed lines: Garrett draws its
  * maps' choke line where the efficiency falls below 58 % (Garrett Motion, Turbo Tech 103),
- * and the chokeFlow values above are the lines' ends (the same is taken for the GT1749V's
- * gas-stand map). Before, the parabola fell to nothing there, which left the compressor
- * at 30-50 % near full flow and the turbine working against 2 bar of back pressure. Past it the speed lines drop near
- * vertically; the maps stop there, so the fall to the floor within 5 % more flow is an
- * estimate of that steepness.
+ * and the chokeFlow values above are the flow coefficients there. Past it the speed lines
+ * drop steeply: on the GT1749V's extended map (Shaaban, Fig. A-91) the efficiency goes from
+ * 58 % to nothing within 15-20 % more flow on the 80 000 and 100 000 rpm lines.
  */
 export const COMPRESSOR_LINE_END = 0.58;
-export const COMPRESSOR_CHOKE_FALL = 0.05;
+export const COMPRESSOR_CHOKE_FALL = 0.2;
 
 /**
  * Air restrictor (racing rules: a ring ahead of the compressor). A smooth venturi: discharge

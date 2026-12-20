@@ -79,7 +79,7 @@ pub struct Turbo {
     pub compressor_diameter: f64,
     pub intercooler: bool,
     pub variable_geometry: Option<bool>,
-    /// Kind of compressor: "vgt", "petrol" or "racing" (default: "vgt" with variable geometry or on a diesel).
+    /// Kind of compressor: "wide", "highFlow" or "racing" (default: "wide"; "vgt" and "petrol" are their old names).
     pub compressor: Option<String>,
     pub compressor_trim: Option<f64>,
     /// Air restrictor throat diameter ahead of the compressor, m.
@@ -332,28 +332,31 @@ pub const DEFAULT_DIESEL_INJECTION: (f64, f64) = (6.0, 1600e5);
 #[derive(Clone, Copy, Debug)]
 pub struct Compressor {
     pub slip: f64,
+    pub backsweep: f64,
     pub efficiency: f64,
     pub best_flow: f64,
     pub choke_flow: f64,
     pub bearing: f64,
 }
 
-pub fn compressor_of(t: &Turbo, diesel: bool) -> Compressor {
-    // slip, efficiency, best flow, choke flow, trim, bearing
-    let family = t.compressor.as_deref().unwrap_or(if t.variable_geometry.unwrap_or(false) || diesel { "vgt" } else { "petrol" });
-    let (slip, efficiency, best, choke, trim, bearing) = match family {
-        "vgt" => (0.65, 0.74, 0.07, 0.12, 55.0, 1.0),
-        "racing" => (0.64, 0.8, 0.13, 0.17, 65.0, 0.5),
-        _ => (0.7, 0.77, 0.1, 0.14, 53.0, 1.0),
+pub fn compressor_of(t: &Turbo) -> Compressor {
+    // slip, backsweep, efficiency, best flow, choke flow, trim, bearing
+    let family = t.compressor.as_deref().unwrap_or("wide");
+    let (slip, backsweep, efficiency, best, choke, trim, bearing) = match family {
+        "wide" | "vgt" => (0.865, 3.9, 0.74, 0.075, 0.11, 55.0, 1.0),
+        "racing" => (1.06, 3.8, 0.8, 0.13, 0.17, 65.0, 0.5),
+        "highFlow" | "petrol" => (0.97, 3.0, 0.77, 0.1, 0.14, 53.0, 1.0),
+        // An unknown kind is the default one, as in TypeScript.
+        _ => (0.865, 3.9, 0.74, 0.075, 0.11, 55.0, 1.0),
     };
     let k = t.compressor_trim.unwrap_or(trim) / trim;
-    Compressor { slip, efficiency, best_flow: best * k, choke_flow: choke * k, bearing }
+    Compressor { slip, backsweep: backsweep / k, efficiency, best_flow: best * k, choke_flow: choke * k, bearing }
 }
 
 /// Compressor efficiency at the end of the measured speed lines (Garrett's 58 % choke line)
 /// and the share of extra flow over which it falls to the floor past them (see config.ts).
 pub const COMPRESSOR_LINE_END: f64 = 0.58;
-pub const COMPRESSOR_CHOKE_FALL: f64 = 0.05;
+pub const COMPRESSOR_CHOKE_FALL: f64 = 0.2;
 
 /// Air restrictor: venturi discharge coefficient, unrecovered share of the drop to its throat,
 /// and the duct ahead of the compressor relative to the displacement (see config.ts).

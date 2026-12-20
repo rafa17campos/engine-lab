@@ -80,8 +80,12 @@ export interface EngineMap {
  *    DW10's stock boost tapers at high rpm.
  * 14 (turbo engines only): the compressor keeps 58 % efficiency at the end of its measured
  *    speed lines (it fell to nothing there) and chokes just past them.
+ * 15 (turbo engines only): the compressor's work coefficient falls along each speed line, as
+ *    measured (it was one value per kind): the wheel spins faster at high flow. Efficiency
+ *    falls to nothing within 20 % past the lines' ends (was 5 %); the wide road map's island
+ *    and choke re-read from its speed lines; a turbo with no kind set gets the wide road map.
  */
-export const MAP_PHYSICS = 14;
+export const MAP_PHYSICS = 15;
 /** The last version that changed engines without a turbo. */
 const MAP_PHYSICS_NO_TURBO = 11;
 

@@ -245,6 +245,8 @@ struct TurboState {
     t3: f64,
     flow: f64,
     eta: f64,
+    /// Work the compressor puts into each kg of air at its speed and flow, J/kg.
+    work: f64,
     comp: Compressor,
     p1: f64,
     e_t: f64,
@@ -667,7 +669,7 @@ impl EngineSimulator {
             let tb = sim.config.turbo.clone().unwrap();
             let vgt = tb.variable_geometry.unwrap_or(false);
             let d = tb.compressor_diameter;
-            let comp = compressor_of(&tb, diesel);
+            let comp = compressor_of(&tb);
             let target_p = amb.pressure + tb.boost * sim.boost_demand();
             sim.turbo = Some(TurboState {
                 vgt,
@@ -688,6 +690,7 @@ impl EngineSimulator {
                 e_c: 0.0,
                 flow: 0.0,
                 eta: comp.efficiency,
+                work: 0.0,
                 comp,
                 p1: amb.pressure,
             });
@@ -922,7 +925,7 @@ impl EngineSimulator {
                 let k = 0.4 / 1.4;
                 let pr = ts.target_p / amb.pressure;
                 let work = (1005.0 * amb.temperature * (m::pow(pr, k) - 1.0)) / ts.comp.efficiency;
-                ts.omega = m::max(m::sqrt(work / ts.comp.slip), td::START_TIP_SPEED) / ts.rc;
+                ts.omega = m::max(m::sqrt(work / (ts.comp.slip - ts.comp.backsweep * ts.comp.best_flow)), td::START_TIP_SPEED) / ts.rc;
             }
             sim.apply_boost();
         }
@@ -1004,14 +1007,16 @@ impl EngineSimulator {
             let ts = self.turbo.as_mut().unwrap();
             ts.p1 = p_behind;
             ts.u = ts.omega * ts.rc;
-            let work = ts.comp.slip * ts.u * ts.u;
-            ts.t2 = t1 + work / 1005.0;
-            // The intercooler cools towards the outside air.
-            ts.t3 = if intercooler { ts.t2 - td::INTERCOOLER_EFFECTIVENESS * (ts.t2 - ta) } else { ts.t2 };
             let rho1 = ts.p1 / (287.0 * t1);
             let phi = if ts.u > 1.0 { ts.flow / (rho1 * ts.u * m::pow(2.0 * ts.rc, 2.0)) } else { 0.0 };
             let best = ts.comp.best_flow;
             let choke = ts.comp.choke_flow;
+            // The work coefficient falls along the speed line (backswept blades), see simulator.ts.
+            let work = (ts.comp.slip - ts.comp.backsweep * m::min(phi, choke * (1.0 + COMPRESSOR_CHOKE_FALL))) * ts.u * ts.u;
+            ts.work = work;
+            ts.t2 = t1 + work / 1005.0;
+            // The intercooler cools towards the outside air.
+            ts.t3 = if intercooler { ts.t2 - td::INTERCOOLER_EFFECTIVENESS * (ts.t2 - ta) } else { ts.t2 };
             let peak = ts.comp.efficiency;
             // Measured speed lines end at COMPRESSOR_LINE_END; past that, choke (see simulator.ts).
             ts.eta = if phi <= best {
@@ -1048,7 +1053,7 @@ impl EngineSimulator {
             ts.e_t = y_t;
             ts.e_c = y_c;
             if ts.u > 1.0 {
-                ts.flow += (d_c / (ts.comp.slip * ts.u * ts.u * dt) - ts.flow) * m::min(dt / 0.05, 1.0);
+                ts.flow += (d_c / (ts.work * dt) - ts.flow) * m::min(dt / 0.05, 1.0);
             }
             let energy = 0.5 * ts.j * ts.omega * ts.omega + d_t - d_c - ts.kb * ts.omega * ts.omega * dt;
             ts.omega = m::sqrt((2.0 * m::max(energy, 0.0)) / ts.j);
@@ -1482,7 +1487,7 @@ impl EngineSimulator {
                         Some(f) => f.y[I_FUEL],
                         None => y[up_node.slot * SLOT + I_FUEL] / self.mass[up],
                     };
-                    dy[self.compressor_acc] += mdot * (1.0 - fuel_share) * ts.comp.slip * m::pow(ts.u, 2.0) * dtdth;
+                    dy[self.compressor_acc] += mdot * (1.0 - fuel_share) * ts.work * dtdth;
                 }
             }
             let acc = self.acc_base + j * CONN_ACC;

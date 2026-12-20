@@ -5,7 +5,6 @@
  * Works on a partial log too (live, while the point runs).
  */
 import { compressorOf, type EngineConfig } from './config';
-import { FUELS } from './thermo/fuels';
 import type { SettleLog } from './simulator';
 
 /** Cycles looked at to judge the trend. */
@@ -108,7 +107,7 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
   if (ts) {
     const D = e.turbo?.compressorDiameter ?? 0;
     // Tip speed the wheel bursts at (cast or machined, see COMPRESSOR_DATA).
-    const BURST_TIP = e.turbo ? compressorOf(e.turbo, !!FUELS[e.fuel.id]?.compressionIgnition).maxTip : Infinity;
+    const BURST_TIP = e.turbo ? compressorOf(e.turbo).maxTip : Infinity;
     const tip = (rpm: number) => (rpm * Math.PI * D) / 60;
     const krpm = (v: number) => v / 1000;
     // The controller can still bleed the turbine unless the wastegate (or vanes) is already wide

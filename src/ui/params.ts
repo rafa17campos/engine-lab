@@ -79,7 +79,7 @@ const turboOf = (s: UiState) => {
   return { enabled: false, boost: 1e5, turbineDiameter: 0.02 * scale, compressorDiameter: 0.04 * scale, intercooler: true, variableGeometry: false };
 };
 /** The turbo's kind of compressor, by default the one for its fuel. */
-const familyOf = (s: UiState): CompressorFamily => compressorFamily(turboOf(s), isDiesel(s));
+const familyOf = (s: UiState): CompressorFamily => compressorFamily(turboOf(s));
 const setTurbo = (s: UiState, patch: Partial<NonNullable<EngineConfig['turbo']>>) => (s.config.turbo = { ...turboOf(s), ...patch });
 const atOf = (s: UiState) => s.config.aftertreatment ?? { catalyst: false, filter: false, sootLoad: 0 };
 const egrOf = (s: UiState) => s.config.egr ?? { opening: 0, diameter: 0.016, cooled: true };

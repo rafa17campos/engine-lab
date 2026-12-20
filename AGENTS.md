@@ -50,6 +50,9 @@ failure.
   `npx tsx scripts/learn-map.ts <preset> public/maps/` and
   `npx tsx scripts/calibrate-presets.ts [preset,…] [goal,…]`. A map whose key does not
   match is skipped without a warning, so stale files look like they work.
+  After touching the compressor or turbine model, or a turbo preset, run
+  `npx tsx scripts/turbo-check.ts` before relearning anything: it shows where each turbo
+  preset's compressor works at full pedal and fails if a stock engine leaves its map.
 - **Code in English.** Identifiers, comments, commit messages and docs are in English.
   The UI is translated: add every string to both `en` and `es` in `src/ui/i18n.ts`, and
   never hard-code text in components.
