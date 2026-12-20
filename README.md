@@ -106,6 +106,13 @@ tools used in industry before 1D gas dynamics):
 - **EGR**: exhaust plenum to intake plenum through a valve and an optional cooler; with
   the ECU on, a loop moves the valve each cycle to hold the EGR rate its map asks for, and
   shuts it when the boost sits above the exhaust pressure (the flow would go backwards).
+  A diesel's ECU then closes the intake throttle to make the pressure difference, as
+  production diesels do, but the driver comes first: it throttles only as far as the air
+  the fuel asked for leaves to spare above the smoke limit, so near full load the EGR
+  stays short of its target and the torque stays.
+- **Intake ports**: the head warms the charge on its way to the valve, with Zapf's
+  correlation for flow into the cylinder (Nu = 0.214 Re^0.68 (1 − 0.765 lift/diameter))
+  on 0.1 m of port per valve at 400 K: one to two points of volumetric efficiency.
 - **Turbocharger**: a shaft with real inertia, integrated every step from the energy
   the turbine gives and the compressor and the bearings take. Bearing friction is viscous,
   P = kω², fitted to measurements on 40-46 mm passenger-car turbos (about 110 W at
@@ -464,32 +471,32 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 
 | Preset | Published | Simulated on its ECU |
 |---|---|---|
-| Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−9 %) |
-| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (216 @ 5000), 137 kW |
-| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 90 N·m (96 @ 4500), 50 kW (−4 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 168 N·m @ 1500 (0.42 bar of boost), 232-245 N·m @ 2000-3500, 109-110 kW @ 4500-5500 |
-| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 171 N·m @ 1500 (0.32 bar of boost), 251-253 N·m @ 2500-3500, 107-109 kW @ 4500-6000 |
-| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 218 N·m @ 1500 (spark 17° after TDC), 235-237 N·m @ 2500-3500, 113-114 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 302 N·m @ 1250 (1.16 bar of boost), 335-343 N·m @ 1500-2500, 110.6 kW @ 3750 (+1 %, on 1.03 bar of boost) |
-| Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
-| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
-| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
-| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 465 kW (−14 %, spark sweep) |
+| Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-39 N·m, 22 kW (−10 %) |
+| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 197 N·m (211 @ 5000), 135 kW |
+| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 87 N·m (93 @ 4500), 49 kW (−6 %) |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 151 N·m @ 1500 (0.32 bar of boost), 225-239 N·m @ 2000-3500, 108 kW @ 4500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 157 N·m @ 1500 (0.27 bar of boost), 246-247 N·m @ 2500-3500, 105-107 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 205 N·m @ 1500 (spark 19° after TDC), 229-234 N·m @ 2500-3500, 112 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 232 N·m @ 1250 (0.72 bar of boost, still spooling), 324-336 N·m @ 1500-2500, 109.0 kW @ 3750 (−1 %, on 1.03 bar of boost) |
+| Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 57 N·m (−13 %), 81 kW (−8 %) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 411 kW (−27 %, spark sweep) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 498 kW (−27 %, spark sweep) |
+| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 455 kW (−16 %, spark sweep) |
 
-Naturally aspirated road cars land within about ±5 % on their base calibration, cams
+Naturally aspirated road cars land within about ±6 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
 goes from 185 to 207 N·m.
-The 1.4 TSI and the evo2 are 3-7 % low on their torque plateau: the knock model is
+The 1.4 TSI and the evo2 are 4-9 % low on their torque plateau: the knock model is
 pessimistic at low rpm, so knock control retards the spark to after TDC. The wastegate
 engines (1.4 TSI, first evo) spool late, with a third to half of their boost at 1500 rpm. The 1.4 TSI's
 boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
-The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); it
-reaches full boost too early at 1250 rpm, where the real engine is still spooling. The
-single and the motorcycle are 5-11 % low where their unknown pipe geometry and the
+The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
+1250 rpm it is still spooling (0.72 of its 1.2 bar), as the real engine is. The
+single and the motorcycle are 5-13 % low where their unknown pipe geometry and the
 lumped wave model matter most. The Formula 1 engines are well short: their figures
 depend on strong intake and exhaust wave tuning the lumped runners only partly
 reproduce, and friction and heat transfer are extrapolated far beyond the road engines
@@ -511,8 +518,11 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
   area the model's pressure before the turbine is 0.1-0.4 bar above the measured 2.9-4.0
   bar from 2500 rpm (its flow is higher too, below). At 1500-2000 rpm the model needs less
-  exhaust pressure than the real turbo (1.95 against 2.53 bar at 1500): its turbo is too
-  efficient at low flow.
+  exhaust pressure than the real turbo (1.96 against 2.53 bar at 1500). The compressor's
+  efficiency towards low flow was refitted to a measured map since (0.90 of the peak at two
+  thirds of the best flow, 0.84 at 0.55), which changes little here: this engine's compressor
+  is a guess (its map is not published), and the bench's own figures give it 0.59 at 1500 rpm
+  where the model's has 0.69.
 - **Exhaust line**: the car's (NOx trap, filter, SCR) holds 1.26 bar after the turbine at
   1500 rpm and 1.84 at 4400; the turbine's pressure ratio stays at 2.0-2.2 on top of it.
 - **Friction**: the part-load points give it without stripping the engine (fuel against
@@ -520,18 +530,21 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   pumping, is the friction): 0.8 bar at 2000 rpm, 0.95 at 3000, 1.25 at 3750, which is
   0.65 of the presets' Chen-Flynn constants.
 - **Wall heat**: with the presets' Woschni ×1.4 the consumption was 5-12 % high; with plain
-  Woschni and the friction above it is within 5 % from 1500 to 4400 rpm (215 / 205 / 218 /
-  224 / 225 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
-  The exhaust is then 40-60 °C hotter than the bench's thermocouple (831 against 785 °C at
-  1500 rpm, 815 against 774 at 3750).
+  Woschni and the friction above it is within 5 % from 1500 to 4400 rpm (216 / 205 / 218 /
+  225 / 226 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
+  The exhaust is then 40-65 °C hotter than the bench's thermocouple (836 against 785 °C at
+  1500 rpm, 817 against 774 at 3750).
 - **Burn**: with the injector's measured flow (1.5 times the model's nozzle for this
-  cylinder) the 90 % burn point is within 8° of the measured (47 / 40 / 46 / 42 / 26° after
+  cylinder) the 90 % burn point is within 8° of the measured (47 / 39 / 46 / 42 / 26° after
   TDC against 49 / 48 / 41 / 40 / 23) on the mixing constants as they were.
-- **Filling, still wrong**: the model takes in 7-14 % more air than the engine did (it fills
-  the cylinders to 0.93-0.96 of the manifold density, the engine to 0.84-0.87), so its
-  torque at the measured boost is that much higher. The likely cause is the charge heating
-  up in the ports and on the way into the cylinder, which the model has only as wall heat
-  inside the cylinder.
+- **Filling, still wrong**: the model took in 7-14 % more air than the engine did, so its
+  torque at the measured boost is that much higher. Heating in the intake ports (added for
+  this, above) accounts for one to two points: the model now fills the cylinders to
+  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-11 % more air. At intake
+  closing the model's cylinder is at 1.05-1.15 times the manifold pressure and 40-75 °C
+  above its temperature; the valve timing is BMW's. What is left has no sourced
+  explanation yet (the swirl ports' flow losses and where the bench reads the manifold
+  temperature are candidates), and no factor was fitted to hide it.
 - The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
   pressure (model 4-15 % higher) and pumping (model 0.2-1 bar more from 3000 rpm, part of
   it from the extra air) are not held against the model.
@@ -539,9 +552,10 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then
 refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real engine of
 that output runs, because of the filling. With lower losses its exhaust at part load no
-longer has the pressure to push EGR against the boost from 2000 rpm up (real engines
-throttle the intake there; the model's ECU does not), so its EGR stays short of its target
-outside the low-speed corner.
+longer has the pressure to push EGR against the boost from 2000 rpm up, which is why the
+ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % pedal it holds
+the 27.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
+from 8.5 to 1.7 g/kWh.
 
 ## Routes: the fast model
 

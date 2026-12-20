@@ -192,6 +192,8 @@ pub struct EcuResult {
     pub fuel_cut: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egr_valve: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub egr_throttle: Option<Num>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -321,4 +323,6 @@ pub struct WarmEcuOut {
     pub charge: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egr_valve: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub egr_throttle: Option<Num>,
 }

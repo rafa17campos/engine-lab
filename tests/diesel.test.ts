@@ -59,15 +59,26 @@ describe('diesel (compression ignition)', () => {
     expect(diagnose(hdi(2500), rich).some((d) => d.id === 'smoke')).toBe(true);
   }, 240000);
 
-  it('trades NOx for soot with EGR', () => {
-    // 1500 rpm: the vanes are closed for boost there, so the exhaust pressure is above the intake's
-    // and the valve can flow (at 2000 rpm and more the part-load turbo leaves almost no
-    // difference; real engines throttle the intake for it, which the model's ECU does not).
-    const base = simulate(hdi(1500, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
-    const egr = simulate(hdi(1500, 0.3), { trace: false });
-    expect(egr.egrRate).toBeGreaterThan(0.1);
+  it('trades NOx for soot with EGR, throttling the intake to make it flow', () => {
+    // 2000 rpm, light load: the turbo leaves the exhaust no higher than the intake, so the ECU
+    // closes the intake throttle until the gas flows; the torque asked for stays.
+    const base = simulate(hdi(2000, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
+    const egr = simulate(hdi(2000, 0.3), { trace: false });
+    expect(egr.converged).toBe(true);
+    expect(base.ecu!.egrThrottle ?? 0).toBe(0);
+    expect(egr.ecu!.egrThrottle!).toBeGreaterThan(0.3);
+    expect(egr.egrRate).toBeGreaterThan(0.9 * egr.ecu!.egr!);
+    expect(egr.torque).toBeGreaterThan(0.93 * base.torque);
+    expect(egr.emissions.lambda).toBeGreaterThan(1.3);
     expect(egr.emissions.engineOut.nox).toBeLessThan(0.5 * base.emissions.engineOut.nox);
     expect(egr.emissions.engineOut.pm!).toBeGreaterThan(base.emissions.engineOut.pm!);
+  }, 240000);
+
+  it('the driver comes before the EGR: no throttling into the smoke limit', () => {
+    const base = simulate(hdi(2500, 0.8, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
+    const egr = simulate(hdi(2500, 0.8), { trace: false });
+    expect(egr.converged).toBe(true);
+    expect(egr.torque).toBeGreaterThan(0.98 * base.torque);
   }, 240000);
 
   it('does not ignite with petrol-engine compression', () => {

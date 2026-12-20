@@ -139,7 +139,7 @@ describe('slow settling', () => {
   // Closed throttle: the exhaust plenum washes out over ~25 cycles, past the 120-cycle limit.
   it('a point still settling steadily goes on past its cycle limit and settles', () => {
     const e = cloneConfig(PRESETS.honda_cbr600rr);
-    e.operating = { rpm: 5100, throttle: 0.005 };
+    e.operating = { rpm: 4500, throttle: 0.005 };
     const r = simulate(e, { trace: false });
     expect(r.converged).toBe(true);
     expect(r.cycles).toBeGreaterThan(121);
