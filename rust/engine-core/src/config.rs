@@ -425,7 +425,7 @@ pub mod diesel_data {
     pub const TURBULENCE_SHARE: f64 = 0.2;
     pub const SPRAY_LAMBDA: f64 = 1.4;
     pub const SWIRL_RATIO: f64 = 4.0;
-    pub const MIXING: f64 = 2.0;
+    pub const MIXING: f64 = 3.0;
     pub const DISSIPATION: f64 = 0.3;
     pub const FLAME_RESIDENCE: f64 = 0.12e-3;
     pub const SOOT_FORMATION: f64 = 14.0;

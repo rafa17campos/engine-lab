@@ -11,6 +11,7 @@
  * a map cannot hold: wave effects cycle by cycle, knock as it happens, intake filling.
  */
 import { cloneConfig, EngineConfig } from './config';
+import { FUELS } from './thermo/fuels';
 import { createSimulator } from './backend';
 import { pedalStep, runPoint } from './analysis';
 import { CycleResult, WarmStart } from './simulator';
@@ -84,14 +85,18 @@ export interface EngineMap {
  *    measured (it was one value per kind): the wheel spins faster at high flow. Efficiency
  *    falls to nothing within 20 % past the lines' ends (was 5 %); the wide road map's island
  *    and choke re-read from its speed lines; a turbo with no kind set gets the wide road map.
+ * 16 (diesel engines only): the spray mixes half as fast again (DIESEL_DATA.mixing 3, was 2):
+ *    the burn's tail was too long, most of all at high rpm.
  */
-export const MAP_PHYSICS = 15;
-/** The last version that changed engines without a turbo. */
+export const MAP_PHYSICS = 16;
+/** The last version that changed petrol engines with a turbo, and engines without one. */
+const MAP_PHYSICS_PETROL_TURBO = 15;
 const MAP_PHYSICS_NO_TURBO = 11;
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
-  return e.turbo?.enabled ? MAP_PHYSICS : MAP_PHYSICS_NO_TURBO;
+  if (FUELS[e.fuel.id]?.compressionIgnition) return MAP_PHYSICS;
+  return e.turbo?.enabled ? MAP_PHYSICS_PETROL_TURBO : MAP_PHYSICS_NO_TURBO;
 }
 
 export function mapKey(e: EngineConfig): string {
