@@ -229,14 +229,14 @@ tools used in industry before 1D gas dynamics):
   peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
-  surge line holds the stage 1 boost to 1.58 bar at 1500 rpm and the tip speed tapers it
-  from 2.25 bar at 2000 to 1.20 at 4800: 355 N·m at 1500, 439 at 2000, 110 kW (150 PS) at
-  4000 (the stock calibration gives 419 N·m and 108 kW: at high rpm the wheel is already at
-  its speed limit, so a remap gains torque, not power), against 400-420 N·m and 185-190 PS
-  for remaps of the real engine (which also
-  keep the torque down for the clutch and the dual-mass flywheel, and run the turbo past
-  what it is built for; the 520 m/s here is the measured map's top speed line, not a maker's
-  figure). While searching, a
+  surge line holds the stage 1 boost to 1.61 bar at 1500 rpm and the tip speed tapers it
+  from 2.03 bar at 2000 to 1.05 at 4800: 368 N·m at 1500, 427 at 2000, 111 kW (151 PS) at
+  3500-4000 (the stock calibration gives 409 N·m and 109 kW: at high rpm the wheel is
+  already at its speed limit, so a remap gains torque, not power), against 400-420 N·m and
+  185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high rpm, which this
+  wheel's map needs about 570 m/s for: the 520 m/s here is the measured map's top speed
+  line, not a maker's figure, and the real wheel's limit is not public (see the
+  limitations). While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
@@ -469,7 +469,7 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 168 N·m @ 1500 (0.42 bar of boost), 232-245 N·m @ 2000-3500, 109-110 kW @ 4500-5500 |
 | VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 171 N·m @ 1500 (0.32 bar of boost), 251-253 N·m @ 2500-3500, 107-109 kW @ 4500-6000 |
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 218 N·m @ 1500 (spark 17° after TDC), 235-237 N·m @ 2500-3500, 113-114 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 219 N·m @ 1250 (0.79 bar of boost), 335-345 N·m @ 1500-2500, 109 kW @ 3750 (−1 %, on 1.40 bar of boost: the compressor's burst speed is fitted to this figure, see the limitations) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 199 N·m @ 1250 (0.64 bar of boost), 322-340 N·m @ 1500-2500, 109 kW @ 3750 (−1 %, on 1.22 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
