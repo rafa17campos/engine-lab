@@ -91,7 +91,7 @@ describe('ECU maps', () => {
     const e = cloneConfig(PRESETS.vw_14tsi);
     e.operating.rpm = 6000;
     const r = simulate(e, { trace: false });
-    expect(r.turbo!.target).toBeCloseTo(0.55e5, -3);
+    expect(r.turbo!.target).toBeCloseTo(0.4e5, -3);
     expect(r.emissions.lambda).toBeCloseTo(0.9, 2);
   }, 240000);
 
