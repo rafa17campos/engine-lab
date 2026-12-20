@@ -122,18 +122,21 @@ tools used in industry before 1D gas dynamics):
   manifold pressure can sit below the boost, as with efficient modern VGTs, and the
   pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
   and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
-  its tip speed (Euler work σU², so the rotor turns at its real speed) with an efficiency
-  that falls away from its best flow coefficient to 58 % at the high-flow end of the measured
-  speed lines (where Garrett draws the choke line, Turbo Tech 103) and to nothing within 5 %
-  more flow past it (choke; the maps stop there, so that steepness is an estimate). Each
+  its tip speed (Euler work λU², so the rotor turns at its real speed). The work coefficient λ
+  falls along each speed line as the flow grows, as on the measured maps (backswept blades:
+  λ = σ − kφ, about 0.65-0.8 by the surge line and 0.4-0.5 at the line's high-flow end), so
+  at high flow the wheel spins faster for the same pressure. The efficiency
+  falls away from its best flow coefficient to 58 % at the high-flow end of the measured
+  speed lines (where Garrett draws the choke line, Turbo Tech 103) and to nothing within 20 %
+  more flow past it (choke; as on the GT1749V's extended map). Each
   turbo picks one of three compressor families, every one from a measured map: road, wide
-  map (Garrett GT1749V, backswept 49 mm wheel; Shaaban, Univ. Hannover dissertation 2004:
-  σ 0.65, peak 74 %, built to hold boost on little air for low-rpm torque), road, high flow
-  (Garrett GT2052 catalogue map: σ 0.70, peak 77 %, its island and surge line at about 1.5
-  times the flow) and racing (Garrett G25-550: σ 0.64, peak 80 %, best flow and choke at higher flow
+  map (Garrett GT1749V, backswept 49 mm wheel; Shaaban, Univ. Hannover dissertation 2004,
+  Fig. A-91: λ = 0.865 − 3.9φ, peak 74 %, built to hold boost on little air for low-rpm
+  torque), road, high flow (Garrett GT2052 catalogue map: λ = 0.97 − 3.0φ, peak 77 %, its
+  island and surge line at about 1.5 times the flow) and racing (Garrett G25-550:
+  λ = 1.06 − 3.8φ, peak 80 %, best flow and choke at higher flow
   coefficients, a 581 m/s burst tip and ball bearings, whose friction factor of one half is an
-  estimate). The default follows the turbine: variable geometry or diesel takes the first,
-  otherwise the high-flow one. The trim (inducer² / exducer², %) scales every flow of the map
+  estimate). A turbo with no kind set takes the wide road map. The trim (inducer² / exducer², %) scales every flow of the map
   against the measured wheel's, so at a given pressure ratio the flow goes with the inducer
   area: the presets take their real inducers (DW10's GTB1449VZL 36.4 / 49 mm, 1.4 TSI
   31.3 mm, 1.5 eTSI 33.85 mm). The petrol presets take the wide map too: on the GT2052's,
@@ -371,7 +374,16 @@ and that a stock engine lands in the range of real naturally aspirated engines
   turbine efficiencies, a blade speed characteristic, no turbine housing heat loss. Surge is
   a line the diagnosis checks, not modelled flow: past it the simulated compressor still
   holds its pressure. The efficiency follows a parabola in the flow coefficient, through the
-  measured peak and 58 % at the lines' end, rather than the measured islands' shape. The
+  measured peak and 58 % at the lines' end, rather than the measured islands' shape, and
+  the work coefficient a straight line read off drawn maps (good to about 5 %). The
+  wastegate petrol presets (1.4 TSI, 1.5 eTSI first evo) run past the end of their
+  compressor's map from 5000 rpm, at 31-56 % efficiency, and the diagnosis says so: the
+  model engine breathes more freely at high rpm than the real one (it makes its 110 kW on
+  0.3-0.6 bar of boost, where the real one needs about twice that), so the wheel turns too
+  slowly to pass that air. Nothing between the compressor and the cylinder loses pressure
+  here (intercooler, pipes, air filter). The DW10 preset, held under its wheel's burst
+  speed, gives 104-105 kW against the 110 published: the GT1749V map is small for that
+  power. The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an
@@ -442,10 +454,10 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−9 %) |
 | Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (216 @ 5000), 137 kW |
 | Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 90 N·m (96 @ 4500), 50 kW (−4 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 170 N·m @ 1500 (0.44 bar of boost), 232-242 N·m @ 2000-3500, 111-112 kW @ 5500-6000 |
-| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 172 N·m @ 1500 (0.33 bar of boost), 250-252 N·m @ 2500-3500, 111-112 kW @ 4500-6000 |
-| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 215 N·m @ 1500 (spark 18° after TDC), 236 N·m @ 2500-3500, 112 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 204 N·m @ 1250 (0.67 bar of boost), 335-345 N·m @ 1500-2500, 111 kW @ 3750 |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 168 N·m @ 1500 (0.42 bar of boost), 232-245 N·m @ 2000-3500, 109-110 kW @ 4500-5500 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 171 N·m @ 1500 (0.32 bar of boost), 251-253 N·m @ 2500-3500, 107-109 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 218 N·m @ 1500 (spark 17° after TDC), 235-237 N·m @ 2500-3500, 113-114 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 219 N·m @ 1250 (0.79 bar of boost), 335-345 N·m @ 1500-2500, 104 kW @ 3750 (−5 %: boost held to 1.26 bar there by the compressor's tip speed) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |

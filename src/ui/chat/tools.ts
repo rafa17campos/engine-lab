@@ -410,7 +410,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         })),
         boost_bar: c.boosts.map((b) => ({ rpm: b.rpm, bar: r1(b.boost / 1e5, 2) })),
         cells_out_of_limits_after: c.cells.filter((x) => !x.after.ok).length,
-        limits: { bmep_bar: limits.bmep[kind], peak_pressure_bar: limits.pMax[kind], exhaust_max_c: 980, compressor_tip_m_s: config.turbo ? compressorOf(config.turbo, kind === 'diesel').maxTip - limits.tipBelow : null, ...(kind === 'diesel' ? { smoke_lambda: limits.smokeLambda } : {}) },
+        limits: { bmep_bar: limits.bmep[kind], peak_pressure_bar: limits.pMax[kind], exhaust_max_c: 980, compressor_tip_m_s: config.turbo ? compressorOf(config.turbo).maxTip - limits.tipBelow : null, ...(kind === 'diesel' ? { smoke_lambda: limits.smokeLambda } : {}) },
       });
     }
     case 'design_engine': {

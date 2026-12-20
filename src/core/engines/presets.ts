@@ -155,7 +155,7 @@ export const VW_14TSI: EngineConfig = {
   // Compressor inducer 31.3 mm (catalogue data for the IHI turbo): trim 61 on the 40 mm wheel.
   // The wide road map: on the GT2052's the full-load line at 2000 rpm sits past surge, which a
   // production match never does.
-  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'vgt', compressorTrim: 61 },
+  turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'wide', compressorTrim: 61 },
   fuel: { ...base.fuel, injection: 'direct' },
   // Fast-burning high-tumble chamber; at full boost and low rpm the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -183,7 +183,7 @@ export const VW_15ETSI: EngineConfig = {
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(50), runnerLength: mm(150), runnerDiameter: mm(32) },
   // Compressor inducer 33.85 mm (catalogue data): trim 65 on the 42 mm wheel; the wide road
   // map, as on the 1.4 TSI.
-  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, compressor: 'vgt', compressorTrim: 65 },
+  turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, compressor: 'wide', compressorTrim: 65 },
   fuel: { ...base.fuel, injection: 'direct' },
   // Knock-limited at full boost and mid rpm: the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -221,7 +221,7 @@ export const PSA_DW10CTED4: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(22.5), maxLift: mm(7.5), open: 45, close: 4, cd: 0.6 },
   intake: { plenumVolume: cc(2500), throttleDiameter: mm(60), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(55), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true, compressor: 'vgt', compressorTrim: 55 },
+  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true, compressor: 'wide', compressorTrim: 55 },
   // High-pressure cooled EGR (manifold to intake, before the turbine): 15-25 % of the charge
   // at light load, none once the boost is above the manifold pressure.
   egr: { opening: 0.2, diameter: mm(25), cooled: true },
@@ -291,16 +291,17 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   mazda_skyactiv_20: { revLimit: 7500, enrich: 4500 },
   toyota_1kr: { revLimit: 6500, enrich: 4500 },
   // Boost tapers off at high speed, holding power near the rated 110 kW.
-  vw_14tsi: { revLimit: 6500, enrich: 4500, boost: [[0, 1e5], [4000, 1e5], [5000, 0.8e5], [6000, 0.55e5], [6500, 0.5e5]] },
+  vw_14tsi: { revLimit: 6500, enrich: 4500, boost: [[0, 1e5], [4000, 1e5], [4500, 0.9e5], [5000, 0.62e5], [5500, 0.5e5], [6000, 0.4e5], [6500, 0.34e5]] },
   // Euro 6d: λ 1 everywhere, no full-load enrichment. Without Miller the wastegate turbo's
   // 0.9 bar fills the engine past its rating above 4000 rpm: the boost tapers off, holding
   // power near the rated 110 kW (as on the 1.4 TSI).
-  vw_15etsi: { revLimit: 6500, boost: [[0, 0.9e5], [4000, 0.9e5], [4500, 0.8e5], [5500, 0.5e5], [6000, 0.45e5], [6500, 0.4e5]] },
+  vw_15etsi: { revLimit: 6500, boost: [[0, 0.9e5], [4000, 0.9e5], [4500, 0.72e5], [5000, 0.52e5], [5500, 0.4e5], [6000, 0.31e5], [6500, 0.27e5]] },
   // Euro 6d / Euro 7 ready: λ 1 everywhere.
   vw_15tsi_evo2: { revLimit: 6500 },
   // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
-  // GT1749V map (the wheel near choke at high rpm spins fast for little more pressure).
-  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [4000, 1.5e5], [4500, 1.4e5], [4800, 1.3e5]] },
+  // GT1749V map: towards the high-flow end of its speed lines the wheel has to spin faster for
+  // the same pressure, so the boost comes down from 2500 rpm.
+  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [2500, 1.5e5], [3000, 1.45e5], [3500, 1.32e5], [4000, 1.18e5], [4500, 1.05e5], [4800, 1e5]] },
   honda_cbr600rr: { revLimit: 15000 },
   cosworth_ca2006: { revLimit: 20000 },
   cosworth_tj2005: { revLimit: 19500 },

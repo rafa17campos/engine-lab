@@ -136,7 +136,7 @@ export function withinLimits(e: EngineConfig, r: CycleResult, margin = false, li
   if (!Number.isFinite(r.torque)) return false;
   if (r.knock.occurs) return false;
   if (r.meanExhaustTemperature > CALIBRATION.exhaustMax - (margin ? CALIBRATION.exhaustMargin : 0)) return false;
-  if (r.turbo && e.turbo && r.turbo.tipSpeed > compressorOf(e.turbo, isDieselConfig(e)).maxTip - limits.tipBelow - (margin ? CALIBRATION.tipMargin : 0)) return false;
+  if (r.turbo && e.turbo && r.turbo.tipSpeed > compressorOf(e.turbo).maxTip - limits.tipBelow - (margin ? CALIBRATION.tipMargin : 0)) return false;
   if (margin && r.turbo && r.turbo.boost > 0.2e5 && (surgeMargin(e, r.turbo) ?? 1) < CALIBRATION.surgeMargin) return false;
   const kind = isDieselConfig(e) ? 'diesel' : 'petrol';
   const k = margin ? 1 - CALIBRATION.loadMargin : 1;
