@@ -381,7 +381,9 @@ export const DIESEL_DATA = {
    * Mixing-rate and dissipation constants (calibration). The mixing rate is set against the
    * best fuel consumption of 2.0 L common-rail diesels of the DW10C's time (about 198 g/kWh,
    * BMW N47): with 2 the DW10 preset's best was 216 g/kWh and its burn ended 67 deg after
-   * TDC at rated speed; with 3, about 210 and 44 deg.
+   * TDC at rated speed; with 3, about 210 and 44 deg (with the preset's wall heat and friction
+   * of that time). Against the heat release measured on a BMW N57 the burn then ends within
+   * 8 deg of the measured at 1500-4400 rpm (scripts/compare-n57.ts).
    */
   mixing: 3,
   dissipation: 0.3,

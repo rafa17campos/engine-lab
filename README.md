@@ -152,7 +152,7 @@ tools used in industry before 1D gas dynamics):
   venturi into a small plenum: the throat chokes at sonic speed (Cd 0.98, the diffuser
   recovering 85 % of the throat's pressure drop), so above that flow the compressor draws
   the plenum down and spins faster instead of passing more air. The DW10's own ECU holds
-  1.5 bar to 4000 rpm and tapers it to 1.3 at 4800, keeping the tip under 500 m/s. A PI controller drives the wastegate, or the
+  1.2 bar to 2500 rpm and tapers it to 0.78 at 4800, which is what its rated torque and power take. A PI controller drives the wastegate, or the
   vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
   (petrol pedal below half, or no target above ambient) it opens the bypass at the
   actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
@@ -229,14 +229,14 @@ tools used in industry before 1D gas dynamics):
   peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
-  surge line holds the stage 1 boost to 1.61 bar at 1500 rpm and the tip speed tapers it
-  from 2.03 bar at 2000 to 1.05 at 4800: 368 N·m at 1500, 427 at 2000, 111 kW (151 PS) at
-  3500-4000 (the stock calibration gives 409 N·m and 109 kW: at high rpm the wheel is
-  already at its speed limit, so a remap gains torque, not power), against 400-420 N·m and
-  185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high rpm, which this
-  wheel's map needs about 570 m/s for: the 520 m/s here is the measured map's top speed
-  line, not a maker's figure, and the real wheel's limit is not public (see the
-  limitations). While searching, a
+  surge line holds the stage 1 boost to 1.68 bar at 1500 rpm and the tip speed tapers it
+  from 2.03 bar at 2000 to 1.05 at 4800: 414 N·m at 1500, 458 at 2000, 121 kW (164 PS) at
+  4000 (the calibration within stock limits gives 435 N·m and 118 kW, 160 PS), against
+  400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
+  rpm, which this wheel's map needs about 570 m/s for: the 520 m/s here is the measured
+  map's top speed line, not a maker's figure, and the real wheel's limit is not public (see
+  the limitations). The model's cylinders also fill 5-10 % better than a measured diesel's
+  (calibration section), so on a real engine these boosts would give less. While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
@@ -392,10 +392,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
   fastest measured speed line, not a maker's limit: Garrett allows its forged, machined
   wheels about 580 m/s whatever their size (213,300 rpm for the 52 mm GTB1752V, 127,000 for
   the 88 mm GT3788V; Garrett Performance Catalog vol. 9), and gives no figure for cast
-  ones. The diesel's mixing rate is a calibration, set against the best consumption of its
-  class (about 198 g/kWh; the DW10 preset's best is about 210) and not against a measured
-  heat release; with no pilot injection the pressure rises harshly at full load below
-  3000 rpm. The
+  ones. The diesel's mixing rate is a calibration: against the heat release measured on a
+  BMW N57 (see the calibration section) the burn ends within 8° of the measured at 1500-4400
+  rpm, later than it up to 2000 rpm, where the real engine splits its injection and the model
+  injects in one shot; with no pilot injection the pressure also rises harshly at full load
+  below 3000 rpm. The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an
@@ -459,7 +460,7 @@ The presets are real engines. `npx tsx scripts/compare-real-engines.ts [preset]`
 each at full load at rating conditions (99 kPa, 25 °C) with knock-limited spark found by
 a spark sweep; with `--ecu` each point runs on the preset's own ECU instead (its maps
 and knock control, as in the car). Model calibration: Woschni ×1.4, friction with
-accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losses.
+accessories (the diesel: plain Woschni and 0.65 of that friction, from a measured engine, below), Douaud-Eyzat delay ×1.5, air box and filter, runner junction losses.
 
 | Preset | Published | Simulated on its ECU |
 |---|---|---|
@@ -469,7 +470,7 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 168 N·m @ 1500 (0.42 bar of boost), 232-245 N·m @ 2000-3500, 109-110 kW @ 4500-5500 |
 | VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 171 N·m @ 1500 (0.32 bar of boost), 251-253 N·m @ 2500-3500, 107-109 kW @ 4500-6000 |
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 218 N·m @ 1500 (spark 17° after TDC), 235-237 N·m @ 2500-3500, 113-114 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 199 N·m @ 1250 (0.64 bar of boost), 322-340 N·m @ 1500-2500, 109 kW @ 3750 (−1 %, on 1.22 bar of boost) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 302 N·m @ 1250 (1.16 bar of boost), 335-343 N·m @ 1500-2500, 110.6 kW @ 3750 (+1 %, on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
@@ -494,6 +495,53 @@ depend on strong intake and exhaust wave tuning the lumped runners only partly
 reproduce, and friction and heat transfer are extrapolated far beyond the road engines
 they were fitted to. Valve sizes, cam timing and pipes are not published for most of
 these engines; the presets use typical values.
+
+### A measured diesel
+
+The US EPA published a full bench test of a BMW N57 (3.0 L six, 190 kW, single
+variable-geometry turbo; the same cylinder size as the DW10): torque, fuel and air flow,
+pressures and temperatures around the turbo and the exhaust line, and the heat release.
+`npx tsx scripts/compare-n57.ts [rpm,…]` builds that engine (bore, stroke, compression
+ratio, valves and timing as BMW publishes them), imposes the measured boost, λ, rail
+pressure and charge temperature at each full-load speed, times the injection for the
+measured 50 % burn point and prints one measured and one modelled line (`ENERGY=1` adds
+the energy balance, `TRACE=1` where the pumping work goes). What it showed:
+
+- **Turbine**: the bench's flow, pressures and temperature give an effective nozzle area
+  of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
+  area the model's pressure before the turbine is 0.1-0.4 bar above the measured 2.9-4.0
+  bar from 2500 rpm (its flow is higher too, below). At 1500-2000 rpm the model needs less
+  exhaust pressure than the real turbo (1.95 against 2.53 bar at 1500): its turbo is too
+  efficient at low flow.
+- **Exhaust line**: the car's (NOx trap, filter, SCR) holds 1.26 bar after the turbine at
+  1500 rpm and 1.84 at 4400; the turbine's pressure ratio stays at 2.0-2.2 on top of it.
+- **Friction**: the part-load points give it without stripping the engine (fuel against
+  BMEP at each speed is a straight line; its intercept at zero fuel, less the measured
+  pumping, is the friction): 0.8 bar at 2000 rpm, 0.95 at 3000, 1.25 at 3750, which is
+  0.65 of the presets' Chen-Flynn constants.
+- **Wall heat**: with the presets' Woschni ×1.4 the consumption was 5-12 % high; with plain
+  Woschni and the friction above it is within 5 % from 1500 to 4400 rpm (215 / 205 / 218 /
+  224 / 225 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
+  The exhaust is then 40-60 °C hotter than the bench's thermocouple (831 against 785 °C at
+  1500 rpm, 815 against 774 at 3750).
+- **Burn**: with the injector's measured flow (1.5 times the model's nozzle for this
+  cylinder) the 90 % burn point is within 8° of the measured (47 / 40 / 46 / 42 / 26° after
+  TDC against 49 / 48 / 41 / 40 / 23) on the mixing constants as they were.
+- **Filling, still wrong**: the model takes in 7-14 % more air than the engine did (it fills
+  the cylinders to 0.93-0.96 of the manifold density, the engine to 0.84-0.87), so its
+  torque at the measured boost is that much higher. The likely cause is the charge heating
+  up in the ports and on the way into the cylinder, which the model has only as wall heat
+  inside the cylinder.
+- The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
+  pressure (model 4-15 % higher) and pumping (model 0.2-1 bar more from 3000 rpm, part of
+  it from the extra air) are not held against the model.
+
+The DW10 preset takes the wall heat and the friction from this; its boost curve was then
+refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real engine of
+that output runs, because of the filling. With lower losses its exhaust at part load no
+longer has the pressure to push EGR against the boost from 2000 rpm up (real engines
+throttle the intake there; the model's ECU does not), so its EGR stays short of its target
+outside the low-speed corner.
 
 ## Routes: the fast model
 
