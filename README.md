@@ -466,7 +466,7 @@ accessories, Douaud-Eyzat delay ×1.5, air box and filter, runner junction losse
 | VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 168 N·m @ 1500 (0.42 bar of boost), 232-245 N·m @ 2000-3500, 109-110 kW @ 4500-5500 |
 | VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 171 N·m @ 1500 (0.32 bar of boost), 251-253 N·m @ 2500-3500, 107-109 kW @ 4500-6000 |
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 218 N·m @ 1500 (spark 17° after TDC), 235-237 N·m @ 2500-3500, 113-114 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 219 N·m @ 1250 (0.79 bar of boost), 335-345 N·m @ 1500-2500, 104 kW @ 3750 (−5 %: boost held to 1.26 bar there by the compressor's tip speed) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 219 N·m @ 1250 (0.79 bar of boost), 335-345 N·m @ 1500-2500, 109 kW @ 3750 (−1 %, on 1.40 bar of boost: the compressor's burst speed is fitted to this figure, see the limitations) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 59 N·m (−11 %), 83 kW (−5 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 417 kW (−26 %, spark sweep) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 506 kW (−26 %, spark sweep) |
