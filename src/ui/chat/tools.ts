@@ -220,7 +220,7 @@ function engineSummary(e: EngineConfig, presetId: string) {
     exhaust_valves: { count: e.exhaustValve.count, diameter_mm: r1(e.exhaustValve.diameter * 1000), lift_mm: r1(e.exhaustValve.maxLift * 1000), opens_bbdc: e.exhaustValve.open, closes_atdc: e.exhaustValve.close },
     intake: { runner_mm: r1((e.intake.runnerLength ?? 0) * 1000), throttle_mm: r1(e.intake.throttleDiameter * 1000) },
     exhaust: { runner_mm: r1((e.exhaust.runnerLength ?? 0) * 1000) },
-    turbo: e.turbo?.enabled ? { boost_bar: r1(e.turbo.boost / 1e5, 2), compressor_mm: r1(e.turbo.compressorDiameter * 1000), turbine_mm: r1(e.turbo.turbineDiameter * 1000), intercooler: e.turbo.intercooler, variable_geometry: !!e.turbo.variableGeometry } : null,
+    turbo: e.turbo?.enabled ? { boost_bar: r1(e.turbo.boost / 1e5, 2), compressor_mm: r1(e.turbo.compressorDiameter * 1000), turbine_mm: r1(e.turbo.turbineDiameter * 1000), intercooler: e.turbo.intercooler, variable_geometry: !!e.turbo.variableGeometry, ...(e.turbo.compressorCustom ? { compressor_custom: e.turbo.compressorCustom } : {}) } : null,
     ecu: e.ecu?.enabled ? { rev_limit_rpm: e.ecu.revLimit, knock_control: e.ecu.knockControl, maps: Object.keys(e.ecu).filter((k) => typeof (e.ecu as unknown as Record<string, unknown>)[k] === 'object') } : null,
     operating_point: { rpm: e.operating.rpm, throttle: e.operating.throttle },
     altitude_m: undefined as number | undefined,

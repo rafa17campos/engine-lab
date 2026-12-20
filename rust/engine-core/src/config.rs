@@ -84,6 +84,20 @@ pub struct Turbo {
     pub compressor_trim: Option<f64>,
     /// Air restrictor throat diameter ahead of the compressor, m.
     pub restrictor: Option<f64>,
+    /// A compressor of one's own: figures that replace the kind's (see CompressorCustom in config.ts).
+    pub compressor_custom: Option<CompressorCustom>,
+}
+
+/// The figures the simulation reads; the burst speed and the surge line are the diagnosis's (TypeScript).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompressorCustom {
+    pub slip: Option<f64>,
+    pub backsweep: Option<f64>,
+    pub efficiency: Option<f64>,
+    pub best_flow: Option<f64>,
+    pub choke_flow: Option<f64>,
+    pub bearing: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -339,6 +353,9 @@ pub struct Compressor {
     pub bearing: f64,
 }
 
+/// The end of the speed lines is never closer to the best flow than this (ratio of flows).
+pub const COMPRESSOR_MIN_RANGE: f64 = 1.1;
+
 pub fn compressor_of(t: &Turbo) -> Compressor {
     // slip, backsweep, efficiency, best flow, choke flow, trim, bearing
     let family = t.compressor.as_deref().unwrap_or("wide");
@@ -349,8 +366,15 @@ pub fn compressor_of(t: &Turbo) -> Compressor {
         // An unknown kind is the default one, as in TypeScript.
         _ => (0.865, 3.9, 0.74, 0.075, 0.11, 55.0, 1.0),
     };
+    let none = CompressorCustom::default();
+    let c = t.compressor_custom.as_ref().unwrap_or(&none);
+    let best = c.best_flow.unwrap_or(best);
+    let choke = c.choke_flow.unwrap_or(choke).max(best * COMPRESSOR_MIN_RANGE);
     let k = t.compressor_trim.unwrap_or(trim) / trim;
-    Compressor { slip, backsweep: backsweep / k, efficiency, best_flow: best * k, choke_flow: choke * k, bearing }
+    Compressor {
+        slip: c.slip.unwrap_or(slip), backsweep: c.backsweep.unwrap_or(backsweep) / k, efficiency: c.efficiency.unwrap_or(efficiency),
+        best_flow: best * k, choke_flow: choke * k, bearing: c.bearing.unwrap_or(bearing),
+    }
 }
 
 /// Compressor efficiency at the end of the measured speed lines (Garrett's 58 % choke line)

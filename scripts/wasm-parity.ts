@@ -39,6 +39,7 @@ for (const id of ids) {
   if (tweak.includes('egr') && e.egr) e.egr.opening = 0.3;
   if (tweak.includes('racing') && e.turbo) e.turbo = { ...e.turbo, compressor: 'racing', compressorTrim: 65 };
   if (tweak.includes('restrictor') && e.turbo) e.turbo = { ...e.turbo, restrictor: 0.03 };
+  if (tweak.includes('custom') && e.turbo) e.turbo = { ...e.turbo, compressorCustom: { slip: 0.9, backsweep: 3.4, efficiency: 0.76, bestFlow: 0.08, chokeFlow: 0.12, bearing: 0.7, maxTip: 560, surgeFlow: 0.9 } };
   const opts = mode === 'run' ? { trace: true } : { trace: true, transient: true };
   // A scripted sequence for 'drive': pedal and rpm changes plus fuel cut, on a warm start.
   const script = (sim: any, i: number) => {

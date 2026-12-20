@@ -221,7 +221,13 @@ export const PSA_DW10CTED4: EngineConfig = {
   exhaustValve: { count: 2, diameter: mm(22.5), maxLift: mm(7.5), open: 45, close: 4, cd: 0.6 },
   intake: { plenumVolume: cc(2500), throttleDiameter: mm(60), runnerLength: mm(250), runnerDiameter: mm(32) },
   exhaust: { plenumVolume: cc(1500), tailpipeDiameter: mm(55), runnerLength: mm(150), runnerDiameter: mm(32) },
-  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true, compressor: 'wide', compressorTrim: 55 },
+  // The compressor wheel is the real one's size (36.4/49 mm, 55 trim), on the wide map. Its
+  // burst speed is not: no map or maximum speed of the GTB1449VZL is public, and the wide
+  // map's 520 m/s (its fastest measured line, a 1990s cast wheel) holds the engine to 105 kW.
+  // 545 m/s (212,000 rpm) is what the declared 110 kW at 3750 rpm ask for with 20 m/s to
+  // spare: fitted to that figure, not measured. Garrett allows the same generation's 52 mm
+  // GTB1752V 213,300 rpm, 580 m/s (Garrett Performance Catalog vol. 9, p. 101).
+  turbo: { enabled: true, boost: 1.5e5, turbineDiameter: mm(22), compressorDiameter: mm(49), intercooler: true, variableGeometry: true, compressor: 'wide', compressorTrim: 55, compressorCustom: { maxTip: 545 } },
   // High-pressure cooled EGR (manifold to intake, before the turbine): 15-25 % of the charge
   // at light load, none once the boost is above the manifold pressure.
   egr: { opening: 0.2, diameter: mm(25), cooled: true },
@@ -301,7 +307,7 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
   // GT1749V map: towards the high-flow end of its speed lines the wheel has to spin faster for
   // the same pressure, so the boost comes down from 2500 rpm.
-  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [2500, 1.5e5], [3000, 1.45e5], [3500, 1.32e5], [4000, 1.18e5], [4500, 1.05e5], [4800, 1e5]] },
+  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.5e5], [2500, 1.5e5], [3000, 1.45e5], [3500, 1.45e5], [3750, 1.41e5], [4000, 1.33e5], [4500, 1.2e5], [4800, 1.12e5]] },
   honda_cbr600rr: { revLimit: 15000 },
   cosworth_ca2006: { revLimit: 20000 },
   cosworth_tj2005: { revLimit: 19500 },
