@@ -387,12 +387,15 @@ and that a stock engine lands in the range of real naturally aspirated engines
   model engine breathes more freely at high rpm than the real one (it makes its 110 kW on
   0.3-0.6 bar of boost, where the real one needs about twice that), so the wheel turns too
   slowly to pass that air. Nothing between the compressor and the cylinder loses pressure
-  here (intercooler, pipes, air filter). The DW10 preset's wheel is the real GTB1449VZL's size on the GT1749V map, with one figure
-  of its own, fitted and not measured: a burst tip speed of 545 m/s instead of the map's
-  520 (its fastest measured line), the least that lets the engine make the published 110 kW
-  at 3750 rpm (1.41 bar of boost, tip at 525 m/s) with the stock margin. No map or maximum
-  speed of that turbo is public; Garrett allows the same generation's 52 mm GTB1752V
-  213,300 rpm, 580 m/s. With the map's own 520 m/s the engine gives 104-105 kW. The
+  here (intercooler, pipes, air filter). The DW10 preset's wheel is the real GTB1449VZL's size on the GT1749V map (no map or
+  maximum speed of that turbo is public). The 520 m/s burst speed of that kind is its
+  fastest measured speed line, not a maker's limit: Garrett allows its forged, machined
+  wheels about 580 m/s whatever their size (213,300 rpm for the 52 mm GTB1752V, 127,000 for
+  the 88 mm GT3788V; Garrett Performance Catalog vol. 9), and gives no figure for cast
+  ones. The diesel's mixing rate is a calibration, set against the best consumption of its
+  class (about 198 g/kWh; the DW10 preset's best is about 210) and not against a measured
+  heat release; with no pilot injection the pressure rises harshly at full load below
+  3000 rpm. The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an

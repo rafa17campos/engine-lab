@@ -377,8 +377,13 @@ export const DIESEL_DATA = {
   sprayLambda: 1.4,
   /** Swirl ratio of the intake ports: charge rotations per crank revolution. */
   swirlRatio: 4,
-  /** Mixing-rate and dissipation constants (calibration). */
-  mixing: 2,
+  /**
+   * Mixing-rate and dissipation constants (calibration). The mixing rate is set against the
+   * best fuel consumption of 2.0 L common-rail diesels of the DW10C's time (about 198 g/kWh,
+   * BMW N47): with 2 the DW10 preset's best was 216 g/kWh and its burn ended 67 deg after
+   * TDC at rated speed; with 3, about 210 and 44 deg.
+   */
+  mixing: 3,
   dissipation: 0.3,
   /**
    * Thermal NO: products leave the stoichiometric flame at the adiabatic flame temperature

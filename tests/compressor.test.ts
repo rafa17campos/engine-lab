@@ -45,9 +45,6 @@ describe('custom compressor', () => {
     expect(own.bestFlow).toBeCloseTo(0.1 * 66 / 55, 12);
     expect(own.chokeFlow).toBeCloseTo(1.1 * own.bestFlow, 12);
   });
-  it('the DW10 wheel is the wide map\'s but for its burst speed', () => {
-    expect(compressorOf(turbo)).toEqual({ ...compressorOf({ ...turbo, compressorCustom: undefined }), maxTip: 545 });
-  });
 });
 
 describe('surge line', () => {
