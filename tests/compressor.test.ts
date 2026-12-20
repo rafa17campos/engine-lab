@@ -5,7 +5,7 @@ import { simulate } from '../src/core/simulator';
 import { PRESETS } from '../src/core/engines/presets';
 import type { TurboResult } from '../src/core/simulator';
 
-const turbo = (over: Partial<NonNullable<ReturnType<typeof cloneConfig>['turbo']>> = {}) => ({ ...cloneConfig(PRESETS.psa_dw10cted4).turbo!, ...over });
+const turbo = (over: Partial<NonNullable<ReturnType<typeof cloneConfig>['turbo']>> = {}) => ({ ...cloneConfig(PRESETS.psa_dw10cted4).turbo!, compressorCustom: undefined, ...over });
 
 describe('compressor kinds', () => {
   it('scales the flows with the trim and keeps the rest of the kind', () => {
@@ -26,6 +26,27 @@ describe('compressor kinds', () => {
     const racing = compressorOf(turbo({ compressor: 'racing' }));
     expect(racing.maxTip).toBeGreaterThan(570);
     expect(racing.bearing).toBeLessThan(1);
+  });
+});
+
+describe('custom compressor', () => {
+  const turbo = PRESETS.psa_dw10cted4.turbo!;
+  it('is the kind until a figure is given, and each figure replaces the kind\'s', () => {
+    expect(compressorOf({ ...turbo, compressorCustom: {} })).toEqual(compressorOf({ ...turbo, compressorCustom: undefined }));
+    const wide = compressorOf({ ...turbo, compressorCustom: undefined });
+    const own = compressorOf({ ...turbo, compressorCustom: { slip: 0.9, maxTip: 560, surgeFlow: 0.8 } });
+    expect(own.slip).toBe(0.9);
+    expect(own.maxTip).toBe(560);
+    expect(own.backsweep).toBe(wide.backsweep);
+    expect(own.surge.flow[3]).toBeCloseTo(0.8 * wide.surge.flow[3], 12);
+  });
+  it('scales its flows with the trim like the kind\'s, and keeps the end of the map past the best flow', () => {
+    const own = compressorOf({ ...turbo, compressorTrim: 66, compressorCustom: { bestFlow: 0.1, chokeFlow: 0.1 } });
+    expect(own.bestFlow).toBeCloseTo(0.1 * 66 / 55, 12);
+    expect(own.chokeFlow).toBeCloseTo(1.1 * own.bestFlow, 12);
+  });
+  it('the DW10 wheel is the wide map\'s but for its burst speed', () => {
+    expect(compressorOf(turbo)).toEqual({ ...compressorOf({ ...turbo, compressorCustom: undefined }), maxTip: 545 });
   });
 });
 
@@ -73,18 +94,18 @@ describe('speed lines', () => {
     expect(Math.abs(ratio(0.123, 0.66) - 1.78)).toBeLessThan(0.05);
   });
 
-  it('the DW10 turbo spins faster at 3500 rpm than at 2000, for less boost', () => {
+  it('the DW10 turbo spins faster at 4500 rpm than at 2000, for less boost', () => {
     const at = (rpm: number) => {
       const e = cloneConfig(PRESETS.psa_dw10cted4);
       e.operating = { rpm, throttle: 1 };
       return simulate(e, { trace: false }).turbo!;
     };
-    const low = at(2000), high = at(3500);
+    const low = at(2000), high = at(4500);
     expect(high.boost).toBeLessThan(low.boost - 0.1e5);
     expect(high.tipSpeed).toBeGreaterThan(low.tipSpeed + 30);
     // Still on its map and under its burst speed, as shipped.
     expect(high.chokeShare).toBeLessThan(1);
-    expect(high.tipSpeed).toBeLessThan(COMPRESSOR_DATA.wide.maxTip);
+    expect(high.tipSpeed).toBeLessThan(compressorOf(PRESETS.psa_dw10cted4.turbo!).maxTip);
   }, 300000);
 });
 

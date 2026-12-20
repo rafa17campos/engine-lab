@@ -64,10 +64,12 @@ export interface EngineConfig {
    * one with the wide map), with its
    * trim (inducer over exducer area, %: the flow it passes for its size). restrictor: throat
    * diameter of an air restrictor ahead of the compressor, as racing rules impose (m).
+   * compressorCustom: a compressor of one's own, the kind's figures replaced one by one
+   * (see CompressorCustom).
    */
   turbo?: {
     enabled: boolean; boost: number; turbineDiameter: number; compressorDiameter: number; intercooler: boolean; variableGeometry?: boolean;
-    compressor?: CompressorFamily; compressorTrim?: number; restrictor?: number;
+    compressor?: CompressorFamily; compressorTrim?: number; restrictor?: number; compressorCustom?: CompressorCustom;
   };
   /** Calibration of the knock model: multiplies the autoignition delay (higher = less knock). */
   knock?: { delayMultiplier: number };
@@ -186,6 +188,15 @@ export interface CompressorData {
 }
 
 /**
+ * A compressor of one's own: any of the figures that define a kind, replacing that kind's
+ * (for its measured wheel's trim, like them; the turbo's trim then scales the flows).
+ * surgeFlow moves the kind's surge line: the flow it surges at, relative to the kind's.
+ */
+export type CompressorCustom = Partial<Pick<CompressorData, 'slip' | 'backsweep' | 'efficiency' | 'bestFlow' | 'chokeFlow' | 'maxTip' | 'bearing'>> & { surgeFlow?: number };
+/** The end of the speed lines is never closer to the best flow than this (ratio of flows). */
+export const COMPRESSOR_MIN_RANGE = 1.1;
+
+/**
  * Speed lines read off the maps. The work coefficient on each line comes from its pressure
  * ratio and efficiency, work = cp T1 (PR^0.286 - 1) / efficiency, over U^2: it falls about
  * in a straight line with the flow coefficient, from 0.65-0.8 by the surge line to 0.4-0.5 at
@@ -242,11 +253,20 @@ export function compressorFamily(turbo: NonNullable<EngineConfig['turbo']>): Com
   return kind in COMPRESSOR_DATA ? (kind as CompressorFamily) : 'wide';
 }
 
-/** The compressor of a turbo: its kind with the flows scaled to its trim. */
+/** The compressor of a turbo: its kind, with the turbo's own figures over it, and the flows scaled to its trim. */
 export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>): CompressorData {
-  const d = COMPRESSOR_DATA[compressorFamily(turbo)];
-  const k = (turbo.compressorTrim ?? d.trim) / d.trim;
-  return { ...d, backsweep: d.backsweep / k, bestFlow: d.bestFlow * k, chokeFlow: d.chokeFlow * k, surge: { ratio: d.surge.ratio, flow: d.surge.flow.map((f) => f * k) } };
+  const base = COMPRESSOR_DATA[compressorFamily(turbo)];
+  const c = turbo.compressorCustom ?? {};
+  const bestFlow = c.bestFlow ?? base.bestFlow;
+  const chokeFlow = Math.max(c.chokeFlow ?? base.chokeFlow, bestFlow * COMPRESSOR_MIN_RANGE);
+  const k = (turbo.compressorTrim ?? base.trim) / base.trim;
+  const ks = k * (c.surgeFlow ?? 1);
+  return {
+    slip: c.slip ?? base.slip, backsweep: (c.backsweep ?? base.backsweep) / k, efficiency: c.efficiency ?? base.efficiency,
+    bestFlow: bestFlow * k, chokeFlow: chokeFlow * k, trim: base.trim,
+    surge: { ratio: base.surge.ratio, flow: base.surge.flow.map((f) => f * ks) },
+    maxTip: c.maxTip ?? base.maxTip, bearing: c.bearing ?? base.bearing,
+  };
 }
 
 /**

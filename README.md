@@ -136,7 +136,11 @@ tools used in industry before 1D gas dynamics):
   island and surge line at about 1.5 times the flow) and racing (Garrett G25-550:
   λ = 1.06 − 3.8φ, peak 80 %, best flow and choke at higher flow
   coefficients, a 581 m/s burst tip and ball bearings, whose friction factor of one half is an
-  estimate). A turbo with no kind set takes the wide road map. The trim (inducer² / exducer², %) scales every flow of the map
+  estimate). A turbo with no kind set takes the wide road map. A turbo can also carry a compressor
+  of its own: any of the figures that define a kind (the two of the work coefficient, peak
+  efficiency, flow at the peak and at the end of the lines, the surge line's place, burst
+  tip speed, bearing friction) replaces the kind's, so a wheel that is not one of the three
+  can be entered from its map. The trim (inducer² / exducer², %) scales every flow of the map
   against the measured wheel's, so at a given pressure ratio the flow goes with the inducer
   area: the presets take their real inducers (DW10's GTB1449VZL 36.4 / 49 mm, 1.4 TSI
   31.3 mm, 1.5 eTSI 33.85 mm). The petrol presets take the wide map too: on the GT2052's,
@@ -383,9 +387,12 @@ and that a stock engine lands in the range of real naturally aspirated engines
   model engine breathes more freely at high rpm than the real one (it makes its 110 kW on
   0.3-0.6 bar of boost, where the real one needs about twice that), so the wheel turns too
   slowly to pass that air. Nothing between the compressor and the cylinder loses pressure
-  here (intercooler, pipes, air filter). The DW10 preset, held under its wheel's burst
-  speed, gives 104-105 kW against the 110 published: the GT1749V map is small for that
-  power. The
+  here (intercooler, pipes, air filter). The DW10 preset's wheel is the real GTB1449VZL's size on the GT1749V map, with one figure
+  of its own, fitted and not measured: a burst tip speed of 545 m/s instead of the map's
+  520 (its fastest measured line), the least that lets the engine make the published 110 kW
+  at 3750 rpm (1.41 bar of boost, tip at 525 m/s) with the stock margin. No map or maximum
+  speed of that turbo is public; Garrett allows the same generation's 52 mm GTB1752V
+  213,300 rpm, 580 m/s. With the map's own 520 m/s the engine gives 104-105 kW. The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an

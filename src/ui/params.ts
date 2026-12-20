@@ -1,4 +1,4 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, setCylinderCount } from '../core/config';
+import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, setCylinderCount } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
@@ -80,6 +80,13 @@ const turboOf = (s: UiState) => {
 };
 /** The turbo's kind of compressor, by default the one for its fuel. */
 const familyOf = (s: UiState): CompressorFamily => compressorFamily(turboOf(s));
+const hasCustom = (s: UiState): boolean => !!turboOf(s).compressorCustom;
+type CustomKey = Exclude<keyof CompressorCustom, 'surgeFlow'>;
+/** One figure of the turbo's own compressor: the kind's until it is moved. */
+const customSlider = (key: string, field: CustomKey, min: number, max: number, step: number, unit: string, digits: number): SliderDef => ({
+  ...slider(key, 'turbo', min, max, step, unit, (s) => turboOf(s).compressorCustom?.[field] ?? COMPRESSOR_DATA[familyOf(s)][field], (s, v) => setTurbo(s, { compressorCustom: { ...turboOf(s).compressorCustom, [field]: v } }), digits),
+  visible: hasCustom,
+});
 const setTurbo = (s: UiState, patch: Partial<NonNullable<EngineConfig['turbo']>>) => (s.config.turbo = { ...turboOf(s), ...patch });
 const atOf = (s: UiState) => s.config.aftertreatment ?? { catalyst: false, filter: false, sootLoad: 0 };
 const egrOf = (s: UiState) => s.config.egr ?? { opening: 0, diameter: 0.016, cooled: true };
@@ -219,6 +226,21 @@ export const PARAMS: ParamDef[] = [
     ...slider('compressorTrim', 'turbo', 40, 80, 1, '', (s) => turboOf(s).compressorTrim ?? COMPRESSOR_DATA[familyOf(s)].trim, (s, v) => setTurbo(s, { compressorTrim: v })),
     typical: [45, 70],
   },
+  {
+    kind: 'select', key: 'compressorCustom', group: 'turbo', options: ['no', 'yes'],
+    get: (s) => (hasCustom(s) ? 'yes' : 'no'), set: (s, v) => setTurbo(s, { compressorCustom: v === 'yes' ? (turboOf(s).compressorCustom ?? {}) : undefined }),
+  },
+  customSlider('compressorSlip', 'slip', 0.7, 1.2, 0.005, '', 3),
+  customSlider('compressorBacksweep', 'backsweep', 0, 6, 0.1, '', 1),
+  customSlider('compressorPeakEfficiency', 'efficiency', 0.6, 0.85, 0.01, '', 2),
+  customSlider('compressorBestFlow', 'bestFlow', 0.04, 0.2, 0.005, '', 3),
+  customSlider('compressorChokeFlow', 'chokeFlow', 0.06, 0.26, 0.005, '', 3),
+  {
+    ...slider('compressorSurgeFlow', 'turbo', 0.5, 2, 0.05, '×', (s) => turboOf(s).compressorCustom?.surgeFlow ?? 1, (s, v) => setTurbo(s, { compressorCustom: { ...turboOf(s).compressorCustom, surgeFlow: v } }), 2),
+    visible: hasCustom,
+  },
+  customSlider('compressorMaxTip', 'maxTip', 400, 650, 5, 'm/s', 0),
+  customSlider('compressorBearing', 'bearing', 0.3, 1.5, 0.05, '×', 2),
   {
     ...slider('restrictor', 'turbo', 0, 60, 0.5, 'mm', (s) => (turboOf(s).restrictor ?? 0) * MM, (s, v) => setTurbo(s, { restrictor: v > 0 ? v / MM : undefined }), 1),
   },
