@@ -34,6 +34,10 @@ const EXHAUST_PIPE_WALL_T: f64 = 700.0;
 const BANK_COLLECTOR_SHARE: f64 = 0.25;
 const BANK_PIPE_LENGTH: f64 = 0.4;
 const EXHAUST_HEAT_BOOST: f64 = 0.6;
+/// Intake ports: length of port in the head per valve (m) and wall temperature (K); Zapf's
+/// correlation for flow into the cylinder (see simulator.ts).
+const INTAKE_PORT_LENGTH: f64 = 0.1;
+const INTAKE_PORT_WALL_T: f64 = 400.0;
 const AIR_O2_MASS_FRACTION: f64 = 0.2329;
 
 const STEP_CHOICES: [f64; 6] = [0.5, 0.25, 0.2, 0.125, 0.1, 0.05];
@@ -44,6 +48,9 @@ const KNOCK_SEARCH_TOLERANCE: f64 = 5.0;
 const EGR_CONTROL_SHARE: f64 = 0.5;
 const EGR_CONTROL_MIN_SLOPE: f64 = 0.1;
 const EGR_CONTROL_REOPEN: f64 = 1.03;
+/// A diesel's intake throttle for EGR: step of u per unit of rate missing, and the most u (area e^-u).
+const EGR_CONTROL_THROTTLE: f64 = 4.0;
+const EGR_CONTROL_THROTTLE_MAX: f64 = 3.5;
 const NONE: usize = usize::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -406,6 +413,12 @@ pub struct EngineSimulator {
     restrictor_node: usize,
     /// EGR valve opening the ECU asks for, share of the configured one.
     egr_share: f64,
+    /// How far the ECU has closed a diesel's intake throttle for EGR (area e^-this), its step and last move.
+    egr_throttle: f64,
+    egr_throttle_gain: f64,
+    egr_throttle_last: f64,
+    /// Whether each cylinder's intake port is a runner segment (heated by the head).
+    intake_port_heated: Vec<bool>,
     /// Cam phasers (deg of crank): intake advance and exhaust retard, per cylinder and as the ECU asks.
     cam_in: Vec<f64>,
     cam_ex: Vec<f64>,
@@ -534,6 +547,10 @@ impl EngineSimulator {
             egr_conn: NONE,
             restrictor_node: NONE,
             egr_share: 1.0,
+            egr_throttle: 0.0,
+            egr_throttle_gain: EGR_CONTROL_THROTTLE,
+            egr_throttle_last: 0.0,
+            intake_port_heated: Vec::new(),
             cam_in: vec![0.0; n_cyl],
             cam_ex: vec![0.0; n_cyl],
             cam_in_cmd: 0.0,
@@ -749,6 +766,7 @@ impl EngineSimulator {
                 up = s;
             }
             sim.intake_port_node.push(up);
+            sim.intake_port_heated.push(!in_segs[c].is_empty());
             let cyl = sim.cyl_nodes[c];
             let iv = orifice(&mut sim, up, cyl, Area::IntakeValve(off, c));
             sim.intake_conn.push(iv);
@@ -893,6 +911,9 @@ impl EngineSimulator {
             if let Some(v) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_valve) {
                 sim.egr_share = v;
             }
+            if let Some(v) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_throttle) {
+                sim.egr_throttle = v;
+            }
             sim.apply_ecu();
             let (ci, ce) = (sim.cam_in_cmd, sim.cam_ex_cmd);
             sim.cam_in.iter_mut().for_each(|v| *v = ci);
@@ -1021,7 +1042,7 @@ impl EngineSimulator {
             // Measured speed lines end at COMPRESSOR_LINE_END; past that, choke (see simulator.ts).
             ts.eta = if phi <= best {
                 let x = (best - phi) / best;
-                peak * m::max(1.0 - 0.4 * x * x, 0.05)
+                peak * m::max(1.0 - COMPRESSOR_LOW_FLOW_FALL * x * x, 0.05)
             } else if phi <= choke {
                 let x = (phi - best) / (choke - best);
                 peak - (peak - COMPRESSOR_LINE_END) * x * x
@@ -1133,7 +1154,7 @@ impl EngineSimulator {
             gas: Nums(self.y[..self.acc_base].to_vec()),
             temperatures: Nums(self.t.clone()),
             turbo: self.turbo.as_ref().map(|ts| WarmTurboOut { omega: Num(ts.omega), actuator: Num(ts.actuator), integral: Num(ts.integral), flow: Num(ts.flow) }),
-            ecu: self.ecu.as_ref().map(|x| WarmEcuOut { retard: Num(x.knock.retard), charge: x.charge.map(Num), egr_valve: Some(Num(self.egr_share)) }),
+            ecu: self.ecu.as_ref().map(|x| WarmEcuOut { retard: Num(x.knock.retard), charge: x.charge.map(Num), egr_valve: Some(Num(self.egr_share)), egr_throttle: Some(Num(self.egr_throttle)) }),
         }
     }
 
@@ -1224,6 +1245,7 @@ impl EngineSimulator {
         if let Some(s) = cmd.egr {
             if s <= 0.0 {
                 self.egr_share = 0.0;
+                self.egr_throttle = 0.0;
             }
         }
         if let Some(v) = cmd.cam_intake {
@@ -1252,6 +1274,16 @@ impl EngineSimulator {
         }
     }
 
+    /// Moves a diesel's EGR intake throttle by x (rate missing); the step halves on each change of direction.
+    fn move_egr_throttle(&mut self, x: f64) {
+        if !self.diesel {
+            return;
+        }
+        self.egr_throttle_gain = if x * self.egr_throttle_last < 0.0 { m::max(self.egr_throttle_gain / 2.0, EGR_CONTROL_THROTTLE / 32.0) } else { m::min(self.egr_throttle_gain * 1.25, EGR_CONTROL_THROTTLE) };
+        self.egr_throttle_last = x;
+        self.egr_throttle = m::min(m::max(self.egr_throttle + self.egr_throttle_gain * x, 0.0), EGR_CONTROL_THROTTLE_MAX);
+    }
+
     /// What the ECU measures after a cycle (see observeEcu in simulator.ts): the air, the EGR
     /// rate its loop moves the valve on, and knock.
     fn observe_ecu(&mut self, air: f64, egr_mass: f64, listen_for_knock: bool) {
@@ -1261,12 +1293,26 @@ impl EngineSimulator {
         if let Some(target) = self.ecu.as_ref().unwrap().last.as_ref().and_then(|c| c.egr) {
             if target > 0.0 {
                 let rate = egr_mass / m::max(air + m::max(egr_mass, 0.0), 1e-12);
+                // The driver comes first on a diesel: the error is the smaller of the rate missing
+                // and the air to spare at the smoke limit (see observeEcu in simulator.ts).
+                let spare = if self.diesel { (air * self.fuel_per_air) / m::max(self.diesel_request, 1e-12) - 1.0 } else { f64::INFINITY };
+                let err = m::min(target - rate, spare);
                 if self.egr_share > 0.0 && rate <= 0.0 {
-                    // The boost blows back through the valve: shut.
+                    // The boost blows back through the valve: shut, and throttle the intake.
                     self.egr_share = 0.0;
+                    self.move_egr_throttle(m::min(target, spare));
                 } else if self.egr_share > 0.0 || self.mean_sum.2 >= EGR_CONTROL_REOPEN * self.mean_sum.1 {
-                    let slope = m::max(if self.egr_share > 0.0 { rate / self.egr_share } else { 0.0 }, EGR_CONTROL_MIN_SLOPE);
-                    self.egr_share = m::min(m::max(self.egr_share + (EGR_CONTROL_SHARE * (target - rate)) / slope, 0.0), 1.0);
+                    if self.egr_throttle > 0.0 && err < 0.0 {
+                        self.move_egr_throttle(err);
+                    } else {
+                        if self.egr_share >= 1.0 && err > 0.0 {
+                            self.move_egr_throttle(err);
+                        }
+                        let slope = m::max(if self.egr_share > 0.0 { rate / self.egr_share } else { 0.0 }, EGR_CONTROL_MIN_SLOPE);
+                        self.egr_share = m::min(m::max(self.egr_share + (EGR_CONTROL_SHARE * err) / slope, 0.0), 1.0);
+                    }
+                } else {
+                    self.move_egr_throttle(m::min(target, spare));
                 }
             }
         }
@@ -1372,7 +1418,7 @@ impl EngineSimulator {
     fn area_at(&self, area: Area, theta: f64) -> f64 {
         match area {
             Area::Fixed(a) => a,
-            Area::Throttle => self.throttle_a,
+            Area::Throttle => self.throttle_a * m::exp(-self.egr_throttle),
             Area::IntakeValve(off, c) => self.intake_valve.effective_area(theta - off + self.cam_in[c]),
             Area::ExhaustValve(off, c) => self.exhaust_valve.effective_area(theta - off - self.cam_ex[c]),
             Area::Turbine => self.vane_opening() * self.turbo.as_ref().unwrap().nozzle_area,
@@ -1554,6 +1600,23 @@ impl EngineSimulator {
             let q = (w.boost * nu * k) / w.d * w.area * (t - w.tw);
             dy[self.nodes[i].slot * SLOT + NS] -= q * dtdth;
             dy[self.exhaust_heat_acc] += q * dtdth;
+        }
+
+        // Intake ports: heat from the head to the charge passing through (off the cylinder's wall heat).
+        for c in 0..self.intake_port_node.len() {
+            if !self.intake_port_heated[c] || self.config.heat_transfer.model == HeatTransferModel::Adiabatic {
+                continue;
+            }
+            let i = self.intake_port_node[c];
+            let (count, d) = (self.config.intake_valve.count, self.config.intake_valve.diameter);
+            let t = self.t[i];
+            let re = (4.0 * self.flows[self.intake_conn[c]].abs()) / count / (m::PI * d * viscosity(t));
+            let lift = self.intake_valve.lift(theta - self.offsets[c] + self.cam_in[c]);
+            let nu = m::max(0.214 * m::pow(re, 0.68) * (1.0 - (0.765 * lift) / d), 3.66);
+            let k = 0.0263 * m::pow(t / 300.0, 0.8);
+            let q = ((nu * k) / d) * (count * m::PI * d * INTAKE_PORT_LENGTH) * (t - INTAKE_PORT_WALL_T);
+            dy[self.nodes[i].slot * SLOT + NS] -= q * dtdth;
+            dy[self.cyl_acc_base + c * CYL_ACC + ACC_Q] += q * dtdth;
         }
 
         let eff = self.config.combustion.efficiency;
@@ -2418,6 +2481,7 @@ impl EngineSimulator {
             let n = st.n;
             let (omega_before, act_before) = self.turbo.as_ref().map_or((0.0, 0.0), |ts| (ts.omega, ts.actuator));
             let egr_before = self.egr_share;
+            let throttle_before = self.egr_throttle;
             self.apply_ecu();
             self.run_cycle(false);
             let summary = self.summarize();
@@ -2442,7 +2506,7 @@ impl EngineSimulator {
                     Some(ts) => m::max((ts.omega - omega_before).abs() / ts.omega / 0.3, (ts.actuator - act_before).abs() * 0.1),
                     None => 0.0,
                 },
-                (self.egr_share - egr_before).abs() * 0.1,
+                m::max((self.egr_share - egr_before).abs() * 0.1, (self.egr_throttle - throttle_before).abs() * 0.1),
             );
             let kc_active = self.ecu.is_some() && !self.diesel && self.config.ecu.as_ref().map_or(false, |x| x.knock_control);
             let searching = kc_active && !self.ecu.as_ref().unwrap().knock.settled;
@@ -2790,6 +2854,7 @@ impl EngineSimulator {
                 knock_settled: st.knock.settled,
                 fuel_cut: self.fuel_cut,
                 egr_valve: c.egr.map(|_| Num(self.egr_share)),
+                egr_throttle: c.egr.map(|_| Num(1.0 - m::exp(-self.egr_throttle))),
             })
         });
         CycleResult {

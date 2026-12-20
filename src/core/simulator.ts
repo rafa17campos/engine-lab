@@ -1,5 +1,5 @@
 import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
@@ -45,6 +45,8 @@ interface Node {
    */
   /** Pipe wall heat loss; the flow is that of `link`, plus `link2` (the wastegate, beside the turbine) if any. */
   wall?: { area: number; D: number; Tw: number; link: number; link2?: number; boost: number };
+  /** Intake port of cylinder `cyl` in the head: its walls warm the charge on its way in. */
+  port?: { cyl: number };
 }
 
 interface Connection {
@@ -107,6 +109,14 @@ const BANK_PIPE_LENGTH = 0.4;
  * ~830 °C at 3000 rpm and ~910 °C at 5000 rpm full load on a 2 L, as on real engines.
  */
 const EXHAUST_HEAT_BOOST = 0.6;
+/**
+ * Intake ports: the length of port in the head, per valve (m), and its wall temperature (K; the
+ * coolant's 90-105 degC plus the metal's gradient, the valve itself being hotter). The charge
+ * picks up heat there with Zapf's correlation for flow into the cylinder, Nu = 0.214 Re^0.68
+ * (1 - 0.765 lift/diameter), on the valve diameter (Zapf, MTZ 1969; as used in cycle codes).
+ */
+const INTAKE_PORT_LENGTH = 0.1;
+const INTAKE_PORT_WALL_T = 400;
 /** O2 mass fraction of fresh air. */
 const AIR_O2_MASS_FRACTION = 0.2329;
 
@@ -234,8 +244,15 @@ const KNOCK_SEARCH_TOLERANCE = 5;
  * an open valve then lets boost air through to the exhaust, which the air-flow meter counts as
  * air the engine took in. A net flow backwards over a cycle shuts the valve, and it stays shut
  * until the mean exhaust pressure is `reopen` times the intake's.
+ *
+ * A diesel's intake throttle makes that difference when the turbo does not (every diesel with
+ * cooled EGR since Euro 4 has one): with the valve wide open and the rate still short, or the
+ * valve shut for want of pressure, it closes, its area falling as e^-u with u up by
+ * `throttle` per unit of rate missing each cycle (less while it hunts), to `throttleMax` at
+ * most (3 % of the area);
+ * with the rate over the target it opens again before the valve closes.
  */
-const EGR_CONTROL = { share: 0.5, minSlope: 0.1, reopen: 1.03 };
+const EGR_CONTROL = { share: 0.5, minSlope: 0.1, reopen: 1.03, throttle: 4, throttleMax: 3.5 };
 
 /** Cycles `run` allows by default before giving up on a steady state (as the Rust core). */
 /** A run still settling steadily may go on past its cycle limit, up to this many times it. */
@@ -290,7 +307,7 @@ export interface WarmStart {
   /** Turbocharger state: compressor pressure ratio and wastegate opening. */
   turbo?: { omega: number; actuator: number; integral: number; flow: number };
   /** ECU: knock retard, measured charge and EGR valve position, so a nearby point starts from them. */
-  ecu?: { retard: number; charge?: number; egrValve?: number };
+  ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number };
 }
 
 export interface CycleTrace {
@@ -414,7 +431,8 @@ export interface CycleResult {
   knock: { occurs: boolean; onsetAngle?: number; endGasFraction?: number; integral: number };
   /** What the ECU commanded for this point (when it is enabled). */
   /** What the ECU decided, and where its EGR loop left the valve (share of the configured opening). */
-  ecu?: EcuCommand & { knockSettled: boolean; fuelCut: boolean; egrValve?: number };
+  /** egrThrottle: how far a diesel's intake throttle is closed for EGR, as the share of its area taken away. */
+  ecu?: EcuCommand & { knockSettled: boolean; fuelCut: boolean; egrValve?: number; egrThrottle?: number };
   meanIntakePressure: number;
   meanExhaustTemperature: number;
   /** Mean gas temperature in the intake manifold (after the throttle and any intercooler), K. */
@@ -705,7 +723,7 @@ export class EngineSimulator {
       this.updateDieselRequest();
     }
     this.inletConn = this.connections.push({ name: 'air-filter', a: inlet, b: airbox, area: () => filterA }) - 1;
-    this.throttleConn = this.connections.push({ name: 'throttle', a: airbox, b: this.intakeNode, area: () => this.throttleA }) - 1;
+    this.throttleConn = this.connections.push({ name: 'throttle', a: airbox, b: this.intakeNode, area: () => this.throttleA * Math.exp(-this.egrThrottle) }) - 1;
     for (let c = 0; c < e.cylinders.count; c++) {
       const off = this.offsets[c];
       // intake: plenum -> seg0 -> ... -> segN-1 -> valve -> cylinder
@@ -715,6 +733,7 @@ export class EngineSimulator {
         up = s;
       });
       this.intakePortNode.push(up);
+      if (inSegs[c].length) this.nodes[up].port = { cyl: c };
       this.intakeConn.push(
         this.connections.push({ name: `iv${c + 1}`, a: up, b: this.cylNodes[c], area: (th) => this.intakeValve.effectiveArea(th - off + this.camIn[c]) }) - 1,
       );
@@ -817,6 +836,7 @@ export class EngineSimulator {
       this.ecu = { knock: new KnockControl(options.transient ? 'transient' : 'steady', ws?.ecu?.retard ?? 0) };
       if (ws?.ecu?.charge !== undefined) this.ecu.charge = ws.ecu.charge;
       if (ws?.ecu?.egrValve !== undefined) this.egrShare = ws.ecu.egrValve;
+      if (ws?.ecu?.egrThrottle !== undefined) this.egrThrottle = ws.ecu.egrThrottle;
       // The first cycle already runs on the ECU's settings (boost target and cams included).
       this.applyEcu();
       this.camIn.fill(this.camInCmd);
@@ -934,7 +954,7 @@ export class EngineSimulator {
     let eta: number;
     if (phi <= best) {
       const x = (best - phi) / best;
-      eta = peak * Math.max(1 - 0.4 * x * x, 0.05);
+      eta = peak * Math.max(1 - COMPRESSOR_LOW_FLOW_FALL * x * x, 0.05);
     } else if (phi <= choke) {
       const x = (phi - best) / (choke - best);
       eta = peak - (peak - COMPRESSOR_LINE_END) * x * x;
@@ -1044,7 +1064,7 @@ export class EngineSimulator {
       gas: Array.from(this.y.subarray(0, this.accBase)),
       temperatures: Array.from(this.T),
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
-      ecu: this.ecu ? { retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare } : undefined,
+      ecu: this.ecu ? { retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare, egrThrottle: this.egrThrottle } : undefined,
     };
   }
 
@@ -1121,7 +1141,7 @@ export class EngineSimulator {
     this.ecu.last = cmd;
     if (cmd.spark !== undefined) e.combustion.sparkAdvance = cmd.spark;
     // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it.
-    if (cmd.egr !== undefined && cmd.egr <= 0) this.egrShare = 0;
+    if (cmd.egr !== undefined && cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
     if (cmd.camIntake !== undefined) this.camInCmd = cmd.camIntake;
     if (cmd.camExhaust !== undefined) this.camExCmd = cmd.camExhaust;
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };
@@ -1136,6 +1156,10 @@ export class EngineSimulator {
   private lastFuelCut = false;
   /** EGR valve opening, share of the configured one: the ECU's loop moves it (1 without an EGR map). */
   private egrShare = 1;
+  /** How far the ECU has closed a diesel's intake throttle for EGR: the area is e^-this of the open one. */
+  private egrThrottle = 0;
+  private egrThrottleGain = EGR_CONTROL.throttle;
+  private egrThrottleLast = 0;
   /** Cam phasers (deg of crank): intake advance and exhaust retard from the cam card, per cylinder, and as the ECU asks. */
   private camIn: number[] = [];
   private camEx: number[] = [];
@@ -1154,12 +1178,36 @@ export class EngineSimulator {
     const target = this.ecu.last?.egr;
     if (target !== undefined && target > 0) {
       const rate = egrMass / Math.max(air + Math.max(egrMass, 0), 1e-12);
+      // A diesel's driver comes first: EGR takes no more air than the fuel asked for leaves
+      // spare at the smoke limit (as production ECUs do with an air-mass target), so the error
+      // the loop works on is the smaller of the rate missing and that spare air (negative
+      // when the limiter is already cutting fuel).
+      const spare = this.diesel ? (air * this.fuelPerAir) / Math.max(this.dieselRequest, 1e-12) - 1 : Infinity;
+      const err = Math.min(target - rate, spare);
+      const throttle = (x: number) => {
+        if (!this.diesel) return;
+        // Each change of direction halves the step, each step the same way grows it back: near
+        // shut the air goes with the throttle's area, and a fixed step hunted around the target.
+        this.egrThrottleGain = x * this.egrThrottleLast < 0 ? Math.max(this.egrThrottleGain / 2, EGR_CONTROL.throttle / 32) : Math.min(this.egrThrottleGain * 1.25, EGR_CONTROL.throttle);
+        this.egrThrottleLast = x;
+        this.egrThrottle = Math.min(Math.max(this.egrThrottle + this.egrThrottleGain * x, 0), EGR_CONTROL.throttleMax);
+      };
       if (this.egrShare > 0 && rate <= 0) {
-        // The boost blows back through the valve: shut.
+        // The boost blows back through the valve: shut, and throttle the intake.
         this.egrShare = 0;
+        throttle(Math.min(target, spare));
       } else if (this.egrShare > 0 || this.meanSum.exhaustP >= EGR_CONTROL.reopen * this.meanSum.intakeP) {
-        const slope = Math.max(this.egrShare > 0 ? rate / this.egrShare : 0, EGR_CONTROL.minSlope);
-        this.egrShare = Math.min(Math.max(this.egrShare + (EGR_CONTROL.share * (target - rate)) / slope, 0), 1);
+        if (this.egrThrottle > 0 && err < 0) {
+          // Too much with the intake throttled: the throttle lets go first.
+          throttle(err);
+        } else {
+          if (this.egrShare >= 1 && err > 0) throttle(err);
+          const slope = Math.max(this.egrShare > 0 ? rate / this.egrShare : 0, EGR_CONTROL.minSlope);
+          this.egrShare = Math.min(Math.max(this.egrShare + (EGR_CONTROL.share * err) / slope, 0), 1);
+        }
+      } else {
+        // Valve shut and nothing to push the gas: throttle until there is.
+        throttle(Math.min(target, spare));
       }
     }
     const e = this.config;
@@ -1370,6 +1418,21 @@ export class EngineSimulator {
       const q = (w.boost * Nu * k) / w.D * w.area * (T - w.Tw);
       dy[this.nodes[i].slot * SLOT + NS] -= q * dtdth;
       dy[this.exhaustHeatAcc] += q * dtdth;
+    }
+
+    // Intake ports: heat from the head to the charge passing through (taken off the cylinder's wall heat).
+    for (let c = 0; c < this.intakePortNode.length; c++) {
+      const i = this.intakePortNode[c];
+      if (!this.nodes[i].port || this.config.heatTransfer.model !== 'woschni') continue;
+      const v = this.config.intakeValve;
+      const T = this.T[i];
+      const Re = (4 * Math.abs(this.flows[this.intakeConn[c]])) / v.count / (Math.PI * v.diameter * viscosity(T));
+      const lift = this.intakeValve.lift(theta - this.offsets[c] + this.camIn[c]);
+      const Nu = Math.max(0.214 * Re ** 0.68 * (1 - (0.765 * lift) / v.diameter), 3.66);
+      const k = 0.0263 * (T / 300) ** 0.8;
+      const q = ((Nu * k) / v.diameter) * (v.count * Math.PI * v.diameter * INTAKE_PORT_LENGTH) * (T - INTAKE_PORT_WALL_T);
+      dy[this.nodes[i].slot * SLOT + NS] -= q * dtdth;
+      dy[this.cylAccBase + c * CYL_ACC + ACC_Q] += q * dtdth;
     }
 
     // Cylinders: work, wall heat, combustion
@@ -1964,7 +2027,7 @@ export class EngineSimulator {
     for (let k = 0; k < cycles && !st.done; k++) {
       if (st.n > st.maxCycles && !this.stillSettling(st)) { st.done = true; break; }
       const n = st.n;
-      const omegaBefore = this.turboState?.omega ?? 0, actBefore = this.turboState?.actuator ?? 0, egrBefore = this.egrShare;
+      const omegaBefore = this.turboState?.omega ?? 0, actBefore = this.turboState?.actuator ?? 0, egrBefore = this.egrShare, throttleBefore = this.egrThrottle;
       this.applyEcu();
       const last = this.runCycle(false);
       const summary = this.summarize(last.snapshot);
@@ -1981,7 +2044,7 @@ export class EngineSimulator {
       // With a turbo, steady state also needs the rotor to stop speeding up or slowing down.
       const ts = this.turboState;
       // And the EGR loop to stop moving the valve.
-      const turboError = Math.max(ts ? Math.max(Math.abs(ts.omega - omegaBefore) / ts.omega / 0.3, Math.abs(ts.actuator - actBefore) * 0.1) : 0, Math.abs(this.egrShare - egrBefore) * 0.1);
+      const turboError = Math.max(ts ? Math.max(Math.abs(ts.omega - omegaBefore) / ts.omega / 0.3, Math.abs(ts.actuator - actBefore) * 0.1) : 0, Math.abs(this.egrShare - egrBefore) * 0.1, Math.abs(this.egrThrottle - throttleBefore) * 0.1);
       // Knock control acts on the settled engine, like a calibration engineer homing in on
       // the knock limit: listen, move the spark, let it settle again, listen again. While
       // searching, "settled" is looser; the final point is held to the full tolerance.
@@ -2313,7 +2376,7 @@ export class EngineSimulator {
       meanPistonSpeed: this.meanPistonSpeed,
       sparkAngle: this.diesel ? burn.start : e.combustion.model === 'instant' ? 0 : -e.combustion.sparkAdvance,
       knock: { occurs: burnedThisCycle.knockOnset !== undefined, onsetAngle: burnedThisCycle.knockOnset, endGasFraction: burnedThisCycle.knockEndGas, integral: burnedThisCycle.knockIntegral },
-      ecu: this.ecu?.last ? { ...this.ecu.last, knockSettled: this.ecu.knock.settled, fuelCut: this.fuelCut, ...(this.ecu.last.egr !== undefined ? { egrValve: this.egrShare } : {}) } : undefined,
+      ecu: this.ecu?.last ? { ...this.ecu.last, knockSettled: this.ecu.knock.settled, fuelCut: this.fuelCut, ...(this.ecu.last.egr !== undefined ? { egrValve: this.egrShare, egrThrottle: 1 - Math.exp(-this.egrThrottle) } : {}) } : undefined,
       meanIntakePressure: intakeMean,
       meanExhaustTemperature: exhaustMeanT,
       meanIntakeTemperature: this.meanSum.intakeT / 720,

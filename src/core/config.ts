@@ -278,6 +278,13 @@ export function compressorOf(turbo: NonNullable<EngineConfig['turbo']>): Compres
  */
 export const COMPRESSOR_LINE_END = 0.58;
 export const COMPRESSOR_CHOKE_FALL = 0.2;
+/**
+ * Towards low flow the efficiency falls from its peak as 1 - this x^2, x being how far the flow
+ * coefficient is below the best one (as a share of it). On the GT1749V's measured speed lines
+ * (Shaaban, Fig. A-91, 80 000 to 160 000 rpm) it is down to 0.90 of the peak at two thirds of
+ * the best flow, 0.84 at 0.55 and 0.75-0.78 at 0.4.
+ */
+export const COMPRESSOR_LOW_FLOW_FALL = 0.65;
 
 /**
  * Air restrictor (racing rules: a ring ahead of the compressor). A smooth venturi: discharge

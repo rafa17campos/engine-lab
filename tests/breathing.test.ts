@@ -19,8 +19,20 @@ describe('intake runner tuning (gas inertia)', () => {
     expect(short[2]).toBeGreaterThan(long[2] + 0.03);
   });
 
+  // The filter and the heat the charge picks up in the port take a few points off.
+  it('hot walls (port and cylinder) cost filling', () => {
+    const e = cloneConfig(REFERENCE_ENGINES.single_500);
+    e.operating = { rpm: 3500, throttle: 1 };
+    const cold = cloneConfig(e);
+    cold.heatTransfer = { ...cold.heatTransfer, model: 'adiabatic' };
+    const r = simulate(e, { trace: false });
+    // A few points of filling against walls that give no heat, with the energy balance closed.
+    expect(r.volumetricEfficiency).toBeLessThan(simulate(cold, { trace: false }).volumetricEfficiency);
+    expect(Math.abs(r.energy.closureError)).toBeLessThan(0.01);
+  });
+
   it('ram effect can push volumetric efficiency to about 100 % (air filter included)', () => {
-    expect(Math.max(...long)).toBeGreaterThan(0.93);
+    expect(Math.max(...long)).toBeGreaterThan(0.9);
     expect(Math.max(...long)).toBeLessThan(1.15);
   });
 });

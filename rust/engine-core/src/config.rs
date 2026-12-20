@@ -304,6 +304,8 @@ pub struct WarmEcu {
     pub charge: Option<f64>,
     #[serde(default, deserialize_with = "de_opt_f64")]
     pub egr_valve: Option<f64>,
+    #[serde(default, deserialize_with = "de_opt_f64")]
+    pub egr_throttle: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -381,6 +383,8 @@ pub fn compressor_of(t: &Turbo) -> Compressor {
 /// and the share of extra flow over which it falls to the floor past them (see config.ts).
 pub const COMPRESSOR_LINE_END: f64 = 0.58;
 pub const COMPRESSOR_CHOKE_FALL: f64 = 0.2;
+/// Fall of the efficiency towards low flow, 1 - this x^2 (GT1749V speed lines; see config.ts).
+pub const COMPRESSOR_LOW_FLOW_FALL: f64 = 0.65;
 
 /// Air restrictor: venturi discharge coefficient, unrecovered share of the drop to its throat,
 /// and the duct ahead of the compressor relative to the displacement (see config.ts).

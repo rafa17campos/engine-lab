@@ -106,6 +106,12 @@ for (const p of data.points) {
     r = run();
   }
   const tb = r.turbo!;
+  if (process.env.FILL) {
+    // Filling: the charge trapped at intake closing against a cylinder of manifold gas.
+    const t = r.trapped, mTrap = t.masses.reduce((a, b) => a + b, 0);
+    const rhoMan = (p.intakeBarA * 1e5) / (287 * (p.intakeC + 273.15));
+    console.log(`      filling: at intake closing p ${(t.p / 1e5).toFixed(2)} bar (manifold ${p.intakeBarA.toFixed(2)}) T ${(t.T - 273.15).toFixed(0)} degC (manifold ${p.intakeC.toFixed(0)}) V/Vd ${(t.V / (r.displacement / e.cylinders.count)).toFixed(3)} residual ${(100 * r.residualFraction).toFixed(1)} % trapped/(rho_man Vd) ${(mTrap / (rhoMan * r.displacement / e.cylinders.count)).toFixed(3)} air/cyl/(rho_man Vd) ${(r.airPerCycle / (rhoMan * r.displacement)).toFixed(3)} meas ${(p.airKgH / 3600 / (p.rpm / 120) / (rhoMan * r.displacement)).toFixed(3)} manifold model ${(r.meanIntakePressure / 1e5).toFixed(2)} bar ${(r.meanIntakeTemperature - 273.15).toFixed(0)} degC`);
+  }
   if (process.env.ENERGY) {
     const en = r.energy, pc = (x: number) => ((100 * x) / en.fuel).toFixed(1);
     console.log(`      energy %fuel: brake ${pc(en.brake)} (meas ${((100 * 3.6e6) / (p.bsfc * 42.874e3)).toFixed(1)}) friction ${pc(en.friction)} pumping ${pc(en.pumping)} wall ${pc(en.wallHeat)} exhaust pipes ${pc(en.exhaustPipeHeat)} exhaust ${pc(en.exhaust)} | imepGross ${(r.imepGross / 1e5).toFixed(2)} indicated eff ${(100 * r.indicatedEfficiency).toFixed(1)} VE(manifold) ${(r.airPerCycle / (r.displacement * (p.intakeBarA * 1e5) / (287 * (p.intakeC + 273.15)))).toFixed(3)} meas ${(p.airKgH / 3600 / (p.rpm / 120) / (r.displacement * (p.intakeBarA * 1e5) / (287 * (p.intakeC + 273.15)))).toFixed(3)}`);

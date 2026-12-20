@@ -154,6 +154,7 @@ function LivePanel({ result, config }: { result: CycleResult; config: EngineConf
   if (c.camIntake !== undefined) rows.push([t('ecu.live.camIntake'), `${num(c.camIntake, 0)}°`]);
   if (c.camExhaust !== undefined) rows.push([t('ecu.live.camExhaust'), `${num(c.camExhaust, 0)}°`]);
   if (c.egr !== undefined) rows.push([t('ecu.live.egr'), `${num(c.egr * 100, 0)} % / ${num((c.egrValve ?? 0) * 100, 0)} %`]);
+  if (c.egrThrottle) rows.push([t('ecu.live.egrThrottle'), `${num(c.egrThrottle * 100, 0)} %`]);
   if (c.boost !== undefined) rows.push([t('ecu.live.boost'), `${num((result.turbo?.target ?? c.boost) / 1e5, 2)} bar`]);
   // Which limit is acting right now.
   const limits: string[] = [];

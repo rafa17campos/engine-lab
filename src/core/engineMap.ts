@@ -87,11 +87,15 @@ export interface EngineMap {
  *    and choke re-read from its speed lines; a turbo with no kind set gets the wide road map.
  * 16 (diesel engines only): the spray mixes half as fast again (DIESEL_DATA.mixing 3, was 2):
  *    the burn's tail was too long, most of all at high rpm.
+ * 17 (every engine): the head warms the charge in the intake ports (Zapf's correlation), a point
+ *    or two of filling; the compressor loses efficiency faster towards low flow (GT1749V speed
+ *    lines); a diesel's ECU closes the intake throttle to make its EGR flow, as far as the air
+ *    the fuel asked for leaves to spare.
  */
-export const MAP_PHYSICS = 16;
+export const MAP_PHYSICS = 17;
 /** The last version that changed petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_PETROL_TURBO = 15;
-const MAP_PHYSICS_NO_TURBO = 11;
+const MAP_PHYSICS_PETROL_TURBO = 17;
+const MAP_PHYSICS_NO_TURBO = 17;
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
