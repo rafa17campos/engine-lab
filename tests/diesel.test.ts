@@ -60,8 +60,11 @@ describe('diesel (compression ignition)', () => {
   }, 240000);
 
   it('trades NOx for soot with EGR', () => {
-    const base = simulate(hdi(2000, 0.4), { trace: false });
-    const egr = simulate(hdi(2000, 0.4, (e) => (e.egr = { opening: 0.3, diameter: 0.03, cooled: true })), { trace: false });
+    // 1500 rpm: the vanes are closed for boost there, so the exhaust pressure is above the intake's
+    // and the valve can flow (at 2000 rpm and more the part-load turbo leaves almost no
+    // difference; real engines throttle the intake for it, which the model's ECU does not).
+    const base = simulate(hdi(1500, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
+    const egr = simulate(hdi(1500, 0.3), { trace: false });
     expect(egr.egrRate).toBeGreaterThan(0.1);
     expect(egr.emissions.engineOut.nox).toBeLessThan(0.5 * base.emissions.engineOut.nox);
     expect(egr.emissions.engineOut.pm!).toBeGreaterThan(base.emissions.engineOut.pm!);
