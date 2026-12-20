@@ -230,8 +230,8 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.58 bar at 1500 rpm and the tip speed tapers it
-  from 2.03 bar at 2000 to 1.05 at 4800: 355 N·m at 1500, 414 at 2000, 106 kW (144 PS) at
-  3500 (the stock calibration gives 396 N·m and 103 kW: at high rpm the wheel is already at
+  from 2.25 bar at 2000 to 1.20 at 4800: 355 N·m at 1500, 439 at 2000, 110 kW (150 PS) at
+  4000 (the stock calibration gives 419 N·m and 108 kW: at high rpm the wheel is already at
   its speed limit, so a remap gains torque, not power), against 400-420 N·m and 185-190 PS
   for remaps of the real engine (which also
   keep the torque down for the clutch and the dual-mass flywheel, and run the turbo past
