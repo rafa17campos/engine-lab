@@ -230,6 +230,14 @@ export const PSA_DW10CTED4: EngineConfig = {
   fuel: { id: 'diesel', equivalenceRatio: 1 / 1.3, octane: 25, cetane: 52, injection: 'direct' },
   diesel: { injectionStart: 6, railPressure: 1800e5 },
   combustion: { ...base.combustion, efficiency: 0.99 },
+  // Wall heat is plain Woschni: the x1.4 of the spark presets stands in for losses a diesel
+  // barely has (fuel in the crevices, cycle-to-cycle variation, dissociation at lambda 1).
+  // Friction is 0.65 of theirs, as measured on a common-rail diesel of the same years on an
+  // engine bench (BMW N57, US EPA test data: fuel against BMEP at each speed, less the measured
+  // pumping, gives 0.8 bar at 2000 rpm and 1.25 at 3750 at part load). With both, that engine's
+  // full-load consumption comes out within 5 % (scripts/compare-n57.ts).
+  heatTransfer: { ...base.heatTransfer, multiplier: 1 },
+  friction: { a: 0.2925, b: 0.00325, c: 0.052, d: 0.000585 },
   operating: { rpm: 2000, throttle: 1 },
 };
 
@@ -300,10 +308,11 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   vw_15etsi: { revLimit: 6500, boost: [[0, 0.9e5], [4000, 0.9e5], [4500, 0.72e5], [5000, 0.52e5], [5500, 0.4e5], [6000, 0.31e5], [6500, 0.27e5]] },
   // Euro 6d / Euro 7 ready: λ 1 everywhere.
   vw_15tsi_evo2: { revLimit: 6500 },
-  // Boost held where the turbo stays about 20 m/s under its burst tip speed on the measured
-  // GT1749V map: towards the high-flow end of its speed lines the wheel has to spin faster for
-  // the same pressure, so the boost comes down from 2500 rpm.
-  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.4e5], [2500, 1.4e5], [3000, 1.38e5], [3500, 1.28e5], [3750, 1.21e5], [4000, 1.14e5], [4500, 1e5], [4800, 0.95e5]] },
+  // Boost for the rated 340 N·m and 110 kW: it comes down from 2500 rpm to hold the power, and
+  // leaves the turbo 50 m/s or more under its burst tip speed. A real engine of this output
+  // runs 0.15-0.2 bar more: the model fills the cylinders 5-10 % better than the measured
+  // reference diesel (no heating of the charge in the intake ports, see the README).
+  psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.2e5], [2500, 1.2e5], [3000, 1.18e5], [3500, 1.1e5], [3750, 1.03e5], [4000, 0.95e5], [4500, 0.83e5], [4800, 0.78e5]] },
   honda_cbr600rr: { revLimit: 15000 },
   cosworth_ca2006: { revLimit: 20000 },
   cosworth_tj2005: { revLimit: 19500 },
