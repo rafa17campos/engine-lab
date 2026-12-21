@@ -236,13 +236,13 @@ tools used in industry before 1D gas dynamics):
   peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
   (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
-  surge line holds the stage 1 boost to 1.68 bar at 1500 rpm and the tip speed tapers it
-  from 2.03 bar at 2000 to 1.05 at 4800: 414 N·m at 1500, 458 at 2000, 121 kW (164 PS) at
-  4000 (the calibration within stock limits gives 435 N·m and 118 kW, 160 PS), against
+  surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
+  from 2.03 bar at 2000 to 1.05 at 4800: 382 N·m at 1500, 451 at 2000, 121 kW (164 PS) at
+  3500 (the calibration within stock limits gives 433 N·m and 117 kW, 159 PS), against
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
   rpm, which this wheel's map needs about 570 m/s for: the 520 m/s here is the measured
   map's top speed line, not a maker's figure, and the real wheel's limit is not public (see
-  the limitations). The model's cylinders also fill 5-10 % better than a measured diesel's
+  the limitations). The model's cylinders also fill 6-11 % better than a measured diesel's
   (calibration section), so on a real engine these boosts would give less. While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
