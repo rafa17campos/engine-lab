@@ -181,7 +181,10 @@ export interface CompressorData {
   trim: number;
   /** Surge line: least flow coefficient m/(rho1 a1 D^2) at each pressure ratio. */
   surge: { ratio: number[]; flow: number[] };
-  /** Tip speed the wheel bursts past, m/s. */
+  /**
+   * Maximum tip speed the maker allows, m/s (its maximum shaft speed on the measured wheel).
+   * Past it the wheel fatigues and fails early; the speed it bursts at is not published.
+   */
   maxTip: number;
   /** Bearing friction relative to journal bearings. */
   bearing: number;
@@ -214,12 +217,15 @@ export const COMPRESSOR_DATA: Record<CompressorFamily, CompressorData> = {
    * pressure ratio and efficiency against flow on five speed lines, which give the work
    * coefficient 0.865 - 3.9 phi and the 58 % efficiency at phi 0.10-0.114; the PSA DW10C's GTB1449VZL, Garrett 783248, has the same 36.4/49 mm, 55 trim wheel). Built wide on the surge
    * side, for torque at low engine speed: what diesels and downsized petrol engines ask
-   * of it, with variable geometry or a wastegate. The default.
+   * of it, with variable geometry or a wastegate. The default. Maximum speed:
+   * 206 500 rpm (Garrett Performance Catalog vol. 9, GT1749V: "maximum allowable turbocharger
+   * speed"), 530 m/s on the 49 mm wheel, as the catalogue's other cast wheels (GT2052 194 700
+   * rpm and GT2252 195 000 rpm, both 52 mm); the measured map's top speed line is 520 m/s.
    */
   wide: {
     slip: 0.865, backsweep: 3.9, efficiency: 0.74, bestFlow: 0.075, chokeFlow: 0.11, trim: 55,
     surge: { ratio: [1.16, 1.29, 1.45, 1.67, 1.95, 2.29, 2.7], flow: [0.0104, 0.0156, 0.0218, 0.0286, 0.0438, 0.0531, 0.0656] },
-    maxTip: 520, bearing: 1,
+    maxTip: 530, bearing: 1,
   },
   /**
    * Road turbo for more flow: Garrett GT2052, 52 mm, 53 trim, cast wheel, journal

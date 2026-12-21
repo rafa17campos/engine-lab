@@ -75,7 +75,9 @@ tools used in industry before 1D gas dynamics):
   rocking couple is plain to see.
 - **Thermodynamics**: NASA 7-coefficient polynomials (GRI-Mech 3.0) with
   *absolute* enthalpies, so combustion heat appears from composition changes and
-  energy is conserved by construction. The LHV is derived, not assumed.
+  energy is conserved by construction. The LHV is derived from the formation enthalpies (petrol's and diesel's are set to give their fuel's measured LHV). Petrol is a C8H15
+  surrogate with the figures of the JEC reference fuel (43.2 MJ/kg as liquid, 86.4 % carbon,
+  stoichiometric at 14.5); pump E5/E10 carries 1-4 % less energy.
 - **Combustion**: Wiebe burn law. Duration scales with engine speed and with the
   Metghalchi-Keck laminar flame speed (λ, temperature, pressure, residual gas).
   Lean, stoichiometric and rich products (water-gas shift equilibrium).
@@ -142,10 +144,10 @@ tools used in industry before 1D gas dynamics):
   torque), road, high flow (Garrett GT2052 catalogue map: λ = 0.97 − 3.0φ, peak 77 %, its
   island and surge line at about 1.5 times the flow) and racing (Garrett G25-550:
   λ = 1.06 − 3.8φ, peak 80 %, best flow and choke at higher flow
-  coefficients, a 581 m/s burst tip and ball bearings, whose friction factor of one half is an
+  coefficients, a maximum of 581 m/s at the tip and ball bearings, whose friction factor of one half is an
   estimate). A turbo with no kind set takes the wide road map. A turbo can also carry a compressor
   of its own: any of the figures that define a kind (the two of the work coefficient, peak
-  efficiency, flow at the peak and at the end of the lines, the surge line's place, burst
+  efficiency, flow at the peak and at the end of the lines, the surge line's place, maximum
   tip speed, bearing friction) replaces the kind's, so a wheel that is not one of the three
   can be entered from its map. The trim (inducer² / exducer², %) scales every flow of the map
   against the measured wheel's, so at a given pressure ratio the flow goes with the inducer
@@ -229,12 +231,13 @@ tools used in industry before 1D gas dynamics):
   move the charge; diesel start of injection (best torque, which at
   the fuel the pedal sets is also least fuel) and smoke limit. Limits for economy and power: no
   damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
-  pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below its family's burst speed
-  (500-510 m/s on the road wheels, 561 on the racing one); what belongs to the
+  pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below the maximum speed its maker allows
+  (510 m/s on the road wheels, 561 on the racing one; the 20 m/s are about what holding the
+  boost in the thinner air of 600-750 m takes, an assumption: ECUs' reserves are not published); what belongs to the
   operating point (overrun, residual gas at light load) does not count. Stage 1 keeps the
   exhaust and knock limits but goes up to just short of the diagnosis's damage thresholds:
   peak pressure 200 / 137 bar (diesel / petrol; damage at 205 / 140), BMEP 31 / 29 bar
-  (32 / 30), compressor tip 5 m/s below the burst speed (damage at it), diesel smoke λ 1.15. What it would cost (turbo
+  (32 / 30), compressor tip up to the maximum speed its maker allows (damage past it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
   from 2.03 bar at 2000 to 1.05 at 4800: 382 N·m at 1500, 451 at 2000, 121 kW (164 PS) at
@@ -331,7 +334,7 @@ tools used in industry before 1D gas dynamics):
   Past 40 cycles the app shows what is still moving: a turbo spooling up or coasting down
   (fitted as a geometric approach: where it ends and in how many cycles), a turbo starved with
   the wastegate already shut, a turbo or engine swinging instead of settling (and whether the
-  swing dies out), a rotor running away towards bursting with the wastegate wide open, knock
+  swing dies out), a rotor running away past its maximum speed with the wastegate wide open, knock
   control still searching. The point shown in the app is not held to the usual cycle limit:
   it runs a cycle at a time (`beginRun`/`advanceRun`/`finishRun`, the same sequence as `run`
   bit for bit) and keeps going until it settles or the user stops it, and then shows the point
@@ -395,11 +398,14 @@ and that a stock engine lands in the range of real naturally aspirated engines
   0.3-0.6 bar of boost, where the real one needs about twice that), so the wheel turns too
   slowly to pass that air. Nothing between the compressor and the cylinder loses pressure
   here (intercooler, pipes, air filter). The DW10 preset's wheel is the real GTB1449VZL's size on the GT1749V map (no map or
-  maximum speed of that turbo is public). The 520 m/s burst speed of that kind is its
-  fastest measured speed line, not a maker's limit: Garrett allows its forged, machined
-  wheels about 580 m/s whatever their size (213,300 rpm for the 52 mm GTB1752V, 127,000 for
-  the 88 mm GT3788V; Garrett Performance Catalog vol. 9), and gives no figure for cast
-  ones. The diesel's mixing rate is a calibration: against the heat release measured on a
+  maximum speed of that turbo is public). A compressor's speed limit here is the
+  maximum shaft speed its maker allows, at the wheel's tip: 530 m/s for the wide map
+  (206,500 rpm for the GT1749V, taken as a 49 mm wheel; the cast 52 mm GT2052 and GT2252
+  give the same, 194,700 and 195,000 rpm) and 581 m/s for the racing one (185,000 rpm, forged
+  and machined 60 mm G25-550; Garrett Performance Catalog vol. 9). Past it the maker warns of
+  damage and early failure (fatigue, cycle by cycle); no maker publishes the speed a car's
+  compressor wheel bursts at, so the model has none, and counts running past the maximum as
+  damage. The presets' smaller wheels (40-42 mm) take the same tip speed, an assumption. The diesel's mixing rate is a calibration: against the heat release measured on a
   BMW N57 (see the calibration section) the burn ends within 8° of the measured at 1500-4400
   rpm, later than it up to 2000 rpm, where the real engine splits its injection and the model
   injects in one shot; with no pilot injection the pressure also rises harshly at full load
@@ -472,16 +478,16 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | Preset | Published | Simulated on its ECU |
 |---|---|---|
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-39 N·m, 22 kW (−10 %) |
-| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 197 N·m (211 @ 5000), 135 kW |
-| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 87 N·m (93 @ 4500), 49 kW (−6 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 151 N·m @ 1500 (0.32 bar of boost), 225-239 N·m @ 2000-3500, 108 kW @ 4500-6000 |
-| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 157 N·m @ 1500 (0.27 bar of boost), 246-247 N·m @ 2500-3500, 105-107 kW @ 4500-6000 |
-| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 205 N·m @ 1500 (spark 19° after TDC), 229-234 N·m @ 2500-3500, 112 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 232 N·m @ 1250 (0.72 bar of boost, still spooling), 324-336 N·m @ 1500-2500, 109.0 kW @ 3750 (−1 %, on 1.03 bar of boost) |
-| Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 57 N·m (−13 %), 81 kW (−8 %) |
-| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 411 kW (−27 %, spark sweep) |
-| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 498 kW (−27 %, spark sweep) |
-| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 455 kW (−16 %, spark sweep) |
+| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 199 N·m (213 @ 5000), 136 kW |
+| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 88 N·m (94 @ 4500), 49 kW (−6 %) |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 153 N·m @ 1500 (0.33 bar of boost), 228-242 N·m @ 2000-3500, 109-110 kW @ 4500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 159 N·m @ 1500 (0.27 bar of boost), 248-250 N·m @ 2500-3500, 107-108 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 210 N·m @ 1500 (spark 18° after TDC), 232-235 N·m @ 2500-3500, 113 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 108.6 kW @ 3750 (−1 %, on 1.03 bar of boost) |
+| Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−13 %), 81 kW (−8 %) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 414 kW (−26 %, spark sweep) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 502 kW (−26 %, spark sweep) |
+| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 459 kW (−15 %, spark sweep) |
 
 Naturally aspirated road cars land within about ±6 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
@@ -546,7 +552,7 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   explanation yet (the swirl ports' flow losses and where the bench reads the manifold
   temperature are candidates), and no factor was fitted to hide it.
 - The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
-  pressure (model 4-15 % higher) and pumping (model 0.2-1 bar more from 3000 rpm, part of
+  pressure (model 3-13 % higher to 4250 rpm, 32 % at 4400) and pumping (model 0.2-1 bar more from 3000 rpm, part of
   it from the extra air) are not held against the model.
 
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then

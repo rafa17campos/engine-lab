@@ -91,15 +91,22 @@ export interface EngineMap {
  *    or two of filling; the compressor loses efficiency faster towards low flow (GT1749V speed
  *    lines); a diesel's ECU closes the intake throttle to make its EGR flow, as far as the air
  *    the fuel asked for leaves to spare.
+ * 18 (petrol engines only): petrol is the JEC reference fuel (43.2 MJ/kg, 86.4 % carbon,
+ *    stoichiometric at 14.5), not iso-octane (44.3 MJ/kg, 15.0). Diesels keep 17.
+ * 19 (diesel engines only): in the Hardenberg-Hase ignition delay the pressure term multiplies
+ *    the temperature term in the exponent, as Heywood's eq. 10.37 is quoted (it was added, as
+ *    other texts print it, which made the delay about twice as long). Petrol engines without
+ *    a turbo keep 18.
  */
-export const MAP_PHYSICS = 17;
-/** The last version that changed petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_PETROL_TURBO = 17;
-const MAP_PHYSICS_NO_TURBO = 17;
+export const MAP_PHYSICS = 19;
+/** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
+const MAP_PHYSICS_DIESEL = 19;
+const MAP_PHYSICS_PETROL_TURBO = 18;
+const MAP_PHYSICS_NO_TURBO = 18;
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
-  if (FUELS[e.fuel.id]?.compressionIgnition) return MAP_PHYSICS;
+  if (FUELS[e.fuel.id]?.compressionIgnition) return MAP_PHYSICS_DIESEL;
   return e.turbo?.enabled ? MAP_PHYSICS_PETROL_TURBO : MAP_PHYSICS_NO_TURBO;
 }
 

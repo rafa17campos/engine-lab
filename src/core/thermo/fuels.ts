@@ -25,17 +25,22 @@ export interface Fuel {
 }
 
 /**
- * Gasoline modelled with an iso-octane surrogate (C8H18). Formation enthalpy of the
- * vapour: -224.0 kJ/mol (NIST). cp fit through ~22.7 R at 300 K, ~42 R at 650 K and
- * ~52.9 R at 1000 K. Octane is adjustable separately, so 95 and 98 gasolines share
- * the same thermochemistry (they really are close).
+ * Gasoline modelled with a C8H15 surrogate: 86.4 % carbon by mass, as the reference petrol
+ * of the JEC well-to-wheels study (43.2 MJ/kg lower heating value, 745 kg/m3, 3.17 kg of CO2
+ * per kg; no oxygenates, so pump E5/E10 carries 1-4 % less energy still). The formation
+ * enthalpy is set so the lower heating value of the liquid is 43.2 MJ/kg (as done for the
+ * diesel); the stoichiometric air/fuel ratio comes out at 14.5. Pure iso-octane, used before,
+ * has 44.3 MJ/kg and 15.0: consumption in g/kWh and l/100 km read about 2.5 % low with it.
+ * cp: iso-octane's fit (~22.7 R at 300 K, ~42 R at 650 K, ~52.9 R at 1000 K), same carbon
+ * count. Octane is adjustable separately, so 95 and 98 gasolines share the same
+ * thermochemistry (they really are close).
  */
 export const GASOLINE: Fuel = {
   id: 'gasoline',
   c: 8,
-  h: 18,
+  h: 15,
   o: 0,
-  thermo: quadraticSpecies(0.1142285, -224.0e3, -0.5286, 0.087714, -3.4286e-5),
+  thermo: quadraticSpecies(0.1112047, -118.8e3, -0.5286, 0.087714, -3.4286e-5),
   defaultOctane: 95,
   flameSpeed: { bm: 0.2632, bphi: -0.8472, phiM: 1.13 },
   // Typical pump gasoline (iso-octane alone is ~308 kJ/kg).

@@ -180,7 +180,7 @@ pub fn ignition_delay_degrees(cetane: f64, p: f64, t: f64, mean_piston_speed: f6
     let ea = 618840.0 / (cetane + 25.0);
     let bar = p / 1e5;
     let pressure_term = m::pow(21.2 / m::max(bar - 12.4, 0.5), 0.63);
-    (0.36 + 0.22 * mean_piston_speed) * m::exp(ea * (1.0 / (8.3143 * t) - 1.0 / 17190.0) + pressure_term)
+    (0.36 + 0.22 * mean_piston_speed) * m::exp(ea * (1.0 / (8.3143 * t) - 1.0 / 17190.0) * pressure_term)
 }
 
 pub fn autoignition_delay(octane: f64, p: f64, tu: f64) -> f64 {

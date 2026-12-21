@@ -34,8 +34,9 @@ export function n57(): EngineConfig {
   e.intake = { ...e.intake, plenumVolume: e.intake.plenumVolume * k, throttleDiameter: e.intake.throttleDiameter * r };
   e.exhaust = { ...e.exhaust, plenumVolume: e.exhaust.plenumVolume * k, tailpipeDiameter: e.exhaust.tailpipeDiameter * r };
   // Turbine nozzle: the effective area the bench's flow, pressures and temperature give with
-  // the vanes fully open (3250-4400 rpm), about 505 mm2. Compressor wheel: a guess (its speed
-  // was not measured).
+  // the vanes fully open (3250-4400 rpm), about 505 mm2. Compressor wheel: 44.5/60 mm, 55 trim, as
+  // sellers of replacement wheels list the Garrett GTB2260VK/VZK's (no maker's figure is public;
+  // its speed was not measured).
   e.turbo = { ...e.turbo!, turbineDiameter: mm(25.4), compressorDiameter: mm(60) };
   e.fuel = { ...e.fuel, cetane: data.fuel.cetane };
   // Friction: the bench's own part-load points (fuel against BMEP at each speed, Willans

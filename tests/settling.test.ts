@@ -36,7 +36,7 @@ describe('why a point is slow to settle', () => {
     expect(dying[0].values.decaying).toBe(1);
   });
 
-  it('warns of a burst only when the wastegate cannot stop a rotor running away', () => {
+  it('warns of a runaway only when the wastegate cannot stop a rotor running away', () => {
     const climbing = range(80, (i) => 150e3 * Math.pow(1.01, i));
     const open = settleNotes(withTurbo(climbing, 1), turboEngine);
     expect(open[0].id).toBe('turboWouldBurst');

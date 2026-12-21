@@ -309,7 +309,7 @@ const ECU_SETUP: Record<string, { revLimit: number; enrich?: number; boost?: [nu
   // Euro 6d / Euro 7 ready: λ 1 everywhere.
   vw_15tsi_evo2: { revLimit: 6500 },
   // Boost for the rated 340 N·m and 110 kW: it comes down from 2500 rpm to hold the power, and
-  // leaves the turbo 50 m/s or more under its burst tip speed. A real engine of this output
+  // leaves the turbo 50 m/s or more under its maximum tip speed. A real engine of this output
   // runs 0.15-0.2 bar more: the model fills the cylinders 5-10 % better than the measured
   // reference diesel (no heating of the charge in the intake ports, see the README).
   psa_dw10cted4: { revLimit: 4800, boost: [[0, 1.2e5], [2500, 1.2e5], [3000, 1.18e5], [3500, 1.1e5], [3750, 1.03e5], [4000, 0.95e5], [4500, 0.83e5], [4800, 0.78e5]] },

@@ -1,8 +1,10 @@
 /**
  * ECU calibrations shipped with the site (public/calibrations, from
  * scripts/calibrate-presets.ts) for the presets as they come, by goal. The file name is a
- * hash of the engine's map key and the goal; the key itself is checked on load.
+ * hash of the engine's map key, the goal and the calibration rules' version; the key itself
+ * is checked on load.
  */
+import { CALIBRATION_RULES } from '../core/calibrate';
 import type { BoostResult, CalibrationGoal, CellResult } from '../core/calibrate';
 import type { EcuConfig } from '../core/ecu';
 import { mapHash } from './mapCache';
@@ -20,7 +22,7 @@ export interface ShippedCalibration {
 }
 
 export function calibrationHash(key: string, goal: CalibrationGoal): string {
-  return mapHash(`${goal}|${key}`);
+  return mapHash(`${goal}|rules ${CALIBRATION_RULES}|${key}`);
 }
 
 let index: Promise<Set<string>> | null = null;
