@@ -150,8 +150,9 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   if (cat && cat.lightOff < 0.5) out.push({ id: 'catalystCold', severity: 'warning', values: { celsius: egt } });
   const tb = r.turbo;
   if (tb) {
-    // Cast aluminium compressor wheels burst somewhere above ~520 m/s at the tip, forged and
-    // machined ones go further (see COMPRESSOR_DATA).
+    // Past the maximum speed the maker allows (about 530 m/s at the tip for cast aluminium
+    // wheels, 580 for forged and machined ones, see COMPRESSOR_DATA) the wheel fatigues and
+    // fails early.
     if (tb.tipSpeed > compressorOf(e.turbo!).maxTip) out.push({ id: 'turboOverspeed', severity: 'damage', values: { krpm: tb.speed / 1000, tip: tb.tipSpeed } });
     // Choke: more flow than the wheel can pass at its speed, past the end of its measured speed
     // lines (where the efficiency is down to COMPRESSOR_LINE_END and falls steeply). Only while

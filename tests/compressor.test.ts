@@ -4,6 +4,7 @@ import { diagnoseResult, surgeMargin } from '../src/core/diagnostics';
 import { simulate } from '../src/core/simulator';
 import { PRESETS } from '../src/core/engines/presets';
 import type { TurboResult } from '../src/core/simulator';
+import { STAGE1_LIMITS, STOCK_LIMITS, withinLimits } from '../src/core/calibrate';
 
 const turbo = (over: Partial<NonNullable<ReturnType<typeof cloneConfig>['turbo']>> = {}) => ({ ...cloneConfig(PRESETS.psa_dw10cted4).turbo!, compressorCustom: undefined, ...over });
 
@@ -16,7 +17,7 @@ describe('compressor kinds', () => {
     expect(wide.slip).toBe(base.slip);
   });
 
-  it('defaults to the wide road map, reads the old names, and gives the racing wheel its burst speed and ball bearings', () => {
+  it('defaults to the wide road map, reads the old names, and gives the racing wheel its maximum speed and ball bearings', () => {
     expect(compressorOf(turbo({ compressor: undefined })).maxTip).toBe(COMPRESSOR_DATA.wide.maxTip);
     // Whatever the turbine: a wastegate petrol engine gets the wide map too.
     expect(compressorFamily(turbo({ compressor: undefined, variableGeometry: false }))).toBe('wide');
@@ -100,7 +101,7 @@ describe('speed lines', () => {
     const low = at(2000), high = at(4500);
     expect(high.boost).toBeLessThan(low.boost - 0.1e5);
     expect(high.tipSpeed).toBeGreaterThan(low.tipSpeed + 30);
-    // Still on its map and under its burst speed, as shipped.
+    // Still on its map and under its maximum speed, as shipped.
     expect(high.chokeShare).toBeLessThan(1);
     expect(high.tipSpeed).toBeLessThan(compressorOf(PRESETS.psa_dw10cted4.turbo!).maxTip);
   }, 300000);
@@ -139,4 +140,33 @@ describe('air restrictor on the engine', () => {
     expect(capped.turbo!.inletPressure).toBeLessThan(0.94 * e.ambient.pressure);
     expect(diagnoseResult(e, capped).map((d) => d.id)).toContain('restrictorLimit');
   }, 300000);
+});
+
+describe('compressor maximum speed', () => {
+  it('is the maximum shaft speed the maker allows each measured wheel (Garrett catalogue), at its tip', () => {
+    const tip = (mm: number, rpm: number) => (Math.PI * (mm / 1000) * rpm) / 60;
+    expect(Math.abs(COMPRESSOR_DATA.wide.maxTip - tip(49, 206500))).toBeLessThan(1);
+    expect(Math.abs(COMPRESSOR_DATA.highFlow.maxTip - tip(52, 194700))).toBeLessThan(1);
+    expect(Math.abs(COMPRESSOR_DATA.racing.maxTip - tip(60, 185000))).toBeLessThan(1);
+  });
+
+  it('stock calibrations keep 20 m/s under it, stage 1 goes up to it, the diagnosis counts damage past it', () => {
+    const e = cloneConfig(PRESETS.psa_dw10cted4);
+    e.operating = { rpm: 2000, throttle: 1 };
+    const r = simulate(e, { trace: false });
+    const max = compressorOf(e.turbo!).maxTip;
+    const at = (tipSpeed: number) => ({ ...r, turbo: { ...r.turbo!, tipSpeed } });
+    const overspeed = (tipSpeed: number) => diagnoseResult(e, at(tipSpeed)).some((d) => d.id === 'turboOverspeed');
+    expect(withinLimits(e, at(max - 21), false, STOCK_LIMITS)).toBe(true);
+    expect(withinLimits(e, at(max - 19), false, STOCK_LIMITS)).toBe(false);
+    expect(withinLimits(e, at(max - 1), false, STAGE1_LIMITS)).toBe(true);
+    expect(withinLimits(e, at(max + 1), false, STAGE1_LIMITS)).toBe(false);
+    expect(overspeed(max - 1)).toBe(false);
+    expect(overspeed(max + 1)).toBe(true);
+    // A turbo's own figure replaces its kind's for all of them.
+    const own = cloneConfig(e);
+    own.turbo = { ...own.turbo!, compressorCustom: { maxTip: max + 40 } };
+    expect(withinLimits(own, at(max + 19), false, STOCK_LIMITS)).toBe(true);
+    expect(diagnoseResult(own, at(max + 39)).some((d) => d.id === 'turboOverspeed')).toBe(false);
+  }, 120000);
 });

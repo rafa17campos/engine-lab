@@ -1,7 +1,7 @@
 /**
  * Why a point is slow to settle, or never does, from its cycle-by-cycle log: the turbo still
  * spooling or coasting down (and where it is heading), a turbo or an engine that oscillates
- * instead of settling, a rotor running away towards bursting, knock control still searching.
+ * instead of settling, a rotor running away past its maximum speed, knock control still searching.
  * Works on a partial log too (live, while the point runs).
  */
 import { compressorOf, type EngineConfig } from './config';
@@ -11,7 +11,6 @@ import type { SettleLog } from './simulator';
 const WINDOW = 24;
 /** The first cycles move from the starting guess, not from the engine: left out. */
 const SKIP = 6;
-/** Compressor tip speed where aluminium wheels burst, m/s (as the diagnostics). */
 /** Cycles the geometric approach is fitted on, and cycles summed into one step. */
 const LONG_WINDOW = 60;
 const BLOCK = 4;
@@ -92,7 +91,7 @@ export type SettleNoteId =
 export interface SettleNote {
   id: SettleNoteId;
   values: Record<string, number>;
-  /** Heading for damage (a rotor running away towards bursting). */
+  /** Heading for damage (a rotor running away past its maximum speed). */
   damage?: boolean;
 }
 
@@ -106,12 +105,12 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
   const ts = log.turboSpeed && trend(log.turboSpeed, SETTLED.turbo);
   if (ts) {
     const D = e.turbo?.compressorDiameter ?? 0;
-    // Tip speed the wheel bursts at (cast or machined, see COMPRESSOR_DATA).
-    const BURST_TIP = e.turbo ? compressorOf(e.turbo).maxTip : Infinity;
+    // The most the wheel's maker allows at the tip (cast or machined, see COMPRESSOR_DATA).
+    const MAX_TIP = e.turbo ? compressorOf(e.turbo).maxTip : Infinity;
     const tip = (rpm: number) => (rpm * Math.PI * D) / 60;
     const krpm = (v: number) => v / 1000;
     // The controller can still bleed the turbine unless the wastegate (or vanes) is already wide
-    // open: only then is a rotor heading past bursting speed out of its hands.
+    // open: only then is a rotor heading past its maximum speed out of its hands.
     const gate = log.wastegate?.[log.wastegate.length - 1] ?? 0;
     const helpless = gate > 0.98;
     // A turbo swinging far less than the engine just follows it: the engine note says it.
@@ -120,10 +119,10 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
     if (ts.oscillating && follows) {
       // reported as the engine's oscillation below
     } else if (ts.oscillating) {
-      out.push({ id: 'turboOscillating', values: { mid: krpm((ts.low + ts.high) / 2), amp: swing(ts), period: ts.period, decaying: ts.decaying ? 1 : 0 }, damage: D > 0 && tip(ts.high) > BURST_TIP });
+      out.push({ id: 'turboOscillating', values: { mid: krpm((ts.low + ts.high) / 2), amp: swing(ts), period: ts.period, decaying: ts.decaying ? 1 : 0 }, damage: D > 0 && tip(ts.high) > MAX_TIP });
     } else if (ts.runaway) {
-      // Cycles until the wheel bursts at this pace, if it is speeding up.
-      const burstRpm = (BURST_TIP * 60) / (Math.PI * Math.max(D, 1e-6));
+      // Cycles until the wheel passes its maximum speed at this pace, if it is speeding up.
+      const burstRpm = (MAX_TIP * 60) / (Math.PI * Math.max(D, 1e-6));
       const toBurst = ts.rate > 0 && D > 0 ? Math.log(burstRpm / ts.last) / Math.log(1 + ts.rate) : Infinity;
       if (toBurst < 400 && helpless) out.push({ id: 'turboWouldBurst', values: { krpm: krpm(ts.last), rate: pct(ts.rate), cycles: Math.max(0, toBurst), burst: krpm(burstRpm) }, damage: true });
       else out.push({ id: 'turboRunaway', values: { krpm: krpm(ts.last), rate: pct(ts.rate) } });
@@ -131,8 +130,8 @@ export function settleNotes(log: SettleLog, e: EngineConfig): SettleNote[] {
       const values: Record<string, number> = { krpm: krpm(ts.last), rate: pct(Math.abs(ts.rate)) };
       if (ts.projected !== undefined) values.projected = krpm(ts.projected);
       if (ts.cyclesLeft !== undefined) values.cyclesLeft = ts.cyclesLeft;
-      const damage = helpless && ts.projected !== undefined && D > 0 && tip(ts.projected) > BURST_TIP;
-      if (damage) { values.tip = tip(ts.projected!); values.burst = BURST_TIP; }
+      const damage = helpless && ts.projected !== undefined && D > 0 && tip(ts.projected) > MAX_TIP;
+      if (damage) { values.tip = tip(ts.projected!); values.burst = MAX_TIP; }
       out.push({ id: ts.rate > 0 ? 'turboSpooling' : 'turboCoasting', values, damage });
       // Coasting down with the wastegate (or vanes) shut: the exhaust cannot drive it any harder.
       if (ts.rate < 0 && gate < 0.02) out.push({ id: 'turboStarved', values: { krpm: krpm(ts.projected ?? ts.last) } });

@@ -26,6 +26,15 @@ import { runPoint, sparkSweep } from './analysis';
 import { FUELS } from './thermo/fuels';
 import type { CycleResult, WarmStart } from './simulator';
 
+/**
+ * Version of the calibration's own rules (limits, margins, search), in a shipped calibration's
+ * file name: bump it when they change, so calibrations made with the old ones are not served.
+ * The engine's maps do not depend on them (those go by MAP_PHYSICS).
+ * 2: stage 1 takes the compressor up to its maker's maximum speed (was 5 m/s under); a diesel's
+ *    full-pedal cell starts from the injection start its boost was chosen with.
+ */
+export const CALIBRATION_RULES = 2;
+
 export type CalibrationGoal = 'economy' | 'power' | 'stage1';
 export const CALIBRATION_GOALS: CalibrationGoal[] = ['economy', 'power', 'stage1'];
 
@@ -91,8 +100,10 @@ const nearest = <T extends { value: number }>(cands: T[], v: number) => cands.re
 /**
  * The limits a goal keeps to. Stock: the diagnosis's warnings (what a maker leaves for
  * durability, emissions and bad fuel). Stage 1: a remap's, on the same hardware, just short
- * of the diagnosis's damage thresholds (peak pressure 205 / 140 bar, BMEP 32 / 30 bar,
- * the compressor's burst tip speed), with a little visible smoke allowed (λ 1.15). Exhaust temperature
+ * of the diagnosis's damage thresholds (peak pressure 205 / 140 bar, BMEP 32 / 30 bar), the
+ * compressor up to the maximum speed its maker allows (stock keeps 20 m/s under it, about what
+ * holding the boost in the thinner air of 600-750 m takes: an assumption, ECUs' reserves are
+ * not published), with a little visible smoke allowed (λ 1.15). Exhaust temperature
  * and knock stay where they are: past them parts melt or crack at once.
  */
 export interface Limits {
@@ -102,7 +113,7 @@ export interface Limits {
   pMax: { petrol: number; diesel: number };
   /** Richest diesel lambda, overall or in the cylinder. */
   smokeLambda: number;
-  /** Compressor tip speed kept below the wheel's burst speed, m/s. */
+  /** Compressor tip speed kept below the maximum its maker allows, m/s. */
   tipBelow: number;
 }
 // Knock retard is not a warning that counts: it is the ECU doing its job, and its cost shows in the torque.
@@ -112,7 +123,7 @@ export const STOCK_LIMITS: Limits = {
 };
 export const STAGE1_LIMITS: Limits = {
   warnings: new Set(['exhaustWarm']),
-  bmep: { petrol: 29, diesel: 31 }, pMax: { petrol: 137, diesel: 200 }, smokeLambda: 1.15, tipBelow: 5,
+  bmep: { petrol: 29, diesel: 31 }, pMax: { petrol: 137, diesel: 200 }, smokeLambda: 1.15, tipBelow: 0,
 };
 export const limitsFor = (goal: CalibrationGoal): Limits => (goal === 'stage1' ? STAGE1_LIMITS : STOCK_LIMITS);
 /**
@@ -212,6 +223,8 @@ export interface BoostResult {
   rpm: number;
   /** Full-pedal boost target chosen, Pa gauge. */
   boost: number;
+  /** Diesel: the injection start that boost was chosen with (the map's or later), deg. */
+  injection?: number;
   before: CellOutcome;
   after: CellOutcome;
 }
@@ -260,7 +273,7 @@ export function calibrateBoost(e: EngineConfig, rpm: number, goal: CalibrationGo
     }
     if (lo !== best && lo.r.torque > best.r.torque) best = lo;
   }
-  return { rpm, boost: best.value, before: outcome(base, before, limits), after: outcome(best.e, best.r, limits) };
+  return { rpm, boost: best.value, ...(diesel ? { injection: best.e.diesel!.injectionStart } : {}), before: outcome(base, before, limits), after: outcome(best.e, best.r, limits) };
 }
 
 // ------------------------------------------------------------------ cells
@@ -526,7 +539,12 @@ export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellR
   if (isDieselConfig(e)) {
     if (ecu.injection) {
       const m = ecu.injection;
-      ecu.injection = { x: [...m.x], y: [...m.y], z: m.y.map((p, j) => m.x.map((r, i) => cells.find((c) => c.rpm === r && Math.abs(c.pedal - p) < 1e-9)?.injection ?? m.z[j][i])) };
+      // Full pedal, until its cell is calibrated: the start the boost was chosen with. On the
+      // map's own start the new boost can be past the peak pressure, and the cell then had no
+      // current value within the limits to keep when a richer one landed a hair past a margin
+      // (the DW10's stage 1 at 2000 rpm and 2.17 bar went lean: 396 N·m where 470 fit).
+      const withBoost = (r: number, p: number) => (p >= 0.999 ? boosts.find((b) => b.rpm === r)?.injection : undefined);
+      ecu.injection = { x: [...m.x], y: [...m.y], z: m.y.map((p, j) => m.x.map((r, i) => cells.find((c) => c.rpm === r && Math.abs(c.pedal - p) < 1e-9)?.injection ?? withBoost(r, p) ?? m.z[j][i])) };
     }
     if (ecu.smoke) ecu.smoke = { x: [...ecu.smoke.x], z: ecu.smoke.x.map((r, i) => cells.find((c) => c.rpm === r && c.smoke !== undefined)?.smoke ?? ecu.smoke!.z[i]) };
   } else {

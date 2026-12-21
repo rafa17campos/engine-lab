@@ -3,6 +3,7 @@ import { cloneConfig, EngineConfig } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
+import { ignitionDelayDegrees } from '../src/core/models/ignition';
 import { simulate } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
@@ -90,6 +91,12 @@ describe('diesel (compression ignition)', () => {
     expect(r.diesel!.ignitionAngle).toBeUndefined();
     expect(diagnose(e, r).map((d) => d.id)).toContain('noIgnition');
   }, 120000);
+
+  it('Hardenberg-Hase delay with its pressure and temperature terms multiplied (Heywood eq. 10.37 as quoted), worked by hand', () => {
+    // Cetane 50, 60 bar, 900 K, 10 m/s: E_A = 8251 J/mol, temperature term 0.6227, pressure term
+    // 0.6008; they multiply: 2.56 exp(0.3741) = 3.72 crank degrees (added, it would be 8.7).
+    expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(3.72, 2);
+  });
 
   it('starts its textbook ladder from the air-standard Diesel cycle', () => {
     const e = hdi(2000);

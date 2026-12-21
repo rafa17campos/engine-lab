@@ -117,9 +117,9 @@ pub fn fuel(id: &str) -> Option<Fuel> {
     match id {
         "gasoline" => Some(Fuel {
             c: 8.0,
-            h: 18.0,
+            h: 15.0,
             o: 0.0,
-            thermo: Species::quadratic(0.1142285, -224.0e3, -0.5286, 0.087714, -3.4286e-5),
+            thermo: Species::quadratic(0.1112047, -118.8e3, -0.5286, 0.087714, -3.4286e-5),
             flame_speed: FlameSpeed { bm: 0.2632, bphi: -0.8472, phi_m: 1.13 },
             latent_heat: 350e3,
             compression_ignition: false,

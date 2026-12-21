@@ -48,6 +48,20 @@ describe('ECU calibration', () => {
     expect(lookup2D(ecu.spark!, 5000, 0.6)).toBe(lookup2D(sr500.ecu!.spark!, 5000, 0.6));
   });
 
+  it('a diesel takes the injection start its boost was chosen with at full pedal, until the cell has its own', () => {
+    const hdi = PRESETS.psa_dw10cted4;
+    const outcome = { torque: 0, bsfc: 0, ok: true };
+    const boosts = [{ rpm: 2000, boost: 2e5, injection: -3, before: outcome, after: outcome }];
+    const top = Math.max(...hdi.ecu!.injection!.y);
+    const ecu = assembleEcu(hdi, boosts, []);
+    expect(lookup2D(ecu.injection!, 2000, top)).toBe(-3);
+    // Other speeds and pedals keep the map's own.
+    expect(lookup2D(ecu.injection!, 3000, top)).toBe(lookup2D(hdi.ecu!.injection!, 3000, top));
+    expect(lookup2D(ecu.injection!, 2000, 0.5)).toBe(lookup2D(hdi.ecu!.injection!, 2000, 0.5));
+    const cells = [{ rpm: 2000, pedal: top, charge: 2, injection: 1.5, before: outcome, after: outcome }];
+    expect(lookup2D(assembleEcu(hdi, boosts, cells).injection!, 2000, top)).toBe(1.5);
+  });
+
   it('does not hold what only the hardware decides (piston speed) against the maps', () => {
     const e = cloneConfig(PRESETS.cosworth_ca2006);
     e.operating = { rpm: 19000, throttle: 1 };

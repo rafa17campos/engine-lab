@@ -35,19 +35,20 @@ describe('species data', () => {
 describe('gas model', () => {
   const gas = new GasModel(GASOLINE);
 
-  it('gives the stoichiometric air/fuel ratio of iso-octane (~15.1)', () => {
-    expect(gas.stoichAfr()).toBeGreaterThan(14.9);
-    expect(gas.stoichAfr()).toBeLessThan(15.2);
+  it('gives the stoichiometric air/fuel ratio of petrol (~14.5)', () => {
+    expect(gas.stoichAfr()).toBeGreaterThan(14.4);
+    expect(gas.stoichAfr()).toBeLessThan(14.6);
   });
 
-  it('derives the lower heating value of iso-octane vapour from formation enthalpies (~44.6 MJ/kg)', () => {
-    expect(gas.lowerHeatingValue() / 1e6).toBeCloseTo(44.6, 0);
+  it('derives the lower heating value of reference petrol from formation enthalpies (43.2 MJ/kg as liquid)', () => {
+    expect(gas.heatingValue(true) / 1e6).toBeCloseTo(43.2, 1);
+    expect(gas.lowerHeatingValue() / 1e6).toBeCloseTo(43.55, 1);
   });
 
   it('conserves elements in rich combustion', () => {
-    const nu = gas.reactionPerMoleFuel(10); // stoichiometric needs 12.5
+    const nu = gas.reactionPerMoleFuel(10); // stoichiometric needs 11.75
     const C = nu[2] + nu[4] + 8 * nu[6];
-    const H = 2 * nu[3] + 2 * nu[5] + 18 * nu[6];
+    const H = 2 * nu[3] + 2 * nu[5] + 15 * nu[6];
     const O = 2 * nu[1] + 2 * nu[2] + nu[3] + nu[4];
     expect(C).toBeCloseTo(0, 9);
     expect(H).toBeCloseTo(0, 9);
