@@ -26,9 +26,20 @@ pub enum End {
     Closed,
     /// The open air: gas leaves at this pressure, and comes in from rest without losses.
     Open { p: f64, t: f64 },
+    /// A valve to a volume of gas at rest (a cylinder) at p and t. `ratio` is the valve's
+    /// effective area over the pipe's section, 0 (shut) to 1.
+    Valve { ratio: f64, p: f64, t: f64 },
 }
 
-type Flux = [f64; 3];
+/// Mass, momentum and energy: per unit volume (contents) or per unit area and time (flux).
+pub type Flux = [f64; 3];
+
+/// Rates of change of every cell, and the fluxes through the two ends (positive to the right).
+pub struct Rates {
+    pub cells: Vec<Flux>,
+    pub left: Flux,
+    pub right: Flux,
+}
 
 pub struct Pipe {
     pub gamma: f64,
@@ -79,18 +90,30 @@ impl Pipe {
     }
 
     pub fn step(&mut self, dt: f64) {
-        let n = self.cells();
-        let before = self.cons.clone();
+        let before = self.contents();
         let k1 = self.rates();
-        for i in 0..n {
-            for k in 0..3 {
-                self.cons[i][k] += dt * k1[i][k];
+        self.predict(&k1, dt);
+        let k2 = self.rates();
+        self.correct(&before, &k2, dt);
+    }
+
+    /// The two stages of Heun's step, apart so that a cylinder can take them along with its pipes.
+    pub(crate) fn contents(&self) -> Vec<Flux> {
+        self.cons.clone()
+    }
+
+    pub(crate) fn predict(&mut self, k: &Rates, dt: f64) {
+        for (c, r) in self.cons.iter_mut().zip(&k.cells) {
+            for j in 0..3 {
+                c[j] += dt * r[j];
             }
         }
-        let k2 = self.rates();
-        for i in 0..n {
-            for k in 0..3 {
-                self.cons[i][k] = 0.5 * (before[i][k] + self.cons[i][k] + dt * k2[i][k]);
+    }
+
+    pub(crate) fn correct(&mut self, before: &[Flux], k: &Rates, dt: f64) {
+        for ((c, b), r) in self.cons.iter_mut().zip(before).zip(&k.cells) {
+            for j in 0..3 {
+                c[j] = 0.5 * (b[j] + c[j] + dt * r[j]);
             }
         }
     }
@@ -109,7 +132,7 @@ impl Pipe {
         }
     }
 
-    fn rates(&self) -> Vec<Flux> {
+    pub(crate) fn rates(&self) -> Rates {
         let n = self.cells();
         let g = self.gamma;
         let w: Vec<State> = (0..n).map(|i| self.state(i)).collect();
@@ -134,7 +157,7 @@ impl Pipe {
                 }
             })
             .collect();
-        (0..n)
+        let cells = (0..n)
             .map(|i| {
                 let (al, ar) = (self.face_area[i], self.face_area[i + 1]);
                 let v = self.volume(i);
@@ -146,7 +169,8 @@ impl Pipe {
                 r[1] += w[i].p * (ar - al) / v;
                 r
             })
-            .collect()
+            .collect();
+        Rates { cells, left: flux[0], right: flux[n] }
     }
 }
 
@@ -225,6 +249,7 @@ fn ghost(end: End, s: &State, out: f64, g: f64) -> State {
     match end {
         End::Closed => mirror(s),
         End::Open { p, t } => mouth(s, p, t, out, g),
+        End::Valve { ratio, p, t } => port(s, ratio, p, t, out, g).unwrap_or_else(|| mirror(s)),
     }
 }
 
@@ -233,7 +258,118 @@ fn end_flux(end: End, s: &State, out: f64, g: f64) -> Flux {
         End::Closed if out > 0.0 => hllc(s, &mirror(s), g),
         End::Closed => hllc(&mirror(s), s, g),
         End::Open { p, t } => physical_flux(&mouth(s, p, t, out, g), g),
+        End::Valve { ratio, p, t } => match port(s, ratio, p, t, out, g) {
+            Some(plane) => physical_flux(&plane, g),
+            None => end_flux(End::Closed, s, out, g),
+        },
     }
+}
+
+/// Speed towards the end (positive leaving) of the pipe's gas once its pressure is brought from
+/// s.p to p: an isentropic wave when it falls, a shock when it rises (Toro, section 4.2).
+fn speed_at(s: &State, out: f64, p: f64, g: f64) -> f64 {
+    let c = sound(s, g);
+    let u = out * s.u;
+    if p > s.p {
+        u - (p - s.p) * (2.0 / ((g + 1.0) * s.rho) / (p + (g - 1.0) / (g + 1.0) * s.p)).sqrt()
+    } else {
+        u + 2.0 / (g - 1.0) * c * (1.0 - (p / s.p).powf((g - 1.0) / (2.0 * g)))
+    }
+}
+
+fn density_at(s: &State, p: f64, g: f64) -> f64 {
+    let x = p / s.p;
+    if x > 1.0 {
+        let b = (g - 1.0) / (g + 1.0);
+        s.rho * (x + b) / (b * x + 1.0)
+    } else {
+        s.rho * x.powf(1.0 / g)
+    }
+}
+
+/// Mass flow per unit area of an isentropic nozzle from rest at (p0, c0) to a throat at p,
+/// sonic at most.
+fn nozzle(p0: f64, c0: f64, p: f64, g: f64) -> f64 {
+    let critical = (2.0 / (g + 1.0)).powf(g / (g - 1.0));
+    let x = (p / p0).clamp(critical, 1.0);
+    let speed = c0 * (2.0 / (g - 1.0) * (1.0 - x.powf((g - 1.0) / g))).max(0.0).sqrt();
+    g * p0 / (c0 * c0) * x.powf(1.0 / g) * speed
+}
+
+/// Zero of f between a and b, where it changes sign (false position, Illinois variant).
+fn root(f: impl Fn(f64) -> f64, mut a: f64, mut b: f64) -> f64 {
+    let (mut fa, mut fb) = (f(a), f(b));
+    for _ in 0..100 {
+        if fa == fb || (b - a).abs() <= 1e-13 * b.abs() {
+            break;
+        }
+        let x = (a * fb - b * fa) / (fb - fa);
+        let fx = f(x);
+        if fx == 0.0 {
+            return x;
+        }
+        if fx * fb < 0.0 {
+            a = b;
+            fa = fb;
+        } else {
+            fa *= 0.5;
+        }
+        b = x;
+        fb = fx;
+    }
+    b
+}
+
+/// The gas in the pipe's end plane behind a valve of area `ratio` times the pipe's, open to gas
+/// at rest at (p0, t0). None when shut. Quasi-steady, Benson's constant-pressure valve: the
+/// throat is an isentropic nozzle and its jet spreads into the pipe without recovering pressure.
+/// The wave that reaches the end from inside carries the pipe's own gas up to the new one, so
+/// their temperatures may differ.
+fn port(s: &State, ratio: f64, p0: f64, t0: f64, out: f64, g: f64) -> Option<State> {
+    if ratio <= 1e-9 {
+        return None;
+    }
+    let ratio = ratio.min(1.0);
+    let k = 2.0 / (g - 1.0);
+    if speed_at(s, out, p0, g) < 0.0 {
+        // Out of the cylinder into the pipe.
+        let c0 = (g * R_AIR * t0).sqrt();
+        // Speed in the pipe that carries the throat's flow at pressure p with the total enthalpy.
+        let entry = |p: f64| {
+            let m = ratio * nozzle(p0, c0, p, g);
+            let b = g * p;
+            2.0 * m * c0 * c0 / (b + (b * b + 4.0 * m * m * c0 * c0 / k).sqrt())
+        };
+        let f = |p: f64| entry(p) + speed_at(s, out, p, g);
+        // Below this pressure the pipe itself would run faster than sound.
+        let sonic = ratio * p0 * (2.0 / (g + 1.0)).powf(g / (g - 1.0));
+        let p = if f(sonic) <= 0.0 { sonic } else { root(f, sonic, p0) };
+        let u = entry(p);
+        let c2 = c0 * c0 - u * u / k;
+        return Some(State { rho: g * p / c2, u: -out * u, p });
+    }
+    // Out of the pipe into the cylinder.
+    let c = sound(s, g);
+    let u = out * s.u;
+    if u >= c && ratio >= 1.0 {
+        return Some(*s);
+    }
+    // Pressure that stops the gas at the end: the shut valve's.
+    let mut stop = s.p.max(p0);
+    while speed_at(s, out, stop, g) > 0.0 {
+        stop *= 2.0;
+    }
+    let sonic = if u >= c { s.p } else { s.p * ((u + k * c) / (1.0 + k) / c).powf(g * k) };
+    let low = p0.max(sonic);
+    let f = |p: f64| {
+        let (v, rho) = (speed_at(s, out, p, g).max(0.0), density_at(s, p, g));
+        let c2 = g * p / rho;
+        let total = 1.0 + v * v / (k * c2);
+        let stagnation = p * total.powf(0.5 * g * k);
+        rho * v - ratio * nozzle(stagnation, (c2 * total).sqrt(), p0, g)
+    };
+    let p = if f(low) <= 0.0 { low } else { root(f, low, stop) };
+    Some(State { rho: density_at(s, p, g), u: out * speed_at(s, out, p, g).max(0.0), p })
 }
 
 /// The gas in the plane of an open mouth, from the wave that reaches it from inside (its
@@ -260,15 +396,17 @@ fn mouth(s: &State, p0: f64, t0: f64, out: f64, g: f64) -> State {
         let r = s.rho * (cs / c).powf(k);
         return State { rho: r, u: out * cs, p: r * cs * cs / g };
     }
-    // Coming in: from the air at rest, c0^2 = c^2 + (g - 1)/2 u^2, with u + k c = j.
+    // Coming in from the air at rest at speed v: c_in^2 = c0^2 - v^2 / k, at the pressure where
+    // the wave from inside has given the pipe's own gas (which may be hotter) the same speed.
+    // In closed form, so that gas at rest stays at rest to round-off.
     let c0 = (g * R_AIR * t0).sqrt();
-    let (qa, qb, qc) = (1.0 + k, -2.0 * j, j * j - k * k * c0 * c0);
-    let disc = (qb * qb - 4.0 * qa * qc).max(0.0).sqrt();
-    let u_in = ((-qb - disc) / (2.0 * qa)).min(0.0);
+    let still = k * c * (p0 / s.p).powf(1.0 / (g * k));
+    let a = k * c0 * c0 / (still * still);
+    let gap = a * (still - j) * (still + j);
+    let v = (gap / (a * j + (a * a * j * j + (1.0 + a) * gap).sqrt())).max(0.0);
     // No faster than sound at the mouth.
-    let sonic = c0 * (2.0 / (g + 1.0)).sqrt();
-    let u_in = u_in.max(-sonic);
-    let c_in = (c0 * c0 - u_in * u_in / k).sqrt();
+    let v = v.min(c0 * (2.0 / (g + 1.0)).sqrt());
+    let c_in = (c0 * c0 - v * v / k).sqrt();
     let p = p0 * (c_in / c0).powf(g * k);
-    State { rho: g * p / (c_in * c_in), u: out * u_in, p }
+    State { rho: g * p / (c_in * c_in), u: -out * v, p }
 }
