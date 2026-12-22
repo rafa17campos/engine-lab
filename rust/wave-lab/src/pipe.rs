@@ -3,8 +3,8 @@
 //! MUSCL reconstruction with van Leer's limiter, HLLC fluxes and Heun's two-stage time step
 //! (Toro, "Riemann Solvers and Numerical Methods for Fluid Dynamics", chapters 10 and 13-14).
 //! The section has to change over several cells: a step within one is not resolved (the wall's
-//! push takes one pressure per cell). Left out: wall friction, heat transfer, and the end
-//! correction of an open mouth.
+//! push takes one pressure per cell). Wall friction and heat are optional (`Wall`), with steady-flow
+//! laws. Left out: the end correction of an open mouth.
 
 /// Gas constant of air, J/(kg K).
 pub const R_AIR: f64 = 287.0;
@@ -34,11 +34,33 @@ pub enum End {
 /// Mass, momentum and energy: per unit volume (contents) or per unit area and time (flux).
 pub type Flux = [f64; 3];
 
+/// What the pipe's wall does to the gas. Default: nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wall {
+    /// Darcy friction factor.
+    pub friction: f64,
+    /// Wall temperature, K (None: no heat), and a factor on the heat of Dittus-Boelter.
+    pub temperature: Option<f64>,
+    pub heat_factor: f64,
+}
+
+/// Dynamic viscosity of air, Pa s (Sutherland).
+pub fn viscosity(t: f64) -> f64 {
+    1.458e-6 * t.powf(1.5) / (t + 110.4)
+}
+
+/// Its conductivity, W/(m K).
+pub fn conductivity(t: f64) -> f64 {
+    0.0263 * (t / 300.0).powf(0.8)
+}
+
 /// Rates of change of every cell, and the fluxes through the two ends (positive to the right).
 pub struct Rates {
     pub cells: Vec<Flux>,
     pub left: Flux,
     pub right: Flux,
+    /// Heat from the gas to the wall, W.
+    pub heat: f64,
 }
 
 pub struct Pipe {
@@ -46,6 +68,7 @@ pub struct Pipe {
     pub dx: f64,
     pub left: End,
     pub right: End,
+    pub wall: Wall,
     /// Section at the faces (cells + 1), m^2.
     pub face_area: Vec<f64>,
     /// Mass, momentum and energy per unit volume of each cell.
@@ -58,7 +81,7 @@ impl Pipe {
         let dx = length / cells as f64;
         let face_area = (0..=cells).map(|i| area(i as f64 * dx)).collect();
         let cons = (0..cells).map(|i| to_cons(init((i as f64 + 0.5) * dx), gamma)).collect();
-        Pipe { gamma, dx, left, right, face_area, cons }
+        Pipe { gamma, dx, left, right, wall: Wall::default(), face_area, cons }
     }
 
     pub fn cells(&self) -> usize {
@@ -67,6 +90,12 @@ impl Pipe {
 
     pub fn state(&self, i: usize) -> State {
         to_prim(&self.cons[i], self.gamma)
+    }
+
+    /// K.
+    pub fn temperature(&self, i: usize) -> f64 {
+        let s = self.state(i);
+        s.p / (s.rho * R_AIR)
     }
 
     fn volume(&self, i: usize) -> f64 {
@@ -157,6 +186,7 @@ impl Pipe {
                 }
             })
             .collect();
+        let mut heat = 0.0;
         let cells = (0..n)
             .map(|i| {
                 let (al, ar) = (self.face_area[i], self.face_area[i + 1]);
@@ -167,11 +197,27 @@ impl Pipe {
                 }
                 // Push of the sloping wall: gas at rest in a cone stays at rest.
                 r[1] += w[i].p * (ar - al) / v;
+                let d = (2.0 * (al + ar) / std::f64::consts::PI).sqrt();
+                // Friction takes momentum but no energy: the wall does not move.
+                r[1] -= self.wall.friction / (2.0 * d) * w[i].rho * w[i].u * w[i].u.abs();
+                if let Some(tw) = self.wall.temperature {
+                    let q = 4.0 / d * self.wall.heat_factor * wall_flux(&w[i], d, tw);
+                    r[2] -= q;
+                    heat += q * v;
+                }
                 r
             })
             .collect();
-        Rates { cells, left: flux[0], right: flux[n] }
+        Rates { cells, left: flux[0], right: flux[n], heat }
     }
+}
+
+/// Heat to the wall, W/m^2: Dittus-Boelter for turbulent flow (Pr 0.7), laminar at least.
+pub fn wall_flux(s: &State, d: f64, wall_temperature: f64) -> f64 {
+    let t = s.p / (s.rho * R_AIR);
+    let reynolds = s.rho * s.u.abs() * d / viscosity(t);
+    let nusselt = (0.0199 * reynolds.powf(0.8)).max(3.66);
+    nusselt * conductivity(t) / d * (t - wall_temperature)
 }
 
 pub fn sound(s: &State, g: f64) -> f64 {
