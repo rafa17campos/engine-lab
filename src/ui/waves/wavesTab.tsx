@@ -4,7 +4,7 @@ import { EngineConfig } from '../../core/config';
 import { LineChart, Series } from '../charts/LineChart';
 import { num } from '../format';
 import { mix, RGB, rgb, STAGE } from '../stage';
-import { GasId, loadWaveLab, PulseRun, PulseSpec, soundSpeed, WaveLab } from './waveLab';
+import { GasId, loadWaveLab, PulseRun, PulseSpec, soundSpeed, unfit, WaveLab } from './waveLab';
 import wasmUrl from './wave_lab.wasm?url';
 
 /** Seconds of screen time for the whole run. */
@@ -30,7 +30,7 @@ function runnerOf(config: EngineConfig, gas: GasId): Form {
 
 export default function WavesTab({ config }: { config: EngineConfig }) {
   const { t } = useTranslation();
-  const [lab, setLab] = useState<{ run: WaveLab } | 'failed' | null>(null);
+  const [lab, setLab] = useState<WaveLab | 'failed' | null>(null);
   const [form, setForm] = useState<Form>(() => runnerOf(config, 'exhaust'));
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -38,7 +38,7 @@ export default function WavesTab({ config }: { config: EngineConfig }) {
 
   useEffect(() => {
     let live = true;
-    loadWaveLab(fetch(wasmUrl)).then((run) => live && setLab({ run }), () => live && setLab('failed'));
+    loadWaveLab(fetch(wasmUrl)).then((l) => live && setLab(l), () => live && setLab('failed'));
     return () => { live = false; };
   }, []);
 
@@ -46,7 +46,7 @@ export default function WavesTab({ config }: { config: EngineConfig }) {
     if (!lab || lab === 'failed') return null;
     const length = form.length / 1000;
     const spec: PulseSpec = { ...form, length, dLeft: form.dLeft / 1000, dRight: form.dRight / 1000, pulse: form.pulse * 1e5, duration: (TRIPS * length) / soundSpeed(form.gas) };
-    return lab.run(spec);
+    return lab.pulse(spec);
   }, [lab, form]);
 
   useEffect(() => {
@@ -138,6 +138,7 @@ export default function WavesTab({ config }: { config: EngineConfig }) {
         </>
       )}
       <p className="note">{t('waves.limits')}</p>
+      <p className="note">{t(unfit(config) ? 'waveCheck.elsewhereUnfit' : 'waveCheck.elsewhere')}</p>
     </div>
   );
 }

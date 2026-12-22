@@ -42,6 +42,8 @@ fn main() {
                 gamma: 1.35,
                 p0: 101325.0,
                 t0: 298.15,
+                inlet: (101325.0, 298.15),
+                outlet: (101325.0, 298.15),
                 burn: Some(Burn { start: -20.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.9e6 }),
                 wall: Some(CylinderWall { temperature: 450.0, factor: 1.4 }),
                 port: Some(Port { length: 0.1, temperature: 400.0 }),
