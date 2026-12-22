@@ -487,7 +487,7 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 210 N·m @ 1500 (spark 18° after TDC), 232-235 N·m @ 2500-3500, 113 kW @ 5500-6000 |
 | PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 108.6 kW @ 3750 (−1 %, on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−13 %), 81 kW (−8 %) |
-| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 414 kW (−26 %) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 415 kW (−26 %) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 502 kW (−26 %) |
 | Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 459 kW (−15 %) |
 
@@ -517,13 +517,13 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
 | | CA2006, 19,250 rpm | TJ2005, 18,750 rpm | RA121E, 13,500 rpm |
 |---|---|---|---|
 | Mean piston speed | 25.5 m/s | 26.4 m/s | 22.3 m/s |
-| Gross indicated power | 587 kW | 714 kW | 611 kW |
+| Gross indicated power | 588 kW | 714 kW | 611 kW |
 | Pumping | 37 kW (0.97 bar) | 41 kW (0.88 bar) | 30 kW (0.77 bar) |
 | Friction | 135 kW (3.51 bar) | 170 kW (3.64 bar) | 122 kW (3.11 bar) |
-| Brake power | 414 kW | 502 kW | 459 kW |
-| Published less simulated | 149 kW | 178 kW | 82 kW |
+| Brake power | 415 kW | 502 kW | 459 kW |
+| Published less simulated | 148 kW | 178 kW | 82 kW |
 | Cylinder wall heat, share of the fuel | 9.1 % | 9.4 % | 9.8 % |
-| Volumetric efficiency | 1.02 | 1.01 | 1.08 |
+| Volumetric efficiency | 1.03 | 1.01 | 1.08 |
 | Brake power gained with adiabatic walls | 65 kW | 3 kW (it fills worse) | 66 kW |
 
 - **Friction**: the published evidence found does not justify lowering it. Blair's correlation for petrol engines
@@ -543,11 +543,13 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
   +8 to +16 and -22 to -23 kW. The ×1.4 and the 480 K walls have no racing source.
 - **Pipe resolution** is not the main limit either. With 8, 16 or 32 segments per runner instead of
-  4 the CA2006 gives 419 / 424 / 428 kW, the TJ2005 507 / 510 / 514 and the RA121E 461 / 463 / 464.
+  4 the CA2006 gives 420 / 425 / 429 kW, the TJ2005 507 / 510 / 514 and the RA121E 461 / 463 / 464.
+  The published intake valve lift (16 mm; the preset had 14.3), valve diameter and compression
+  ratio of the CA2006 were worth 1 kW.
 - **Consumption** points to filling instead: Cosworth's 2013 CA used 275 g/kWh at full power
   (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
-  17,250 rpm. The 2006 preset gives 307 there, at 12.1 bar; with its own indicated efficiency
-  and friction, but filled for 16.6 bar, it would use about 290. The remaining 5 % may be
+  17,250 rpm. The 2006 preset gives 309 there, at 12.1 bar; with its own indicated efficiency
+  and friction, but filled for 16.6 bar, it would use about 291. The remaining 5 % may be
   the unknown mixture and fuel, or the losses; the rest would be air (an
   inference across two versions of the engine, not a measurement).
 
