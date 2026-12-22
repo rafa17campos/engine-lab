@@ -487,9 +487,9 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 210 N·m @ 1500 (spark 18° after TDC), 232-235 N·m @ 2500-3500, 113 kW @ 5500-6000 |
 | PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 108.6 kW @ 3750 (−1 %, on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−13 %), 81 kW (−8 %) |
-| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 414 kW (−26 %, spark sweep) |
-| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 502 kW (−26 %, spark sweep) |
-| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 459 kW (−15 %, spark sweep) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | ~563 kW @ 19,250 | 414 kW (−26 %) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 502 kW (−26 %) |
+| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 459 kW (−15 %) |
 
 Naturally aspirated road cars land within about ±6 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
@@ -542,6 +542,8 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   its 1D model while the intake valves are shut ([F1 Special, 2009](http://f1-forecast.com/pdf/F1-Files/Honda/F1-SP2_11e.pdf),
   Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
   +8 to +16 and -22 to -23 kW. The ×1.4 and the 480 K walls have no racing source.
+- **Pipe resolution** is not the main limit either. With 8, 16 or 32 segments per runner instead of
+  4 the CA2006 gives 419 / 424 / 428 kW, the TJ2005 507 / 510 / 514 and the RA121E 461 / 463 / 464.
 - **Consumption** points to filling instead: Cosworth's 2013 CA used 275 g/kWh at full power
   (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
   17,250 rpm. The 2006 preset gives 307 there, at 12.1 bar; with its own indicated efficiency
