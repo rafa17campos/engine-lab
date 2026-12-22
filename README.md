@@ -708,7 +708,23 @@ at 5500 rpm:
 | 30 cm / 80 cm (the preset) | 0.97 | 1.08 |
 
 Almost without pipes the two agree within 4 %; with them the one-dimensional model tunes more
-strongly. Which is closer to a real engine is open until it is checked against a measured one.
+strongly.
+
+`cargo run --release --example naca935` runs a measured engine: the 5 x 7 in single of Boden and
+Schecter (NACA TN 935, 1944), at 1600 and 1220 rpm with 21 inlet lengths from 1.1 to 3 m. The note
+gives indicated mean pressure, here a stand-in for the air drawn in, each series over its mean. The
+valve size and rod are scaled off a drawing; lift law, flow coefficient, exhaust pipe and wall
+temperatures are assumed. Nothing was adjusted to fit.
+
+| against the measurements | simulator | one-dimensional |
+|---|---|---|
+| filling by length, 1600 rpm: rms error, correlation | 2.9 %, 0.73 | 3.6 %, 0.75 |
+| filling by length, 1220 rpm | 3.1 %, 0.66 | 4.0 %, 0.60 |
+| pressure swing in the inlet pipe, 1600 rpm (7.0 psi on average) | 1.5 psi, 0.66 | 1.0 psi, 0.96 |
+
+The measured mean pressure itself varies by only 3.5 % rms, so neither model predicts filling much
+better than a constant would. The one-dimensional model follows the pressure wave clearly better
+(12 % too strong on average) but not the filling, so it is no ground for correcting the simulator.
 
 ## Layout
 
