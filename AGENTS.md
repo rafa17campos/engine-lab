@@ -29,6 +29,7 @@ failure.
   `engines/presets.ts`, `ecu.ts`, `calibrate.ts`, `drive.ts` (road test), `engineMap.ts`
   + `roadSim.ts` + `routes.ts` + `performance.ts` (the fast model behind the Routes tab).
 - `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
+- `rust/wave-lab/`: the one-dimensional pipe behind the Pipe waves tab (`src/ui/waves/`). Rust only.
 - `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
@@ -43,6 +44,10 @@ failure.
   Rebuild with `npm run build:wasm`, commit `src/core/wasm/engine_core.wasm`, and check
   with `tests/wasm.test.ts` and `npx tsx scripts/wasm-parity.ts [presets]`
   (`MODE=step|drive|run`).
+- **The wave lab is the exception: Rust only.** Do not port `rust/wave-lab` to TypeScript. Its
+  reference is the exact solutions in `rust/wave-lab/tests` (`cargo test --release` there). It
+  does not feed the engine simulator, the maps or the calibrations, so a change to it needs no
+  `MAP_PHYSICS` bump. `npm run build:wasm` builds it too; commit `src/ui/waves/wave_lab.wasm`.
 - **Physics changes invalidate the learned maps and calibrations.** When a change alters
   what the full model returns, bump `MAP_PHYSICS` in `src/core/engineMap.ts` and describe
   the change in the comment above it. Bump `MAP_PHYSICS_NO_TURBO` as well if
