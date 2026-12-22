@@ -7,7 +7,7 @@
 //! Angles in crank degrees, 0 at firing top dead centre, as in the engine simulator; valve lift
 //! law and areas, slider-crank, Wiebe burn and Woschni wall heat are the engine simulator's too.
 
-use crate::pipe::{End, Flux, Pipe, State, R_AIR};
+use crate::pipe::{conductivity, viscosity, End, Pipe, Rates, State, Wall, R_AIR};
 use std::f64::consts::{FRAC_PI_4, PI};
 
 /// Largest step, crank degrees (the burn and the valves have to be followed as well).
@@ -30,6 +30,23 @@ pub struct Duct {
     pub length: f64,
     pub diameter: f64,
     pub cells: usize,
+    pub wall: Wall,
+}
+
+/// Heat the incoming charge picks up in the port of the head: Zapf's correlation for flow into the
+/// cylinder, Nu = 0.214 Re^0.68 (1 - 0.765 lift/diameter), as in the engine simulator.
+#[derive(Clone, Copy, Debug)]
+pub struct Port {
+    /// Length per valve, m, and wall temperature, K.
+    pub length: f64,
+    pub temperature: f64,
+}
+
+/// Cylinder walls: temperature, K, and a factor on Woschni's heat.
+#[derive(Clone, Copy, Debug)]
+pub struct CylinderWall {
+    pub temperature: f64,
+    pub factor: f64,
 }
 
 /// Wiebe burn. The heat follows the air of the previous cycle: `heat_per_air` J per kg of it.
@@ -58,8 +75,9 @@ pub struct EngineSpec {
     pub t0: f64,
     /// None: motored.
     pub burn: Option<Burn>,
-    /// Woschni wall heat at this wall temperature, K. None: adiabatic.
-    pub wall: Option<f64>,
+    /// None: adiabatic.
+    pub wall: Option<CylinderWall>,
+    pub port: Option<Port>,
     pub rpm: f64,
 }
 
@@ -76,10 +94,12 @@ pub struct Cycle {
     pub mouth_out: f64,
     /// Total enthalpy in at the intake mouth less that out at the exhaust mouth, J.
     pub enthalpy: f64,
-    /// Work on the piston, heat of the burn, heat to the walls, J.
+    /// Work on the piston, heat of the burn, heat to the cylinder walls (less what the port gives
+    /// back to the charge) and to the pipes' walls, J.
     pub work: f64,
     pub burned: f64,
     pub wall: f64,
+    pub pipe_heat: f64,
     pub peak_pressure: f64,
 }
 
@@ -109,18 +129,24 @@ struct Slope {
     work: f64,
     burned: f64,
     wall: f64,
+    pipe_heat: f64,
 }
 
 impl Valve {
-    /// Effective area, m^2, `d` degrees after it opens: sin^1.5 lift, curtain or throat.
-    fn area(&self, d: f64) -> f64 {
+    /// Lift, m, `d` degrees after it opens: sin^1.5.
+    fn lift(&self, d: f64) -> f64 {
         let d = d.rem_euclid(720.0);
         let duration = self.open + 180.0 + self.close;
         if d >= duration {
             return 0.0;
         }
         let s = (PI * d / duration).sin().max(0.0);
-        let curtain = PI * self.diameter * self.max_lift * s * s.sqrt();
+        self.max_lift * s * s.sqrt()
+    }
+
+    /// Effective area, m^2: curtain or throat.
+    fn area(&self, d: f64) -> f64 {
+        let curtain = PI * self.diameter * self.lift(d);
         let throat = 0.85 * FRAC_PI_4 * self.diameter * self.diameter;
         self.count * self.cd * curtain.min(throat)
     }
@@ -166,7 +192,11 @@ impl Engine {
     pub fn new(spec: EngineSpec) -> Self {
         let air = State { rho: spec.p0 / (R_AIR * spec.t0), u: 0.0, p: spec.p0 };
         let open = End::Open { p: spec.p0, t: spec.t0 };
-        let pipe = |d: Duct, left: End, right: End| Pipe::new(d.length, d.cells, spec.gamma, left, right, move |_| d.area(), |_| air);
+        let pipe = |d: Duct, left: End, right: End| {
+            let mut p = Pipe::new(d.length, d.cells, spec.gamma, left, right, move |_| d.area(), |_| air);
+            p.wall = d.wall;
+            p
+        };
         let v = spec.volume(-180.0);
         Engine {
             intake: pipe(spec.intake, open, End::Closed),
@@ -202,7 +232,7 @@ impl Engine {
     /// Heat to the walls, W (Woschni).
     fn wall_heat(&self, p: f64, t: f64) -> f64 {
         let s = &self.spec;
-        let Some(tw) = s.wall else { return 0.0 };
+        let Some(wall) = s.wall else { return 0.0 };
         let v = s.volume(self.angle);
         let piston_speed = 2.0 * s.stroke * s.rpm / 60.0;
         let shut = s.intake_area(self.angle) == 0.0 && s.exhaust_area(self.angle) == 0.0;
@@ -213,7 +243,25 @@ impl Engine {
             w += 3.24e-3 * s.swept() * ti / (pi * vi) * (p - motored).max(0.0);
         }
         let h = 3.26 * s.bore.powf(-0.2) * (p / 1000.0).powf(0.8) * t.powf(-0.55) * w.powf(0.8);
-        h * (2.0 * FRAC_PI_4 * s.bore * s.bore + 4.0 * v / s.bore) * (t - tw)
+        wall.factor * h * (2.0 * FRAC_PI_4 * s.bore * s.bore + 4.0 * v / s.bore) * (t - wall.temperature)
+    }
+
+    /// Heat from the port to the charge going in at `flow` kg/s, W.
+    fn port_heat(&self, flow: f64) -> f64 {
+        let s = &self.spec;
+        let Some(port) = s.port else { return 0.0 };
+        if flow <= 0.0 {
+            return 0.0; // the engine simulator heats the port's gas both ways; here only the charge
+        }
+        let v = &s.intake_valve;
+        let t = self.intake.temperature(self.intake.cells() - 1);
+        let reynolds = 4.0 * flow / (v.count * PI * v.diameter * viscosity(t));
+        let lift = v.lift(self.angle - 360.0 + v.open);
+        let nusselt = 0.214 * reynolds.powf(0.68) * (1.0 - 0.765 * lift / v.diameter);
+        let area = v.count * PI * v.diameter * port.length;
+        // The gas cannot leave hotter than the wall.
+        let ntu = nusselt * conductivity(t) / v.diameter * area / (flow * s.gamma / (s.gamma - 1.0) * R_AIR);
+        flow * s.gamma / (s.gamma - 1.0) * R_AIR * (port.temperature - t) * (1.0 - (-ntu).exp())
     }
 
     fn burn_rate(&self) -> f64 {
@@ -226,26 +274,27 @@ impl Engine {
     }
 
     /// Everything's slope in time, from the fluxes at the ends of the pipes.
-    fn slope(&self, inlet: &[Flux; 2], outlet: &[Flux; 2]) -> Slope {
+    fn slope(&self, inlet: &Rates, outlet: &Rates) -> Slope {
         let s = &self.spec;
         let (ai, ae) = (s.intake.area(), s.exhaust.area());
         let (p, t) = self.cylinder();
         let speed = 6.0 * s.rpm; // degrees per second
         let work = p * s.volume_slope(self.angle) * speed;
         let burned = self.burn_rate() * speed;
-        let wall = self.wall_heat(p, t);
-        let (air, exhaust) = (inlet[1][0] * ai, outlet[0][0] * ae);
+        let (air, exhaust) = (inlet.right[0] * ai, outlet.left[0] * ae);
+        let wall = self.wall_heat(p, t) - self.port_heat(air);
         Slope {
             mass: air - exhaust,
-            energy: inlet[1][2] * ai - outlet[0][2] * ae - work + burned - wall,
+            energy: inlet.right[2] * ai - outlet.left[2] * ae - work + burned - wall,
             air,
             exhaust,
-            mouth_in: inlet[0][0] * ai,
-            mouth_out: outlet[1][0] * ae,
-            enthalpy: inlet[0][2] * ai - outlet[1][2] * ae,
+            mouth_in: inlet.left[0] * ai,
+            mouth_out: outlet.right[0] * ae,
+            enthalpy: inlet.left[2] * ai - outlet.right[2] * ae,
             work,
             burned,
             wall,
+            pipe_heat: inlet.heat + outlet.heat,
         }
     }
 
@@ -266,7 +315,7 @@ impl Engine {
 
         self.set_valves();
         let (ri, re) = (self.intake.rates(), self.exhaust.rates());
-        let a = self.slope(&[ri.left, ri.right], &[re.left, re.right]);
+        let a = self.slope(&ri, &re);
         self.intake.predict(&ri, dt);
         self.exhaust.predict(&re, dt);
         self.mass += dt * a.mass;
@@ -275,7 +324,7 @@ impl Engine {
 
         self.set_valves();
         let (ri, re) = (self.intake.rates(), self.exhaust.rates());
-        let b = self.slope(&[ri.left, ri.right], &[re.left, re.right]);
+        let b = self.slope(&ri, &re);
         self.intake.correct(&before_in, &ri, dt);
         self.exhaust.correct(&before_ex, &re, dt);
         self.mass = 0.5 * (mass + self.mass + dt * b.mass);
@@ -290,6 +339,7 @@ impl Engine {
         c.work += half * (a.work + b.work);
         c.burned += half * (a.burned + b.burned);
         c.wall += half * (a.wall + b.wall);
+        c.pipe_heat += half * (a.pipe_heat + b.pipe_heat);
         let (p, t) = self.cylinder();
         c.peak_pressure = c.peak_pressure.max(p);
         if self.spec.intake_area(start) > 0.0 && self.spec.intake_area(self.angle) == 0.0 {

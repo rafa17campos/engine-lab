@@ -1,7 +1,7 @@
 //! The valve and the cylinder against exact results and balances.
 
-use wave_lab::cylinder::{Burn, Cycle, Duct, Engine, EngineSpec, Valve};
-use wave_lab::pipe::{End, Pipe, State, R_AIR};
+use wave_lab::cylinder::{Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Port, Valve};
+use wave_lab::pipe::{wall_flux, End, Pipe, State, Wall, R_AIR};
 
 const G: f64 = 1.35;
 const P0: f64 = 101325.0;
@@ -19,13 +19,14 @@ fn spec() -> EngineSpec {
         compression: 9.0,
         intake_valve: Valve { count: 1.0, diameter: 0.041, max_lift: 0.0095, open: 30.0, close: 65.0, cd: 0.65 },
         exhaust_valve: Valve { count: 1.0, diameter: 0.035, max_lift: 0.009, open: 65.0, close: 30.0, cd: 0.65 },
-        intake: Duct { length: 0.3, diameter: 0.034, cells: 30 },
-        exhaust: Duct { length: 0.8, diameter: 0.038, cells: 80 },
+        intake: Duct { length: 0.3, diameter: 0.034, cells: 30, wall: Wall { friction: 0.02, ..Wall::default() } },
+        exhaust: Duct { length: 0.8, diameter: 0.038, cells: 80, wall: Wall { friction: 0.02, temperature: Some(600.0), heat_factor: 1.0 } },
         gamma: G,
         p0: P0,
         t0: T0,
         burn: Some(Burn { start: -14.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.5e6 }),
-        wall: Some(480.0),
+        wall: Some(CylinderWall { temperature: 480.0, factor: 1.4 }),
+        port: Some(Port { length: 0.1, temperature: 400.0 }),
         rpm: 5000.0,
     }
 }
@@ -126,7 +127,7 @@ fn keeps_mass_and_energy() {
         let c = e.cycle().unwrap();
         let (m1, e1) = e.totals();
         assert!((m1 - m0 - (c.mouth_in - c.mouth_out)).abs() < 1e-11 * m0, "mass");
-        assert!((e1 - e0 - (c.enthalpy + c.burned - c.work - c.wall)).abs() < 1e-9 * c.burned, "energy");
+        assert!((e1 - e0 - (c.enthalpy + c.burned - c.work - c.wall - c.pipe_heat)).abs() < 1e-9 * c.burned, "energy");
     }
 }
 
@@ -141,9 +142,10 @@ fn slow_engine_fills_its_swept_volume() {
     }
     s.burn = None;
     s.wall = None;
+    s.port = None;
     s.rpm = 60.0;
-    s.intake = Duct { length: 0.1, diameter: 0.034, cells: 8 };
-    s.exhaust = Duct { length: 0.1, diameter: 0.038, cells: 8 };
+    s.intake = Duct { length: 0.1, diameter: 0.034, cells: 8, wall: Wall::default() };
+    s.exhaust = Duct { length: 0.1, diameter: 0.038, cells: 8, wall: Wall::default() };
     let mut e = Engine::new(s);
     let (c, _, _) = e.settle(1e-4, 8).unwrap();
     close(c.filling, 1.0, 5e-3, "filling");
@@ -161,4 +163,39 @@ fn filling_does_not_hang_on_the_grid() {
         c.filling
     };
     close(fill(1), fill(2), 0.01, "filling");
+}
+
+/// Steady flow through a rough pipe without heat: Fanno's relation between two sections.
+#[test]
+fn friction_follows_fanno() {
+    let (d, f) = (0.03_f64, 0.02);
+    for p in [1.1 * P0, 1.6 * P0] {
+        let area = std::f64::consts::FRAC_PI_4 * d * d;
+        let mut pipe = Pipe::new(1.0, 100, G, End::Open { p, t: T0 }, End::Open { p: P0, t: T0 }, |_| area, |_| State { rho: P0 / (R_AIR * T0), u: 0.0, p: P0 });
+        pipe.wall.friction = f;
+        pipe.advance(0.5);
+        // f L / D left to the sonic section.
+        let to_sonic = |i: usize| {
+            let s = pipe.state(i);
+            let m2 = s.u * s.u * s.rho / (G * s.p);
+            (1.0 - m2) / (G * m2) + (G + 1.0) / (2.0 * G) * ((G + 1.0) * m2 / (2.0 + (G - 1.0) * m2)).ln()
+        };
+        close(to_sonic(10) - to_sonic(90), f * 0.8 / d, 5e-3, "f L / D");
+    }
+}
+
+/// Steady flow through a hot pipe: the gas gains what the wall gives, by the correlation.
+#[test]
+fn wall_heat_warms_the_flow() {
+    let d = 0.03_f64;
+    let area = std::f64::consts::FRAC_PI_4 * d * d;
+    let mut pipe = Pipe::new(1.0, 100, G, End::Open { p: 1.1 * P0, t: T0 }, End::Open { p: P0, t: T0 }, |_| area, |_| State { rho: P0 / (R_AIR * T0), u: 0.0, p: P0 });
+    pipe.wall = Wall { friction: 0.02, temperature: Some(600.0), heat_factor: 1.0 };
+    pipe.advance(0.5);
+    let cp = G / (G - 1.0) * R_AIR;
+    let total = |i: usize| cp * pipe.temperature(i) + 0.5 * pipe.state(i).u.powi(2);
+    let flow = pipe.state(50).rho * pipe.state(50).u * area;
+    let given: f64 = (10..90).map(|i| -0.5 * (wall_flux(&pipe.state(i), d, 600.0) + wall_flux(&pipe.state(i + 1), d, 600.0)) * std::f64::consts::PI * d * pipe.dx).sum();
+    assert!(total(90) - total(10) > 10.0 * cp, "it does warm up");
+    close(flow * (total(90) - total(10)), given, 5e-3, "heat");
 }

@@ -685,17 +685,30 @@ exact solutions (Sod's shock tube, the quarter- and half-wave notes of a pipe, r
 a wall, at an open end and at a change of section, the speed of a strong pulse, mass and energy kept
 to round-off).
 
-Left out: wall friction and heat, bends, junctions, the end correction of an open mouth, and
-sudden steps of section (a change has to span several cells).
+Left out: bends, junctions, the end correction of an open mouth, and sudden steps of section (a
+change has to span several cells). The tab's pipe has no wall friction or heat.
 
 `cylinder.rs` puts a cylinder between an intake and an exhaust pipe (not in the app yet). The
-valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn and Woschni
-wall heat are the simulator's, with one perfect gas for air and burned gas. The tests check it
-against steady nozzle flow both ways, the isentrope of a sealed cylinder, the filling of a very
-slow engine (its swept volume), and the mass and energy balances of a cycle.
-`cargo run --release --example sr500` prints the filling of the Yamaha SR500 preset by speed. Its
-peak is well above the simulator's; until pipe friction and heat are in and it has been checked
-against a measured engine, that says nothing about which of the two is right.
+valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn, Woschni
+wall heat, port heat (Zapf) and pipe friction are the simulator's, and the exhaust pipe loses heat
+by plain Dittus-Boelter. One perfect gas stands for air and burned gas, and fuel vapour takes no
+room. The tests check it against steady nozzle flow both ways, Fanno's flow with friction, the
+heating of a steady flow, the isentrope of a sealed cylinder, the filling of a very slow engine
+(its swept volume), and the mass and energy balances of a cycle.
+
+`cargo run --release --example sr500` prints the filling of the Yamaha SR500 preset by speed as
+each loss is added. With the pipes open to the air (in the simulator, 50 L volumes at both ends),
+at 5500 rpm:
+
+| intake / exhaust pipe | simulator | one-dimensional |
+|---|---|---|
+| 5 cm / 5 cm | 0.84 | 0.87 |
+| 30 cm / 5 cm | 0.96 | 1.04 |
+| 5 cm / 80 cm | 0.86 | 0.93 |
+| 30 cm / 80 cm (the preset) | 0.97 | 1.08 |
+
+Almost without pipes the two agree within 4 %; with them the one-dimensional model tunes more
+strongly. Which is closer to a real engine is open until it is checked against a measured one.
 
 ## Layout
 
