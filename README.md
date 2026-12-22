@@ -731,6 +731,30 @@ The measured mean pressure itself varies by only 3.5 % rms, so neither model pre
 better than a constant would. The one-dimensional model follows the pressure wave clearly better
 (12 % too strong on average) but not the filling, so it is no ground for correcting the simulator.
 
+`cargo run --release --example osu2006` runs a modern one: the 495 cc four-valve research single of
+Mariucci's thesis (*An Experimental and Computational Investigation of the Effect of Primary Intake
+Runner Geometry on the Performance of a Single Cylinder Engine*, The Ohio State University, 2006),
+one cylinder of a Jaguar 3.0 V6, at full pedal and 18 speeds from 1500 to 5500 rpm. Here the air was
+measured (fuel flow times air-fuel ratio): 81 to 111 % of the swept volume. Geometry and valve timing
+are the thesis's; the valve sizes are those sold for the Ford engine of the same bore and stroke;
+lift law, flow coefficient, cylinder wall temperature and the end of the exhaust are assumed.
+Nothing was adjusted to fit. The simulator was given the same figures, with 100 L volumes at both ends.
+
+| against the measurements | simulator | one-dimensional |
+|---|---|---|
+| mean filling (measured 96.3 %) | 97.5 % | 104.7 % |
+| rms error, points of filling | 4.7 | 8.9 |
+| rms error of the shape (each curve over its mean; a constant would give 8.8 %) | 4.7 % | 3.1 % |
+| correlation | 0.85 | 0.94 |
+| pressure swing in the runner at 3000, 3750, 4750 rpm (measured 0.46, 0.62, 0.79 bar) | 0.42, 0.60, 0.68 | 0.49, 0.62, 0.81 |
+
+So the one-dimensional model follows the ups and downs with speed better, and the simulator gets the
+amount of air better: the other reads 9 % too much, and why is not known. Its correlation stays
+between 0.90 and 0.96 with other flow coefficients (0.55, 0.75), friction, wall heat or exhaust
+lengths, and the excess between 6 and 10 %. With 16 segments a runner instead of 4 the simulator
+itself reaches 3.1 % and 0.94 with a mean of 98.1 %: on this engine, what it lacks is finer pipes, not
+another model.
+
 Filling of the naturally aspirated presets at full pedal, simulator / one-dimensional:
 
 | preset | rpm: simulator / one-dimensional |
