@@ -240,11 +240,11 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip up to the maximum speed its maker allows (damage past it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
-  from 2.03 bar at 2000 to 1.05 at 4800: 382 N·m at 1500, 451 at 2000, 121 kW (164 PS) at
-  3500 (the calibration within stock limits gives 433 N·m and 117 kW, 159 PS), against
+  from 2.17 bar at 2000 to 1.12 at 4800: 394 N·m at 1500, 483 at 2000, 132 kW (180 PS) at
+  4500 (the calibration within stock limits gives 433 N·m and 125 kW, 171 PS), against
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
-  rpm, which this wheel's map needs about 570 m/s for: the 520 m/s here is the measured
-  map's top speed line, not a maker's figure, and the real wheel's limit is not public (see
+  rpm, which this wheel's map needs about 570 m/s for, past the 530 m/s Garrett allows the
+  GT1749V the map was measured on; the real engine's own compressor map is not public (see
   the limitations). The model's cylinders also fill 6-11 % better than a measured diesel's
   (calibration section), so on a real engine these boosts would give less. While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
@@ -433,8 +433,10 @@ and that a stock engine lands in the range of real naturally aspirated engines
   not before. Left out. Most of what that air did was through the residual-gas estimate,
   since measured against the cylinder's own burned gas instead of the plenum's.
 - Friction (Chen-Flynn) and Woschni are calibrated on road engines and extrapolated
-  to 20,000 rpm for the Formula 1 presets; with the lumped runners missing much of
-  their wave tuning, those land 14-28 % below their published power.
+  to 20,000 rpm for the Formula 1 presets, which land 15-26 % below their published
+  power. The friction it gives there agrees with the published racing figures closest to a
+  like-for-like comparison, so it was left alone. No measured heat loss of these engines was
+  found to check Woschni against (see "Formula 1: friction and wall heat" below).
 - Exhaust ports, manifold and downpipe lose heat by Dittus-Boelter convection to
   fixed wall temperatures, scaled by 0.6 to match measured exhaust temperatures
   (about 9 % of the fuel energy). Port injection cools the air upstream of the
@@ -503,11 +505,49 @@ variable geometry) holds 0.9 bar to the rev limit.
 The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
 1250 rpm it is still spooling (0.72 of its 1.2 bar), as the real engine is. The
 single and the motorcycle are 5-13 % low where their unknown pipe geometry and the
-lumped wave model matter most. The Formula 1 engines are well short: their figures
-depend on strong intake and exhaust wave tuning the lumped runners only partly
-reproduce, and friction and heat transfer are extrapolated far beyond the road engines
-they were fitted to. Valve sizes, cam timing and pipes are not published for most of
-these engines; the presets use typical values.
+lumped wave model matter most. The Formula 1 engines are well short, mostly, it appears
+(below), for want of air. Their figures depend on strong intake and exhaust wave tuning the lumped runners only partly
+reproduce. Most of their valve sizes, cam timing and pipes are not published; the presets
+use typical values.
+
+### Formula 1: friction and wall heat
+
+Where the fuel energy goes at full load at the published power peak (99 kPa, 25 °C):
+
+| | CA2006, 19,250 rpm | TJ2005, 18,750 rpm | RA121E, 13,500 rpm |
+|---|---|---|---|
+| Mean piston speed | 25.5 m/s | 26.4 m/s | 22.3 m/s |
+| Gross indicated power | 587 kW | 714 kW | 611 kW |
+| Pumping | 37 kW (0.97 bar) | 41 kW (0.88 bar) | 30 kW (0.77 bar) |
+| Friction | 135 kW (3.51 bar) | 170 kW (3.64 bar) | 122 kW (3.11 bar) |
+| Brake power | 414 kW | 502 kW | 459 kW |
+| Published less simulated | 149 kW | 178 kW | 82 kW |
+| Cylinder wall heat, share of the fuel | 9.1 % | 9.4 % | 9.8 % |
+| Volumetric efficiency | 1.02 | 1.01 | 1.08 |
+| Brake power gained with adiabatic walls | 65 kW | 3 kW (it fills worse) | 66 kW |
+
+- **Friction**: the published evidence found does not justify lowering it. Blair's correlation for petrol engines
+  with plain bearings (1 bar + 0.105 bar per m/s of piston speed; *Design and Simulation of
+  Four-Stroke Engines*, 1999, as [tabulated here](https://hpwizard.com/fmep.html)) gives
+  3.7 / 3.8 / 3.3 bar, 4-8 % above the model. His
+  [MotoGP example](http://www.profblairandassociates.com/pdfs/Back_to_basics.pdf) at
+  16,100 rpm and 25 m/s has 3.26 bar; the preset constants give 3.4-3.5 there. Lower figures
+  exist: [Taylor (SAE 2002-01-3355)](https://www.eng.auburn.edu/~jacksr7/SAE2002013355.pdf)
+  adds up 65 kW for a 3.0 V10 at 18,000 rpm (1.4 bar), which he calls a very rough analysis,
+  of pistons, bearings and valve train only: no oil, scavenge or water pumps. Even that
+  figure would leave the CA2006 some 70 kW short.
+- **Wall heat**: no measured heat rejection of these engines was found, nor a check of
+  Woschni (or Hohenberg or Annand) at these speeds. The one published hint points the other
+  way: to match the exhaust pressure of its V10, Honda doubled the cylinder heat transfer of
+  its 1D model while the intake valves are shut ([F1 Special, 2009](http://f1-forecast.com/pdf/F1-Files/Honda/F1-SP2_11e.pdf),
+  Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
+  +8 to +16 and -22 to -23 kW. The ×1.4 and the 480 K walls have no racing source.
+- **Consumption** points to filling instead: Cosworth's 2013 CA used 275 g/kWh at full power
+  (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
+  17,250 rpm. The 2006 preset gives 307 there, at 12.1 bar; with its own indicated efficiency
+  and friction, but filled for 16.6 bar, it would use about 290. The remaining 5 % may be
+  the unknown mixture and fuel, or the losses; the rest would be air (an
+  inference across two versions of the engine, not a measurement).
 
 ### A measured diesel
 

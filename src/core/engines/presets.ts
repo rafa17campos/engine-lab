@@ -245,6 +245,11 @@ export const PSA_DW10CTED4: EngineConfig = {
  * Formula 1 engines. One throttle and one collector stand in for the individual throttle
  * barrels and the two banks, so the bore of each is the equivalent of all of them together.
  * Racing fuel, pneumatic valve springs, no aftertreatment.
+ * Friction is the road presets' Chen-Flynn: at 22-26 m/s of mean piston speed it gives
+ * 3.1-3.6 bar, 4-7 % under Blair's correlation for petrol engines with plain bearings
+ * (1 bar + 0.105 bar per m/s; Design and Simulation of Four-Stroke Engines, 1999).
+ * The wall heat multiplier (road engines) and the 480 K walls have no racing source: no
+ * measured heat rejection of these engines was found (see the README).
  */
 const f1 = {
   ...base,
