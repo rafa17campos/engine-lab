@@ -9,7 +9,7 @@
 //! the lift law, the flow coefficient, the exhaust pipe, wall temperatures. The inlet length is
 //! read as valve to mouth (the shortest, 6 in, is the port).
 
-use wave_lab::cylinder::{Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Port, Valve};
+use wave_lab::cylinder::{Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Far, Port, Valve};
 use wave_lab::pipe::Wall;
 
 const INCH: f64 = 0.0254;
@@ -31,6 +31,8 @@ fn main() {
             let length = inches * INCH + extra;
             let valve = |lift: f64| Valve { count: 2.0, diameter: 1.95 * INCH, max_lift: lift * INCH, open: 25.0, close: 25.0, cd };
             let mut e = Engine::new(EngineSpec {
+                offsets: vec![0.0],
+                banks: None,
                 bore: 5.0 * INCH,
                 stroke: 7.0 * INCH,
                 rod: 11.8 * INCH,
@@ -42,8 +44,8 @@ fn main() {
                 gamma: 1.35,
                 p0: 101325.0,
                 t0: 298.15,
-                inlet: (101325.0, 298.15),
-                outlet: (101325.0, 298.15),
+                inlet: Far::Fixed(101325.0, 298.15),
+                outlet: Far::Fixed(101325.0, 298.15),
                 burn: Some(Burn { start: -20.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.9e6 }),
                 wall: Some(CylinderWall { temperature: 450.0, factor: 1.4 }),
                 port: Some(Port { length: 0.1, temperature: 400.0 }),
@@ -51,12 +53,12 @@ fn main() {
             });
             let Some((c, _, settled)) = e.settle(1e-3, 80) else { continue };
             // One more cycle, watching the pressure 5 in from the valve (the indicator's place).
-            let tap = e.intake.cells() - 1 - (5.0 * INCH / e.intake.dx) as usize;
+            let tap = e.intake(0).cells() - 1 - (5.0 * INCH / e.intake(0).dx) as usize;
             let (mut low, mut high) = (f64::MAX, f64::MIN);
             let from = e.angle;
             for d in 1..=720 {
                 e.advance(from + d as f64, &mut Cycle::default());
-                let p = e.intake.state(tap).p;
+                let p = e.intake(0).state(tap).p;
                 low = low.min(p);
                 high = high.max(p);
             }

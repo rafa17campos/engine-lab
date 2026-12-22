@@ -6,7 +6,7 @@ import { LineChart, Series } from '../charts/LineChart';
 import { deg, num } from '../format';
 import { engineFigures, EngineRun, unfit } from './waveLab';
 
-/** The operating point on screen, run again with one-dimensional pipes (singles only). */
+/** The operating point on screen, run again with one-dimensional pipes. */
 export function WaveCheck({ config, result }: { config: EngineConfig; result: CycleResult }) {
   const { t } = useTranslation();
   const [state, setState] = useState<{ of: CycleResult; run: EngineRun | null | 'busy' } | null>(null);

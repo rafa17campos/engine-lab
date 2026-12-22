@@ -1,9 +1,11 @@
 /**
- * The wave lab's Rust core (rust/wave-lab): one-dimensional gas dynamics of a pipe, and of a
- * cylinder between two. There is no TypeScript version of it, and nothing it gives reaches the
+ * The wave lab's Rust core (rust/wave-lab): one-dimensional gas dynamics of a pipe, and of an
+ * engine's cylinders with their pipes. There is no TypeScript version of it, and nothing it gives reaches the
  * engine simulator.
  */
 import { EngineConfig, ValveSpec } from '../../core/config';
+import { orificeMassFlow } from '../../core/flow';
+import { cylinderBanks, firingOffsets, hasBanks } from '../../core/layout';
 import { CycleResult } from '../../core/simulator';
 
 interface Exports {
@@ -54,13 +56,16 @@ const HALF_WIDTH = 0.12;
 
 export const soundSpeed = (gas: GasId) => Math.sqrt(GASES[gas].gamma * R_AIR * GASES[gas].t);
 
-/** One operating point of the cylinder with its two pipes. Pressures in Pa. */
+/** One operating point of an engine with one-dimensional pipes. Pressures in Pa. */
 export interface EngineRun {
   filling: number;
   imep: number;
   cycles: number;
   settled: boolean;
-  /** Crank degrees, -180 to 540, and the pressures there: pipes next to the valves, cylinder. */
+  /** Means over the cycle. */
+  plenum: number;
+  collector: number;
+  /** Crank degrees, -180 to 540, and the pressures there in cylinder 1: pipes next to the valves, cylinder. */
   theta: number[];
   intake: number[];
   exhaust: number[];
@@ -73,12 +78,16 @@ export interface WaveLab {
 }
 
 const TRACE = 721;
-/** As in the simulator: Darcy friction factor and temperature of the exhaust runner's wall (K). */
-const FRICTION = 0.02, EXHAUST_WALL = 600;
+const HEADER = 6;
+const MAX_CYLINDERS = 16, FIGURES = 46 + 2 * MAX_CYLINDERS;
+/** As in the simulator: Darcy friction factor, temperature of the exhaust runner's wall (K), and the banks' collectors and downpipes. */
+const FRICTION = 0.02, EXHAUST_WALL = 600, BANK_SHARE = 0.25, DOWNPIPE_LENGTH = 0.4;
+/** The one-dimensional model's gas (engine_of in lib.rs). */
+const GAMMA = 1.35;
 
-/** Why the one-dimensional cylinder cannot do this engine, or null if it can. */
+/** Why the one-dimensional model cannot do this engine, or null if it can. */
 export function unfit(c: EngineConfig): 'cylinders' | 'turbo' | 'diesel' | 'egr' | 'runners' | null {
-  if (c.cylinders.count !== 1) return 'cylinders';
+  if (c.cylinders.count > MAX_CYLINDERS) return 'cylinders';
   if (c.turbo?.enabled) return 'turbo';
   if (c.fuel.id === 'diesel') return 'diesel';
   if (c.egr && c.egr.opening > 0) return 'egr';
@@ -86,28 +95,43 @@ export function unfit(c: EngineConfig): 'cylinders' | 'turbo' | 'diesel' | 'egr'
   return null;
 }
 
+/** Orifice that lets `flow` (kg/s) through between two pressures, `most` at the largest (m^2). */
+const orificeArea = (flow: number, pUp: number, tUp: number, pDown: number, most: number) =>
+  Math.min(pUp > pDown ? flow / orificeMassFlow(1, pUp, tUp, R_AIR, GAMMA, pDown) : Infinity, most);
+
 /**
- * The simulator's operating point as figures for `engine` (order: engine_of in lib.rs). The pipes
- * end in the plenum and the collector at the mean pressure and temperature the simulator found
- * there; the burn, its angle and its heat are the simulator's too, so only the pipes differ.
+ * The simulator's operating point as figures for `engine` (order: engine_of in lib.rs). The burn,
+ * its angle and its heat are the simulator's, and so are the plenum and the collectors; one
+ * orifice stands for all there is before the plenum (filter, throttle) and another for all after
+ * the collector (catalyst, tailpipe), each with the drop the simulator found at its mean flow.
  */
 export function engineFigures(c: EngineConfig, r: CycleResult): number[] {
-  const valve = (v: ValveSpec) => [v.count, v.diameter, v.maxLift, v.open, v.close, v.cd];
-  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const n = c.cylinders.count;
+  // Cam phasers: the intake cam advances, the exhaust one retards.
+  const advance = r.ecu?.camIntake ?? 0, retard = r.ecu?.camExhaust ?? 0;
+  const valve = (v: ValveSpec, earlier: number) => [v.count, v.diameter, v.maxLift, v.open + earlier, v.close - earlier, v.cd];
   // Without enough air part of the fuel stays unburned.
   const burned = c.combustion.efficiency * Math.min(1, r.emissions.lambda);
-  return [
+  const inD = c.intake.runnerDiameter ?? 0.04, exD = c.exhaust.runnerDiameter ?? 0.035;
+  const { pressure: p0, temperature: t0 } = c.ambient;
+  const back = r.trace!.exhaustPressure.reduce((a, b) => a + b, 0) / r.trace!.exhaustPressure.length;
+  const perSecond = r.rpm / 120;
+  const most = 10 * n * (Math.PI / 4) * Math.max(inD, exD) ** 2;
+  const banked = hasBanks(c);
+  const figures = [
     c.cylinders.bore, c.cylinders.stroke, c.cylinders.rodLength, c.cylinders.compressionRatio,
-    ...valve(c.intakeValve), ...valve(c.exhaustValve),
-    c.intake.runnerLength ?? 0, c.intake.runnerDiameter ?? 0.04, FRICTION, 0,
-    c.exhaust.runnerLength ?? 0, c.exhaust.runnerDiameter ?? 0.035, FRICTION, EXHAUST_WALL,
-    c.ambient.pressure, c.ambient.temperature,
-    r.meanIntakePressure, r.meanIntakeTemperature,
-    mean(r.trace!.exhaustPressure), r.meanExhaustTemperature,
+    ...valve(c.intakeValve, advance), ...valve(c.exhaustValve, -retard),
+    c.intake.runnerLength ?? 0, inD, FRICTION, 0,
+    c.exhaust.runnerLength ?? 0, exD, FRICTION, EXHAUST_WALL,
+    p0, t0,
+    c.intake.plenumVolume, orificeArea(r.airPerCycle * perSecond, p0, t0, r.meanIntakePressure, most), r.meanIntakePressure, r.meanIntakeTemperature,
+    c.exhaust.plenumVolume, orificeArea((r.airPerCycle + r.fuelPerCycle) * perSecond, back, r.meanExhaustTemperature, p0, most), back, r.meanExhaustTemperature,
+    DOWNPIPE_LENGTH, c.exhaust.tailpipeDiameter, banked ? BANK_SHARE : 0,
     r.sparkAngle, r.burnDuration, c.combustion.wiebeA, c.combustion.wiebeM, (r.fuelPerCycle * r.lhv * burned) / r.airPerCycle,
     c.heatTransfer.wallTemperature, c.heatTransfer.model === 'woschni' ? c.heatTransfer.multiplier : 0,
-    r.rpm,
+    r.rpm, n, ...firingOffsets(c), ...cylinderBanks(c),
   ];
+  return [...figures, ...new Array<number>(Math.max(0, FIGURES - figures.length)).fill(0)];
 }
 
 export async function loadWaveLab(module: BufferSource | Response | Promise<Response>): Promise<WaveLab> {
@@ -120,12 +144,13 @@ export async function loadWaveLab(module: BufferSource | Response | Promise<Resp
     return { cells: CELLS, frames: FRAMES, duration: s.duration, c0: soundSpeed(s.gas), p: new Float32Array(w.memory.buffer, w.out_ptr(), n).slice() };
   };
   const engine = (figures: number[]): EngineRun | null => {
+    if (figures.length !== FIGURES) return null;
     new Float64Array(w.memory.buffer, w.in_ptr(), figures.length).set(figures);
     const n = w.engine_run();
-    if (n !== 4 + 3 * TRACE) return null;
+    if (n !== HEADER + 3 * TRACE) return null;
     const v = Array.from(new Float32Array(w.memory.buffer, w.out_ptr(), n));
-    const part = (k: number) => v.slice(4 + k * TRACE, 4 + (k + 1) * TRACE);
-    return { filling: v[0], imep: v[1], cycles: v[2], settled: v[3] === 1, theta: Array.from({ length: TRACE }, (_, i) => i - 180), intake: part(0), exhaust: part(1), cylinder: part(2) };
+    const part = (k: number) => v.slice(HEADER + k * TRACE, HEADER + (k + 1) * TRACE);
+    return { filling: v[0], imep: v[1], cycles: v[2], settled: v[3] === 1, plenum: v[4], collector: v[5], theta: Array.from({ length: TRACE }, (_, i) => i - 180), intake: part(0), exhaust: part(1), cylinder: part(2) };
   };
   return { pulse, engine };
 }

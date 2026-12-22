@@ -45,8 +45,24 @@ describe('wave lab module', () => {
     expect([w.theta[0], w.theta[720]]).toEqual([-180, 540]);
   }, 60000);
 
+  it('runs several cylinders on their plenum and collectors, in line and in V', async () => {
+    const { engine } = await load();
+    for (const [id, rpm] of [['mazda_skyactiv_20', 6000], ['cosworth_ca2006', 17500]] as const) {
+      const e = structuredClone(PRESETS[id]);
+      e.operating = { rpm, throttle: 1 };
+      const r = simulate(e, { trace: true });
+      const w = engine(engineFigures(e, r))!;
+      expect(w.settled).toBe(true);
+      expect(Math.abs(w.filling / r.volumetricEfficiency - 1)).toBeLessThan(0.15);
+      // The orifices are adjusted to the simulator's mean pressures.
+      expect(w.plenum / r.meanIntakePressure).toBeCloseTo(1, 2);
+      expect(w.collector / (r.trace!.exhaustPressure.reduce((a, b) => a + b, 0) / r.trace!.exhaustPressure.length)).toBeCloseTo(1, 2);
+    }
+  }, 120000);
+
   it('says which engines it cannot do', () => {
-    expect(unfit(PRESETS.honda_cbr600rr)).toBe('cylinders');
+    expect(unfit(PRESETS.honda_cbr600rr)).toBeNull();
+    expect(unfit(PRESETS.toyota_1kr)).toBe('egr');
     expect(unfit({ ...PRESETS.yamaha_sr500, turbo: PRESETS.vw_14tsi.turbo })).toBe('turbo');
   });
 });

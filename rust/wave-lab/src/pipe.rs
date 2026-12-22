@@ -335,7 +335,7 @@ fn density_at(s: &State, p: f64, g: f64) -> f64 {
 
 /// Mass flow per unit area of an isentropic nozzle from rest at (p0, c0) to a throat at p,
 /// sonic at most.
-fn nozzle(p0: f64, c0: f64, p: f64, g: f64) -> f64 {
+pub(crate) fn nozzle(p0: f64, c0: f64, p: f64, g: f64) -> f64 {
     let critical = (2.0 / (g + 1.0)).powf(g / (g - 1.0));
     let x = (p / p0).clamp(critical, 1.0);
     let speed = c0 * (2.0 / (g - 1.0) * (1.0 - x.powf((g - 1.0) / g))).max(0.0).sqrt();
