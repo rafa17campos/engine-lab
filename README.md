@@ -685,17 +685,21 @@ exact solutions (Sod's shock tube, the quarter- and half-wave notes of a pipe, r
 a wall, at an open end and at a change of section, the speed of a strong pulse, mass and energy kept
 to round-off).
 
-Left out: bends, junctions, the end correction of an open mouth, and sudden steps of section (a
-change has to span several cells). The tab's pipe has no wall friction or heat.
+Left out: bends, the shape of junctions, the end correction of an open mouth, and sudden steps of
+section (a change has to span several cells). The tab's pipe has no wall friction or heat.
 
-`cylinder.rs` puts a cylinder between an intake and an exhaust pipe. In the app, "Check with 1D" in
-the Cycle tab runs the point on screen with it (naturally aspirated petrol singles only), its pipes
-ending in the plenum and collector at the simulator's mean pressures. The valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn, Woschni
-wall heat, port heat (Zapf) and pipe friction are the simulator's, and the exhaust pipe loses heat
+`cylinder.rs` and `network.rs` make engines of it: every runner is a one-dimensional pipe, and the
+runners meet in the plenum and in the collectors (two joined by downpipes on engines with two
+banks), which are volumes with one pressure each. In the app, "Check with 1D" in the Cycle tab runs
+the point on screen with it (petrol, no turbo, no EGR). One orifice stands for all there is before
+the plenum and another for all after the collector, adjusted until the mean pressures are the
+simulator's. The valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe
+burn, Woschni wall heat, port heat (Zapf) and pipe friction are the simulator's, and the exhaust pipe loses heat
 by plain Dittus-Boelter. One perfect gas stands for air and burned gas, and fuel vapour takes no
 room. The tests check it against steady nozzle flow both ways, Fanno's flow with friction, the
 heating of a steady flow, the isentrope of a sealed cylinder, the filling of a very slow engine
-(its swept volume), and the mass and energy balances of a cycle.
+(its swept volume), how a junction of three pipes splits a pulse (-1/3 back, 2/3 on), and the mass
+and energy balances of a cycle, with one cylinder and with several.
 
 `cargo run --release --example sr500` prints the filling of the Yamaha SR500 preset by speed as
 each loss is added. With the pipes open to the air (in the simulator, 50 L volumes at both ends),
@@ -726,6 +730,21 @@ temperatures are assumed. Nothing was adjusted to fit.
 The measured mean pressure itself varies by only 3.5 % rms, so neither model predicts filling much
 better than a constant would. The one-dimensional model follows the pressure wave clearly better
 (12 % too strong on average) but not the filling, so it is no ground for correcting the simulator.
+
+Filling of the naturally aspirated presets at full pedal, simulator / one-dimensional:
+
+| preset | rpm: simulator / one-dimensional |
+|---|---|
+| Yamaha SR500 | 3000: 0.87 / 0.88, 4500: 0.89 / 0.89, 5500: 0.89 / 0.91, 6500: 0.84 / 0.89 |
+| Mazda SkyActiv-G 2.0 | 2000: 0.87 / 0.84, 4000: 1.01 / 1.00, 6000: 1.08 / 1.10, 7000: 1.04 / 1.01 |
+| Toyota 1KR (EGR shut) | 2000: 0.89 / 0.90, 3600: 0.95 / 0.98, 5000: 1.01 / 1.06, 6000: 0.91 / 0.95 |
+| Honda CBR600RR | 6000: 0.90 / 0.86, 9000: 0.73 / 0.83, 11250: 1.01 / 1.05, 13500: 1.05 / 1.10 |
+| Cosworth CA2006 | 12000: 0.96 / 1.16, 15000: 1.12 / 1.15, 17500: 1.14 / 1.12, 19250: 1.03 / 0.94 |
+| Cosworth TJ2005 | 12000: 0.73 / 0.79, 15000: 0.84 / 1.11, 17000: 0.95 / 1.18, 18750: 1.01 / 1.07 |
+| Honda RA121E | 8000: 0.70 / 0.86, 10000: 0.89 / 1.21, 12000: 1.15 / 1.21, 13500: 1.08 / 1.07 |
+
+The road engines agree within 6 %, but for the CBR600RR at 9000 rpm (14 %). The racing ones part most in the middle of their range, and
+little near their power peak: finer pipes do not explain the power the Formula 1 presets lack there.
 
 ## Layout
 

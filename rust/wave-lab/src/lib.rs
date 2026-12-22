@@ -3,9 +3,10 @@
 //! engine simulator, its maps or its calibrations.
 
 pub mod cylinder;
+pub mod network;
 pub mod pipe;
 
-use cylinder::{Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Port, Valve};
+use cylinder::{Banks, Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Far, Port, Valve};
 use pipe::{simple_wave, End, Pipe, State, Wall, R_AIR};
 use std::cell::RefCell;
 
@@ -79,12 +80,14 @@ pub fn run_pulse(s: &PulseSpec) -> Option<Vec<f32>> {
     out.iter().all(|v| v.is_finite()).then_some(out)
 }
 
-/// Figures of an engine, in the order of `engine_of`.
-pub const ENGINE_FIGURES: usize = 38;
+/// Most cylinders an engine may have, and the room its figures take (see `engine_of`).
+pub const MAX_CYLINDERS: usize = 16;
+pub const ENGINE_FIGURES: usize = 46 + 2 * MAX_CYLINDERS;
 /// Crank degrees of the trace, one value each, from -180 to 540 with both ends.
 pub const TRACE: usize = 721;
 
-/// The engine from its figures in SI units and degrees (waveLab.ts writes them in this order).
+/// The engine from its figures in SI units and degrees (waveLab.ts writes them in this order):
+/// 46 of them and then, for each cylinder, its firing angle and, after all those, its bank.
 /// None if they make no sense.
 pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
     let mut next = v.iter().copied();
@@ -92,15 +95,44 @@ pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
     let (bore, stroke, rod, compression) = (n(), n(), n(), n());
     let mut valve = || Valve { count: n(), diameter: n(), max_lift: n(), open: n(), close: n(), cd: n() };
     let (intake_valve, exhaust_valve) = (valve(), valve());
-    let mut duct = || {
-        let (length, diameter, friction, temperature) = (n(), n(), n(), n());
-        // 1 cm cells, fewer in a very long pipe; temperature 0: no heat.
-        let cells = (length * 100.0).round().clamp(8.0, 300.0) as usize;
-        let wall = Wall { friction, temperature: (temperature > 0.0).then_some(temperature), heat_factor: 1.0 };
-        Duct { length, diameter, cells, wall }
+    let duct = |length: f64, diameter: f64, friction: f64, temperature: f64| Duct {
+        length,
+        diameter,
+        // 1 cm cells, but at least 8 and at most 300; temperature 0: no heat.
+        cells: (length * 100.0).round().clamp(8.0, 300.0) as usize,
+        wall: Wall { friction, temperature: (temperature > 0.0).then_some(temperature), heat_factor: 1.0 },
     };
-    let (intake, exhaust) = (duct(), duct());
-    let spec = EngineSpec {
+    let intake = duct(n(), n(), n(), n());
+    let exhaust = duct(n(), n(), n(), n());
+    let (p0, t0) = (n(), n());
+    let mut volumes = [[0.0; 4]; 2];
+    volumes.iter_mut().flatten().for_each(|x| *x = n());
+    let down = duct(n(), n(), exhaust.wall.friction, 700.0);
+    let share = n();
+    let burn = Burn { start: n(), duration: n(), a: n(), m: n(), heat_per_air: n() };
+    let wall = CylinderWall { temperature: n(), factor: n() };
+    let (rpm, count) = (n(), n());
+    if !(1.0..=MAX_CYLINDERS as f64).contains(&count) {
+        return None;
+    }
+    let offsets: Vec<f64> = (0..count as usize).map(|_| n()).collect();
+    let of: Vec<usize> = (0..count as usize).map(|_| n() as usize).collect();
+    let far = |[volume, area, p, t]: [f64; 4]| Far::Volume { volume, area, p, t, hold: true };
+    let mut positive = vec![bore, stroke, compression - 1.0, rod - 0.5 * stroke, intake.length, intake.diameter, exhaust.length, exhaust.diameter, p0, t0, burn.duration, rpm, 0.5 - share];
+    positive.extend(volumes.iter().flatten());
+    let banks = (share > 0.0).then(|| Banks { of, share, pipe: down });
+    if banks.is_some() {
+        positive.extend([down.length, down.diameter]);
+    }
+    for v in [&intake_valve, &exhaust_valve] {
+        positive.extend([v.count, v.diameter, v.open + v.close + 180.0]);
+    }
+    if !v.iter().all(|x| x.is_finite()) || !positive.iter().all(|x| *x > 0.0) {
+        return None;
+    }
+    Some(EngineSpec {
+        offsets,
+        banks,
         bore,
         stroke,
         rod,
@@ -110,37 +142,36 @@ pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
         intake,
         exhaust,
         gamma: 1.35,
-        p0: n(),
-        t0: n(),
-        inlet: (n(), n()),
-        outlet: (n(), n()),
-        burn: Some(Burn { start: n(), duration: n(), a: n(), m: n(), heat_per_air: n() }),
-        wall: Some(CylinderWall { temperature: n(), factor: n() }),
+        p0,
+        t0,
+        inlet: far(volumes[0]),
+        outlet: far(volumes[1]),
+        burn: Some(burn),
+        wall: Some(wall),
         port: Some(Port { length: 0.1, temperature: 400.0 }),
-        rpm: n(),
-    };
-    let positive = [bore, stroke, compression - 1.0, rod - 0.5 * stroke, intake.length, intake.diameter, exhaust.length, exhaust.diameter, spec.p0, spec.t0, spec.inlet.0, spec.inlet.1, spec.outlet.0, spec.outlet.1, spec.burn?.duration, spec.rpm];
-    let sound = v.iter().all(|x| x.is_finite()) && positive.iter().all(|x| *x > 0.0) && [intake_valve, exhaust_valve].iter().all(|w| w.diameter > 0.0 && w.open + w.close > -180.0);
-    sound.then_some(spec)
+        rpm,
+    })
 }
 
-/// Runs an engine until its cycles repeat. Returns filling, indicated mean pressure (Pa), cycles
-/// and whether it settled (1 or 0), then three traces of TRACE values (Pa): the intake pipe and
-/// the exhaust pipe next to their valves, and the cylinder.
+/// Runs an engine until its cycles repeat. Returns filling, indicated mean pressure (Pa), cycles,
+/// whether it settled (1 or 0) and the mean pressures of plenum and collector (Pa), then three
+/// traces of TRACE values (Pa): cylinder 1's intake pipe and exhaust pipe next to their valves,
+/// and the cylinder itself.
 pub fn run_engine(spec: EngineSpec) -> Option<Vec<f32>> {
+    let swept = spec.swept() * spec.offsets.len() as f64;
     let mut e = Engine::new(spec);
-    let (c, cycles, settled) = e.settle(1e-3, 60)?;
+    let (c, cycles, settled) = e.settle(1e-3, 80)?;
     let mut traces = [Vec::with_capacity(TRACE), Vec::with_capacity(TRACE), Vec::with_capacity(TRACE)];
     let from = e.angle;
     for d in 0..TRACE {
         if d > 0 && !e.advance(from + d as f64, &mut Cycle::default()) {
             return None;
         }
-        traces[0].push(e.intake.state(e.intake.cells() - 1).p as f32);
-        traces[1].push(e.exhaust.state(0).p as f32);
-        traces[2].push(e.cylinder().0 as f32);
+        traces[0].push(e.intake(0).state(e.intake(0).cells() - 1).p as f32);
+        traces[1].push(e.exhaust(0).state(0).p as f32);
+        traces[2].push(e.cylinder(0).0 as f32);
     }
-    let mut out = vec![c.filling as f32, (c.work / spec.swept()) as f32, cycles as f32, if settled { 1.0 } else { 0.0 }];
+    let mut out = vec![c.filling as f32, (c.work / swept) as f32, cycles as f32, if settled { 1.0 } else { 0.0 }, c.plenum as f32, c.collector as f32];
     traces.iter().for_each(|t| out.extend(t));
     out.iter().all(|v| v.is_finite()).then_some(out)
 }

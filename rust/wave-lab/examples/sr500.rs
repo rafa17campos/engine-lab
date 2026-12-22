@@ -2,7 +2,7 @@
 //! speed, as each loss is added:
 //! `cargo run --release --example sr500 [heat J per kg of air] [cells per 10 cm]`.
 
-use wave_lab::cylinder::{Burn, CylinderWall, Duct, Engine, EngineSpec, Port, Valve};
+use wave_lab::cylinder::{Burn, CylinderWall, Duct, Engine, EngineSpec, Far, Port, Valve};
 use wave_lab::pipe::Wall;
 
 const LOSSES: [&str; 5] = ["none", "+pipe friction", "+exhaust pipe heat", "+cylinder heat x1.4", "+port heat"];
@@ -17,6 +17,8 @@ fn main() {
         for level in 0..LOSSES.len() {
             let friction = if level >= 1 { 0.02 } else { 0.0 };
             let mut e = Engine::new(EngineSpec {
+                offsets: vec![0.0],
+                banks: None,
                 bore: 0.087,
                 stroke: 0.084,
                 rod: 0.14,
@@ -28,8 +30,8 @@ fn main() {
                 gamma: 1.35,
                 p0: 101325.0,
                 t0: 298.15,
-                inlet: (101325.0, 298.15),
-                outlet: (101325.0, 298.15),
+                inlet: Far::Fixed(101325.0, 298.15),
+                outlet: Far::Fixed(101325.0, 298.15),
                 burn: Some(Burn { start: -14.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: heat }),
                 wall: Some(CylinderWall { temperature: 480.0, factor: if level >= 3 { 1.4 } else { 1.0 } }),
                 port: (level >= 4).then_some(Port { length: 0.1, temperature: 400.0 }),

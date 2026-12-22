@@ -1,6 +1,7 @@
 //! The valve and the cylinder against exact results and balances.
 
-use wave_lab::cylinder::{Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Port, Valve};
+use wave_lab::cylinder::{Banks, Burn, Cycle, CylinderWall, Duct, Engine, EngineSpec, Far, Port, Valve};
+use wave_lab::network::{Joint, Link, Network, Node};
 use wave_lab::pipe::{wall_flux, End, Pipe, State, Wall, R_AIR};
 
 const G: f64 = 1.35;
@@ -13,6 +14,8 @@ fn close(a: f64, b: f64, tol: f64, what: &str) {
 
 fn spec() -> EngineSpec {
     EngineSpec {
+        offsets: vec![0.0],
+        banks: None,
         bore: 0.087,
         stroke: 0.084,
         rod: 0.14,
@@ -24,8 +27,8 @@ fn spec() -> EngineSpec {
         gamma: G,
         p0: P0,
         t0: T0,
-        inlet: (P0, T0),
-        outlet: (P0, T0),
+        inlet: Far::Fixed(P0, T0),
+        outlet: Far::Fixed(P0, T0),
         burn: Some(Burn { start: -14.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.5e6 }),
         wall: Some(CylinderWall { temperature: 480.0, factor: 1.4 }),
         port: Some(Port { length: 0.1, temperature: 400.0 }),
@@ -115,9 +118,9 @@ fn sealed_cylinder_follows_the_isentrope() {
     let mut e = Engine::new(s);
     let mut c = Cycle::default();
     assert!(e.advance(0.0, &mut c));
-    close(e.cylinder().0, P0 * 9f64.powf(G), 1e-4, "pressure at top dead centre");
+    close(e.cylinder(0).0, P0 * 9f64.powf(G), 1e-4, "pressure at top dead centre");
     assert!(e.advance(180.0, &mut c));
-    close(e.cylinder().0, P0, 1e-4, "back at bottom dead centre");
+    close(e.cylinder(0).0, P0, 1e-4, "back at bottom dead centre");
 }
 
 /// Mass and energy, cylinder and pipes: what is in changes by what crossed the borders.
@@ -200,4 +203,93 @@ fn wall_heat_warms_the_flow() {
     let given: f64 = (10..90).map(|i| -0.5 * (wall_flux(&pipe.state(i), d, 600.0) + wall_flux(&pipe.state(i + 1), d, 600.0)) * std::f64::consts::PI * d * pipe.dx).sum();
     assert!(total(90) - total(10) > 10.0 * cp, "it does warm up");
     close(flow * (total(90) - total(10)), given, 5e-3, "heat");
+}
+
+/// A pulse reaching a junction of three equal pipes: a third of it comes back upside down and two
+/// thirds go on into each of the others (constant pressure at the junction).
+#[test]
+fn a_junction_splits_the_pulse() {
+    const CELLS: usize = 200;
+    let (area, volume) = (1e-3, 1e-6);
+    let pulse = |x: f64| 100.0 * (-((x - 0.5) / 0.06).powi(2)).exp();
+    let rest = State { rho: P0 / (R_AIR * T0), u: 0.0, p: P0 };
+    let pipe = |incoming: bool| Pipe::new(1.0, CELLS, G, End::Closed, End::Closed, |_| area, |x| if incoming { wave_lab::pipe::simple_wave(&rest, P0 + pulse(x), 1.0, G) } else { rest });
+    let link = |p: Pipe, first: bool| {
+        let (air, junction) = (Joint::Air(P0, T0), Joint::Node(0));
+        if first {
+            Link { pipe: p, left: air, right: junction, open_left: 1.0, open_right: 1.0 }
+        } else {
+            Link { pipe: p, left: junction, right: air, open_left: 1.0, open_right: 1.0 }
+        }
+    };
+    let mut net = Network { gamma: G, nodes: vec![Node::filled(volume, P0, T0, G)], links: vec![link(pipe(true), true), link(pipe(false), false), link(pipe(false), false)], orifices: vec![] };
+    let c = (G * R_AIR * T0).sqrt();
+    assert!(net.advance(1.0 / c));
+    // The area under each pulse, over the area of the one sent: the grid rounds off the crest.
+    let area_under = |k: usize| (0..CELLS).map(|i| net.links[k].pipe.state(i).p - P0).sum::<f64>();
+    let sent = (0..CELLS).map(|i| pulse((i as f64 + 0.5) / CELLS as f64)).sum::<f64>();
+    close(area_under(0), -sent / 3.0, 0.01, "sent back");
+    close(area_under(1), sent * 2.0 / 3.0, 0.01, "sent on");
+    close(area_under(2), area_under(1), 1e-9, "to both alike");
+}
+
+fn four() -> EngineSpec {
+    EngineSpec {
+        offsets: vec![0.0, 540.0, 180.0, 360.0],
+        inlet: Far::Volume { volume: 4e-3, area: 1.2e-3, p: P0, t: T0, hold: false },
+        outlet: Far::Volume { volume: 3e-3, area: 1.2e-3, p: P0, t: 900.0, hold: false },
+        ..spec()
+    }
+}
+
+/// Pipes that end in the open air do not feel one another: each cylinder is the single.
+#[test]
+fn cylinders_apart_are_singles() {
+    let single = Engine::new(spec()).settle(1e-5, 60).unwrap().0;
+    let apart = Engine::new(EngineSpec { offsets: four().offsets, ..spec() }).settle(1e-5, 60).unwrap().0;
+    for air in &apart.airs {
+        close(*air, single.air, 2e-3, "air");
+    }
+    close(apart.work, 4.0 * single.work, 2e-3, "work");
+}
+
+/// A huge plenum and collector are the open air.
+#[test]
+fn huge_volumes_are_the_open_air() {
+    let far = Far::Volume { volume: 1e3, area: 1.0, p: P0, t: T0, hold: false };
+    let (a, b) = (Engine::new(spec()).settle(1e-4, 60).unwrap().0, Engine::new(EngineSpec { inlet: far, outlet: far, ..spec() }).settle(1e-4, 60).unwrap().0);
+    close(b.air, a.air, 1e-3, "air");
+}
+
+/// Mass and energy with plenum, collectors and downpipes; evenly fired cylinders fill alike.
+#[test]
+fn joined_cylinders_keep_mass_and_energy() {
+    let down = Duct { length: 0.4, diameter: 0.05, cells: 30, wall: Wall { friction: 0.02, ..Wall::default() } };
+    let banked = EngineSpec { banks: Some(Banks { of: vec![0, 1, 1, 0], share: 0.25, pipe: down }), ..four() };
+    for s in [four(), banked] {
+        let mut e = Engine::new(s);
+        for _ in 0..3 {
+            let (m0, e0) = e.totals();
+            let c = e.cycle().unwrap();
+            let (m1, e1) = e.totals();
+            assert!((m1 - m0 - (c.mouth_in - c.mouth_out)).abs() < 1e-11 * m0, "mass");
+            assert!((e1 - e0 - (c.enthalpy + c.burned - c.work - c.wall - c.pipe_heat)).abs() < 1e-9 * c.burned, "energy");
+        }
+    }
+    let (c, _, settled) = Engine::new(four()).settle(1e-5, 150).unwrap();
+    assert!(settled);
+    for air in &c.airs {
+        close(*air, c.air / 4.0, 2e-3, "even firing, even filling");
+    }
+}
+
+/// A held orifice ends up giving the mean pressure asked for.
+#[test]
+fn held_volumes_reach_their_mean_pressure() {
+    let (low, high) = (0.96 * P0, 1.08 * P0);
+    let s = EngineSpec { inlet: Far::Volume { volume: 4e-3, area: 5e-4, p: low, t: T0, hold: true }, outlet: Far::Volume { volume: 3e-3, area: 5e-3, p: high, t: 900.0, hold: true }, ..four() };
+    let (c, _, settled) = Engine::new(s).settle(1e-3, 80).unwrap();
+    assert!(settled);
+    close(c.plenum, low, 2e-3, "plenum");
+    close(c.collector, high, 2e-3, "collector");
 }
