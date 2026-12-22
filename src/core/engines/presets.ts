@@ -257,12 +257,16 @@ const f1 = {
   heatTransfer: { ...base.heatTransfer, wallTemperature: 480 },
 };
 
-/** Cosworth CA2006 (2006): 2.4 L 90° V8, flat-plane crank (as the 2006-2013 F1 V8s). About 755 bhp (563 kW) @ 19,250. */
+/**
+ * Cosworth CA2006 (2006): 2.4 L 90° V8, flat-plane crank (as the 2006-2013 F1 V8s). About 755 bhp (563 kW) @ 19,250.
+ * Intake valve diameter and lift and the compression ratio as published (Race Engine Technology
+ * 20, 21 and 73, collected in Grand Prix Engines' Note 108); exhaust valves and cam timing are typical values.
+ */
 export const COSWORTH_CA2006: EngineConfig = {
   ...f1,
   name: 'cosworth_ca2006',
-  cylinders: { count: 8, bore: mm(98), stroke: mm(39.75), rodLength: mm(105), compressionRatio: 13.5, firingOrder: [1, 5, 2, 6, 4, 8, 3, 7], layout: { kind: 'v', bankAngle: 90, crank: 'shared' } },
-  intakeValve: { count: 2, diameter: mm(41), maxLift: mm(14.3), open: 60, close: 85, cd: 0.65 },
+  cylinders: { count: 8, bore: mm(98), stroke: mm(39.75), rodLength: mm(105), compressionRatio: 13.3, firingOrder: [1, 5, 2, 6, 4, 8, 3, 7], layout: { kind: 'v', bankAngle: 90, crank: 'shared' } },
+  intakeValve: { count: 2, diameter: mm(41.3), maxLift: mm(16), open: 60, close: 85, cd: 0.65 },
   exhaustValve: { count: 2, diameter: mm(33), maxLift: mm(11.5), open: 80, close: 50, cd: 0.65 },
   intake: { plenumVolume: cc(12000), throttleDiameter: mm(150), runnerLength: mm(180), runnerDiameter: mm(46) },
   exhaust: { plenumVolume: cc(4000), tailpipeDiameter: mm(110), runnerLength: mm(450), runnerDiameter: mm(44) },
