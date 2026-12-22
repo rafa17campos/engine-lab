@@ -2,6 +2,7 @@
 //! TypeScript twin, the reference is the exact solutions in tests/. Nothing here feeds the
 //! engine simulator, its maps or its calibrations.
 
+pub mod cylinder;
 pub mod pipe;
 
 use pipe::{simple_wave, End, Pipe, State, R_AIR};

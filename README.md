@@ -685,8 +685,17 @@ exact solutions (Sod's shock tube, the quarter- and half-wave notes of a pipe, r
 a wall, at an open end and at a change of section, the speed of a strong pulse, mass and energy kept
 to round-off).
 
-Left out: wall friction and heat, bends, junctions, valves, the end correction of an open
-mouth, and sudden steps of section (a change has to span several cells).
+Left out: wall friction and heat, bends, junctions, the end correction of an open mouth, and
+sudden steps of section (a change has to span several cells).
+
+`cylinder.rs` puts a cylinder between an intake and an exhaust pipe (not in the app yet). The
+valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn and Woschni
+wall heat are the simulator's, with one perfect gas for air and burned gas. The tests check it
+against steady nozzle flow both ways, the isentrope of a sealed cylinder, the filling of a very
+slow engine (its swept volume), and the mass and energy balances of a cycle.
+`cargo run --release --example sr500` prints the filling of the Yamaha SR500 preset by speed. Its
+peak is well above the simulator's; until pipe friction and heat are in and it has been checked
+against a measured engine, that says nothing about which of the two is right.
 
 ## Layout
 
