@@ -716,7 +716,7 @@ Almost without pipes the two agree within 4 %; with them the one-dimensional mod
 strongly.
 
 `cargo run --release --example naca935` runs a measured engine: the 5 x 7 in single of Boden and
-Schecter (NACA TN 935, 1944), at 1600 and 1220 rpm with 21 inlet lengths from 1.1 to 3 m. The note
+Schecter (NACA TN 935, measured about 1936, published in 1944), at 1600 and 1220 rpm with 21 inlet lengths from 1.1 to 3 m. The note
 gives indicated mean pressure, here a stand-in for the air drawn in, each series over its mean. The
 valve size and rod are scaled off a drawing; lift law, flow coefficient, exhaust pipe and wall
 temperatures are assumed. Nothing was adjusted to fit.
