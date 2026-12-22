@@ -24,6 +24,8 @@ fn spec() -> EngineSpec {
         gamma: G,
         p0: P0,
         t0: T0,
+        inlet: (P0, T0),
+        outlet: (P0, T0),
         burn: Some(Burn { start: -14.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.5e6 }),
         wall: Some(CylinderWall { temperature: 480.0, factor: 1.4 }),
         port: Some(Port { length: 0.1, temperature: 400.0 }),

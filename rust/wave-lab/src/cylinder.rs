@@ -70,9 +70,13 @@ pub struct EngineSpec {
     pub intake: Duct,
     pub exhaust: Duct,
     pub gamma: f64,
-    /// Air outside, Pa and K.
+    /// Outside air, Pa and K: what the filling is measured against.
     pub p0: f64,
     pub t0: f64,
+    /// Pressure (Pa) and temperature (K) at the far end of each pipe: the outside air, or the
+    /// plenum and the collector, held constant.
+    pub inlet: (f64, f64),
+    pub outlet: (f64, f64),
     /// None: motored.
     pub burn: Option<Burn>,
     /// None: adiabatic.
@@ -190,17 +194,18 @@ impl EngineSpec {
 impl Engine {
     /// At rest and full of outside air, at the bottom dead centre before compression.
     pub fn new(spec: EngineSpec) -> Self {
-        let air = State { rho: spec.p0 / (R_AIR * spec.t0), u: 0.0, p: spec.p0 };
-        let open = End::Open { p: spec.p0, t: spec.t0 };
-        let pipe = |d: Duct, left: End, right: End| {
-            let mut p = Pipe::new(d.length, d.cells, spec.gamma, left, right, move |_| d.area(), |_| air);
+        let at_rest = |(p, t): (f64, f64)| State { rho: p / (R_AIR * t), u: 0.0, p };
+        let open = |(p, t): (f64, f64)| End::Open { p, t };
+        let air = at_rest((spec.p0, spec.t0));
+        let pipe = |d: Duct, left: End, right: End, gas: State| {
+            let mut p = Pipe::new(d.length, d.cells, spec.gamma, left, right, move |_| d.area(), |_| gas);
             p.wall = d.wall;
             p
         };
         let v = spec.volume(-180.0);
         Engine {
-            intake: pipe(spec.intake, open, End::Closed),
-            exhaust: pipe(spec.exhaust, End::Closed, open),
+            intake: pipe(spec.intake, open(spec.inlet), End::Closed, at_rest(spec.inlet)),
+            exhaust: pipe(spec.exhaust, End::Closed, open(spec.outlet), at_rest(spec.outlet)),
             angle: -180.0,
             mass: air.rho * v,
             energy: spec.p0 * v / (spec.gamma - 1.0),

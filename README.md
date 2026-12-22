@@ -688,8 +688,9 @@ to round-off).
 Left out: bends, junctions, the end correction of an open mouth, and sudden steps of section (a
 change has to span several cells). The tab's pipe has no wall friction or heat.
 
-`cylinder.rs` puts a cylinder between an intake and an exhaust pipe (not in the app yet). The
-valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn, Woschni
+`cylinder.rs` puts a cylinder between an intake and an exhaust pipe. In the app, "Check with 1D" in
+the Cycle tab runs the point on screen with it (naturally aspirated petrol singles only), its pipes
+ending in the plenum and collector at the simulator's mean pressures. The valves are Benson's quasi-steady constant-pressure ones; lift law, crank, Wiebe burn, Woschni
 wall heat, port heat (Zapf) and pipe friction are the simulator's, and the exhaust pipe loses heat
 by plain Dittus-Boelter. One perfect gas stands for air and burned gas, and fuel vapour takes no
 room. The tests check it against steady nozzle flow both ways, Fanno's flow with friction, the

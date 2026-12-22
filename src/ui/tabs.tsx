@@ -8,6 +8,7 @@ import { CycleResult } from '../core/simulator';
 import { Band, LineChart, Series } from './charts/LineChart';
 import { deg, num, pct, tempBoth } from './format';
 import { EventsTable, Inspector } from './inspector';
+import { WaveCheck } from './waves/waveCheck';
 import type { PullPosition, SoundPoint } from './sound';
 import { Intro } from './intro';
 import { JobProgress, LearnProgress } from './progress';
@@ -115,6 +116,7 @@ export function CycleTab({ config, result, markerIndex, onPickIndex, onPickAngle
           <LineChart {...angleChart} title={t('charts.exhaustWaves')} series={s.exhaustSide} unit="bar" bands={unlabelled} formatY={(v) => num(v, 2)} />
         </div>
       </details>
+      <WaveCheck config={config} result={result} />
     </div>
   );
 }
