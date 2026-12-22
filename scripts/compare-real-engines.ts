@@ -12,6 +12,8 @@
  * (Honda's own engine page: 735 PS @ 13,500); VW EA211 evo 1.5 TSI 150 (auto-data.net, autohints);
  * PSA DW10CTED4 2.0 HDi 150 (PSA HDi engine data, autohints, mymotorlist); VW EA211 evo2 1.5 TSI
  * 150 (Volkswagen press release, 2021).
+ * The swept angle replaces the ECU's spark (or injection) map, which would otherwise override
+ * it, and knock control is off; the rest of the ECU (mixture, boost, cams) works as in the car.
  * Diesels have no spark: the injection start is swept instead, best torque with peak
  * pressure below 190 bar (what the block is built for; the ECU's limiter holds it right at 190).
  */
@@ -33,6 +35,8 @@ const REFS: Record<string, Ref> = {
   cosworth_tj2005: { torque: [0, 0], power: [680, 18750], rpms: [12000, 15000, 17000, 18750, 19500] },
   honda_ra121e: { torque: [0, 0], power: [541, 13500], rpms: [9000, 11000, 12500, 13500, 14500] },
 };
+/** An ECU map that asks for the same angle everywhere. */
+const flat = (z: number) => ({ x: [0], y: [0], z: [[z]] });
 // --ecu: run each point with the preset's own ECU (maps + knock control) instead of sweeping.
 const ecuMode = process.argv.includes('--ecu');
 process.argv = process.argv.filter((a) => a !== '--ecu');
@@ -59,6 +63,7 @@ for (const [id, R] of Object.entries(REFS)) {
         const e: any = structuredClone(PRESETS[id]);
         e.operating = { rpm, throttle: 1 }; e.ambient = { pressure: 99000, temperature: 298 };
         e.diesel = { ...e.diesel, injectionStart: soi };
+        if (e.ecu) e.ecu.injection = flat(soi);
         const r: any = simulate(e, { trace: false });
         if (!mbt || r.torque > mbt.torque) mbt = { adv: soi, torque: r.torque, knock: false };
         if (r.pMax < 190.5e5 && (!best || r.torque > best.torque)) best = { adv: soi, torque: r.torque, ve: r.volumetricEfficiency, bsfc: r.bsfc, fmep: r.fmep / 1e5, pmep: r.pmep / 1e5, boost: r.turbo?.boost, lambda: r.emissions.lambda, nox: r.emissions.engineOut.nox, pm: r.emissions.engineOut.pm };
@@ -68,12 +73,13 @@ for (const [id, R] of Object.entries(REFS)) {
       console.log(id, rpm, 'pMax<190', best?.torque.toFixed(1), 'N·m', kw.toFixed(1), 'kW @ SOI', best?.adv, 'VE', best?.ve.toFixed(3), 'bsfc', best?.bsfc.toFixed(0), 'λ', best?.lambda.toFixed(2), `boost ${(best?.boost / 1e5).toFixed(2)}`, 'NOx', best?.nox.toFixed(1), 'PM', best?.pm.toFixed(3), '| best', mbt.torque.toFixed(1), '@', mbt.adv);
       continue;
     }
-    for (let adv = PRESETS[id].turbo?.enabled ? -12 : 0; adv <= 44; adv += 4) {
+    for (let adv = PRESETS[id].turbo?.enabled ? -20 : 0; adv <= 44; adv += 4) {
       const e: any = structuredClone(PRESETS[id]);
       e.operating = { rpm, throttle: 1 }; e.ambient = { pressure: 99000, temperature: 298 };
       if (R.enrich && rpm >= R.enrich) e.fuel.equivalenceRatio = 1 / 0.9;
       e.egr = { ...e.egr, opening: 0 };
       e.combustion = { ...e.combustion, sparkAdvance: adv };
+      if (e.ecu) { e.ecu.spark = flat(adv); e.ecu.knockControl = false; }
       const r: any = simulate(e, { trace: false });
       if (!mbt || r.torque > mbt.torque) mbt = { adv, torque: r.torque, knock: r.knock.occurs };
       if (!r.knock.occurs && (!best || r.torque > best.torque)) best = { adv, torque: r.torque, ve: r.volumetricEfficiency, bsfc: r.bsfc, fmep: r.fmep / 1e5, pmep: r.pmep / 1e5, boost: r.turbo?.boost };
