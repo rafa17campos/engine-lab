@@ -2,3 +2,4 @@ node_modules
 dist
 rust/engine-core/target
 .cache/
+rust/wave-lab/target

@@ -23,6 +23,7 @@ import { useRepair } from './repairBox';
 import { DesignPanel } from './designPanel';
 // The chat (and the Anthropic SDK with it) loads only when opened.
 const ChatPanel = lazy(() => import('./chat/ChatPanel'));
+const WavesTab = lazy(() => import('./waves/wavesTab'));
 import { replay } from '../core/repair';
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
@@ -36,10 +37,10 @@ const SOURCE_URL: string | undefined = import.meta.env.VITE_SOURCE_URL;
 
 const STORAGE = 'engine-sim.state.v1';
 const GUIDE_STORAGE = 'engine-sim.guide.hidden';
-type Tab = 'cycle' | 'balance' | 'ecu' | 'drive' | 'road' | 'doctor' | 'ladder' | 'dyno' | 'spark' | 'turbo' | 'energy' | 'emissions';
+type Tab = 'cycle' | 'balance' | 'ecu' | 'drive' | 'road' | 'doctor' | 'ladder' | 'dyno' | 'spark' | 'turbo' | 'energy' | 'emissions' | 'waves';
 /** The tabs in groups: what the engine does at this point, tests that run it over a range, the car, the ECU. */
 const TAB_GROUPS: { id: string; tabs: Tab[] }[] = [
-  { id: 'engine', tabs: ['cycle', 'energy', 'emissions', 'balance', 'ladder'] },
+  { id: 'engine', tabs: ['cycle', 'energy', 'emissions', 'balance', 'ladder', 'waves'] },
   { id: 'tests', tabs: ['dyno', 'spark', 'turbo', 'doctor'] },
   { id: 'car', tabs: ['drive', 'road'] },
   { id: 'ecu', tabs: ['ecu'] },
@@ -394,7 +395,7 @@ export function App() {
   const pending = !!out && out.config !== config && !(sim.error && !sim.pointBusy);
   const stale = useDelayedFlag(pending);
   // Dyno and spark tabs do not show the point result; they have their own progress.
-  const tabUsesPoint = tab !== 'dyno' && tab !== 'spark' && tab !== 'turbo' && tab !== 'drive' && tab !== 'road' && tab !== 'doctor';
+  const tabUsesPoint = tab !== 'dyno' && tab !== 'spark' && tab !== 'turbo' && tab !== 'drive' && tab !== 'road' && tab !== 'doctor' && tab !== 'waves';
   // The turbo tab only exists for engines with a turbo.
   // The spark sweep makes no sense for a diesel (no spark).
   const tabs = TABS.filter((k) => (k !== 'turbo' || config.turbo?.enabled) && (k !== 'spark' || !isDiesel(config)));
@@ -722,6 +723,7 @@ export function App() {
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}
+                  {tab === 'waves' && <Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense>}
                   {tab === 'emissions' && <EmissionsTab result={r} />}
                 </div>
               </StaleZone>

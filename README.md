@@ -669,6 +669,25 @@ The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp
 package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
 start and catalyst light-off, start-stop, gear-shift indicators of the regulation.
 
+## Pipe waves: a one-dimensional lab
+
+The Pipe waves tab shows a pressure pulse travelling along one pipe, bouncing at its ends and
+changing sign at an open one. It is there to learn how intake and exhaust tuning works: the
+engine simulator does not use it (its runners stay lumped, above), and neither do the maps or
+the calibrations.
+
+`rust/wave-lab` solves the Euler equations for a perfect gas in a pipe of changing section:
+finite volumes, MUSCL with van Leer's limiter, HLLC fluxes (Toro, *Riemann Solvers and
+Numerical Methods for Fluid Dynamics*). A shut end is a wall; an open one is Benson's
+quasi-steady boundary (gas leaves at the outside pressure, air comes in from rest without
+losses). It has no TypeScript twin: `cargo test --release` in its folder checks it against
+exact solutions (Sod's shock tube, the quarter- and half-wave notes of a pipe, reflection at
+a wall, at an open end and at a change of section, the speed of a strong pulse, mass and energy kept
+to round-off).
+
+Left out: wall friction and heat, bends, junctions, valves, the end correction of an open
+mouth, and sudden steps of section (a change has to span several cells).
+
 ## Layout
 
 ```
