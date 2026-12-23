@@ -253,9 +253,9 @@ export const PSA_DW10CTED4: EngineConfig = {
  *
  * Breathing. Intake cam: the lift curve of the Honda RA808E of 2008; intake port: the flow of a high performance
  * head (both in valves.ts). Injectors in the air box, above the pipes, as in Honda's V8 (Nishimori et al., Honda R&D
- * Technical Review, F1 Special, 2009): all the evaporation heat is taken from the air, the upper bound. That review
- * puts a more restrictive filter at 4 kW, some 0.6 % of the power: the filter's drop is of that order (0.65 % of the
- * pressure at 25.5 m/s). That the Cosworths and the 1991 Honda shared all this is an assumption.
+ * Technical Review, F1 Special, 2009): all the evaporation heat is taken from the air, the upper bound. The same
+ * review puts a road car's dry filter 4 kW under a racing one, some 0.6 %: the drop of filter and air box is of that
+ * order here (0.65 % of the pressure at 25.5 m/s). That the Cosworths and the 1991 Honda shared all this is an assumption.
  */
 const f1 = {
   ...base,

@@ -555,7 +555,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   | intake valves: lift curve, flow (CA2006: timing) | 430 kW, 1.04 | 517 kW, 1.02 | 458 kW, 1.06 |
   | CA2006: intake pipe of 150 × 50 mm, not 180 × 46 | 441 kW, 1.08 | | |
   | all the fuel evaporates in the air, not 30 % | 462 kW, 1.12 | 545 kW, 1.06 | 485 kW, 1.10 |
-  | racing air filter | 489 kW, 1.17 | 576 kW, 1.11 | 503 kW, 1.13 |
+  | racing air filter and air box | 489 kW, 1.17 | 576 kW, 1.11 | 503 kW, 1.13 |
 
   - *Valves*: Honda published the intake lift curve and the 19/64° timing of its 2008 V8, the RA808E
     ([Development of Valvetrain for Formula One Engine](https://www.jstage.jst.go.jp/article/hondatechnicalreview/F1/SP/F1_2009_F1_SP_10/_supplement/_download/F1_2009_F1_SP_10_1.pdf), 2009).
@@ -568,11 +568,12 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   - *Evaporation*: Honda put the injectors in the air box, above the pipes, for the fuel to cool the air
     ([Nishimori et al.](https://www.jstage.jst.go.jp/article/hondatechnicalreview/F1/SP/F1_2009_F1_SP_11/_supplement/_download/F1_2009_F1_SP_11_1.pdf), 2009).
     How much of it evaporates there is not published: taking it all is the upper bound, an assumption.
-  - *Filter*: the road one costs 4 % of the pressure at this piston speed. In the same paper a more
-    restrictive filter cost 4 kW, some 0.6 % of the power; the racing one here takes 0.65 % of the pressure, an
-    order of magnitude and not a measurement.
+  - *Filter and air box*: a road car's cost 4 % of the pressure at this piston speed. Honda kept a filter, since dirt
+    could end a race; one from mass-market cars for dusty areas cost its V10 4 kW more than its racing one, some 0.6 % (same
+    paper). So most of this step would be the box and ducts, not the filter. The racing ones here take 0.65 % of the
+    pressure, an order of magnitude and not a measurement; with none at all the CA2006 would give 498 kW.
 
-  Each is a setting of its own (cam shape, port flow, where the fuel goes in, air filter), for any engine.
+  Each is a setting of its own (cam shape, port flow, where the fuel goes in, air filter and box), for any engine.
   That the TJ2005 and the 1991 RA121E had the same cam shape, ports, injectors and filter is an assumption; they keep
   their own pipes and angles, typical values.
 
