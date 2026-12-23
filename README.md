@@ -752,8 +752,10 @@ So the one-dimensional model follows the ups and downs with speed better, and th
 amount of air better: the other reads 9 % too much, and why is not known. Its correlation stays
 between 0.90 and 0.96 with other flow coefficients (0.55, 0.75), friction, wall heat or exhaust
 lengths, and the excess between 6 and 10 %. With 16 segments a runner instead of 4 the simulator
-itself reaches 3.1 % and 0.94 with a mean of 98.1 %: on this engine, what it lacks is finer pipes, not
-another model.
+itself reaches 3.1 % and 0.94 with a mean of 98.1 %. That gain comes from the exhaust, 4.9 m long
+here: 16 segments in the exhaust alone give 3.2 % and 0.94, in the intake alone 4.5 % and 0.86. It does
+not carry over to the short pipes of the presets: going from 4 to 16 segments changes the filling of
+the car engines by 1.3 % rms or less, so 4 are kept.
 
 Filling of the naturally aspirated presets at full pedal, simulator / one-dimensional:
 
