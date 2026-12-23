@@ -5,7 +5,7 @@ import { canHaveBanks, firingOffsets as layoutFiringOffsets, setLayout, type Lay
  * degrees. Valve events use the usual cam-card convention (BTDC/ABDC/BBDC/ATDC,
  * seat-to-seat). An engine is data: new layouts are new configs, not new code.
  */
-/** Drop of a racing air filter for `intake.filterDrop`, Pa: an order of magnitude (see the Formula 1 presets). */
+/** Drop of a racing air filter and air box for `intake.filterDrop`, Pa: an order of magnitude (see the Formula 1 presets). */
 export const RACING_FILTER_DROP = 400;
 
 export interface ValveSpec {
@@ -47,7 +47,7 @@ export interface EngineConfig {
   };
   intakeValve: ValveSpec;
   exhaustValve: ValveSpec;
-  /** filterDrop: the air filter's pressure drop at 20 m/s of mean piston speed, Pa; absent, a road car's (AIR_FILTER_DROP). */
+  /** filterDrop: pressure drop of the air filter and air box at 20 m/s of mean piston speed, Pa; absent, a road car's (AIR_FILTER_DROP). */
   intake: { plenumVolume: number; throttleDiameter: number; runnerLength?: number; runnerDiameter?: number; filterDrop?: number };
   exhaust: { plenumVolume: number; tailpipeDiameter: number; runnerLength?: number; runnerDiameter?: number };
   /**
