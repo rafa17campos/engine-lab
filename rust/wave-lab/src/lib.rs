@@ -82,18 +82,18 @@ pub fn run_pulse(s: &PulseSpec) -> Option<Vec<f32>> {
 
 /// Most cylinders an engine may have, and the room its figures take (see `engine_of`).
 pub const MAX_CYLINDERS: usize = 16;
-pub const ENGINE_FIGURES: usize = 46 + 2 * MAX_CYLINDERS;
+pub const ENGINE_FIGURES: usize = 51 + 2 * MAX_CYLINDERS;
 /// Crank degrees of the trace, one value each, from -180 to 540 with both ends.
 pub const TRACE: usize = 721;
 
 /// The engine from its figures in SI units and degrees (waveLab.ts writes them in this order):
-/// 46 of them and then, for each cylinder, its firing angle and, after all those, its bank.
+/// 51 of them and then, for each cylinder, its firing angle and, after all those, its bank.
 /// None if they make no sense.
 pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
     let mut next = v.iter().copied();
     let mut n = || next.next().unwrap_or(f64::NAN);
     let (bore, stroke, rod, compression) = (n(), n(), n(), n());
-    let mut valve = || Valve { count: n(), diameter: n(), max_lift: n(), open: n(), close: n(), cd: n() };
+    let mut valve = || Valve { count: n(), diameter: n(), max_lift: n(), open: n(), close: n(), cd: n(), racing_cam: n() > 0.0, racing_port: n() > 0.0 };
     let (intake_valve, exhaust_valve) = (valve(), valve());
     let duct = |length: f64, diameter: f64, friction: f64, temperature: f64| Duct {
         length,
@@ -104,7 +104,7 @@ pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
     };
     let intake = duct(n(), n(), n(), n());
     let exhaust = duct(n(), n(), n(), n());
-    let (p0, t0) = (n(), n());
+    let (p0, t0, air_t) = (n(), n(), n());
     let mut volumes = [[0.0; 4]; 2];
     volumes.iter_mut().flatten().for_each(|x| *x = n());
     let down = duct(n(), n(), exhaust.wall.friction, 700.0);
@@ -118,7 +118,7 @@ pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
     let offsets: Vec<f64> = (0..count as usize).map(|_| n()).collect();
     let of: Vec<usize> = (0..count as usize).map(|_| n() as usize).collect();
     let far = |[volume, area, p, t]: [f64; 4]| Far::Volume { volume, area, p, t, hold: true };
-    let mut positive = vec![bore, stroke, compression - 1.0, rod - 0.5 * stroke, intake.length, intake.diameter, exhaust.length, exhaust.diameter, p0, t0, burn.duration, rpm, 0.5 - share];
+    let mut positive = vec![bore, stroke, compression - 1.0, rod - 0.5 * stroke, intake.length, intake.diameter, exhaust.length, exhaust.diameter, p0, t0, air_t, burn.duration, rpm, 0.5 - share];
     positive.extend(volumes.iter().flatten());
     let banks = (share > 0.0).then(|| Banks { of, share, pipe: down });
     if banks.is_some() {
@@ -144,6 +144,7 @@ pub fn engine_of(v: &[f64; ENGINE_FIGURES]) -> Option<EngineSpec> {
         gamma: 1.35,
         p0,
         t0,
+        air_t,
         inlet: far(volumes[0]),
         outlet: far(volumes[1]),
         burn: Some(burn),

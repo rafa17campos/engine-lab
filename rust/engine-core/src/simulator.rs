@@ -614,7 +614,7 @@ impl EngineSimulator {
             cycle_rejects: 0,
         };
         let inlet_t = if injection == Injection::Port {
-            sim.cooled_temperature(&fresh, amb.temperature, PORT_AIR_SHARE * fresh[I_FUEL] * fuel.latent_heat)
+            sim.cooled_temperature(&fresh, amb.temperature, sim.config.fuel.air_share.unwrap_or(PORT_AIR_SHARE) * fresh[I_FUEL] * fuel.latent_heat)
         } else {
             amb.temperature
         };
@@ -637,7 +637,7 @@ impl EngineSimulator {
         sim.intake_node = add(&mut sim, NodeKind::Plenum, NodeName::Intake, pv, 0, None, None);
         let vd_total = sim.geom.displaced * n_cyl as f64;
         let rated_flow = (vd_total * AIRBOX_RATED_PISTON_SPEED) / (4.0 * sim.config.cylinders.stroke);
-        let filter_a = rated_flow / m::sqrt((2.0 * AIR_FILTER_DROP) / 1.18);
+        let filter_a = rated_flow / m::sqrt((2.0 * sim.config.intake.filter_drop.unwrap_or(AIR_FILTER_DROP)) / 1.18);
         let airbox = add(&mut sim, NodeKind::Plenum, NodeName::Airbox, AIRBOX_VOLUME_RATIO * vd_total, 0, None, None);
         let banked = crate::layout::has_banks(&sim.config);
         let bank_of = crate::layout::cylinder_banks(&sim.config);
@@ -1054,7 +1054,7 @@ impl EngineSimulator {
         let new_p = p1 * m::pow(1.0 + (eta * work) / (1005.0 * t1), 1.0 / k);
         let fy = self.nodes[self.inlet_node].fixed.as_ref().unwrap().y;
         let new_t = if self.injection == Injection::Port {
-            self.cooled_temperature(&fy, t3, PORT_AIR_SHARE * fy[I_FUEL] * self.gas.fuel.latent_heat)
+            self.cooled_temperature(&fy, t3, self.config.fuel.air_share.unwrap_or(PORT_AIR_SHARE) * fy[I_FUEL] * self.gas.fuel.latent_heat)
         } else {
             t3
         };
@@ -1204,7 +1204,7 @@ impl EngineSimulator {
             let new_t = if self.turbo.is_none() {
                 let amb_t = self.config.ambient.temperature;
                 Some(if self.injection == Injection::Port {
-                    self.cooled_temperature(&fresh, amb_t, PORT_AIR_SHARE * fresh[I_FUEL] * self.gas.fuel.latent_heat)
+                    self.cooled_temperature(&fresh, amb_t, self.config.fuel.air_share.unwrap_or(PORT_AIR_SHARE) * fresh[I_FUEL] * self.gas.fuel.latent_heat)
                 } else {
                     amb_t
                 })

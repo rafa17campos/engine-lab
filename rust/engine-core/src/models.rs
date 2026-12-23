@@ -58,6 +58,41 @@ pub fn wrap_cycle(deg: f64) -> f64 {
 
 // ------------------------------------------------------------------ valves
 
+/// Intake lift of the 2008 Honda RA808E Formula 1 V8: cam angle, degrees, and lift, mm, read off fig. 7 of
+/// Hayakawa et al., Development of Valvetrain for Formula One Engine (Honda R&D Technical Review,
+/// F1 Special, 2009), ramps off.
+#[rustfmt::skip]
+const RACING_CAM: [(f64, f64); 27] = [
+    (39.0, 0.0), (45.0, 0.2), (52.0, 0.65), (60.0, 1.6), (66.0, 2.6), (75.0, 4.7), (80.0, 5.9), (85.0, 7.5), (90.0, 8.7),
+    (95.0, 9.9), (100.0, 11.0), (105.0, 12.0), (110.0, 12.7), (116.0, 13.2), (122.0, 13.3), (128.0, 13.15), (135.0, 12.5), (140.0, 11.8),
+    (146.0, 10.8), (152.0, 9.5), (157.0, 8.2), (163.0, 6.5), (170.0, 4.5), (175.0, 3.0), (180.0, 1.7), (184.0, 1.0), (194.0, 0.0),
+];
+const RACING_CAM_START: f64 = 39.0;
+const RACING_CAM_SPAN: f64 = 155.0;
+const RACING_CAM_PEAK: f64 = 13.3;
+/// Lift over valve diameter and discharge coefficient on the curtain area, both intake valves open,
+/// measured on the head of a high performance engine (stroke/bore 0.431): Algieri, Fluid dynamic
+/// efficiency of a high performance multi-valve internal combustion engine during the intake phase,
+/// Thermal Science 17 (2013) 25, fig. 3. Held at the last value past 0.4.
+#[rustfmt::skip]
+const RACING_PORT: [(f64, f64); 15] = [
+    (0.05, 0.676), (0.075, 0.688), (0.1, 0.685), (0.125, 0.67), (0.15, 0.648), (0.175, 0.633), (0.2, 0.612), (0.225, 0.585),
+    (0.25, 0.556), (0.275, 0.524), (0.3, 0.498), (0.325, 0.473), (0.35, 0.451), (0.375, 0.43), (0.4, 0.41),
+];
+
+/// Straight lines between the points of a table; its end values outside.
+fn table(t: &[(f64, f64)], x: f64) -> f64 {
+    if x <= t[0].0 {
+        return t[0].1;
+    }
+    for i in 1..t.len() {
+        if x <= t[i].0 {
+            return t[i - 1].1 + ((t[i].1 - t[i - 1].1) * (x - t[i - 1].0)) / (t[i].0 - t[i - 1].0);
+        }
+    }
+    t[t.len() - 1].1
+}
+
 pub struct Valve {
     pub spec: ValveSpec,
     pub open_angle: f64,
@@ -82,6 +117,9 @@ impl Valve {
         if d >= self.duration {
             return 0.0;
         }
+        if self.spec.cam.is_some() {
+            return (self.spec.max_lift * table(&RACING_CAM, RACING_CAM_START + (RACING_CAM_SPAN * d) / self.duration)) / RACING_CAM_PEAK;
+        }
         let s = m::sin((m::PI * d) / self.duration);
         self.spec.max_lift * s * m::sqrt(s)
     }
@@ -94,6 +132,9 @@ impl Valve {
         }
         let d = self.spec.diameter;
         let curtain = m::PI * d * l;
+        if self.spec.port.is_some() {
+            return self.spec.count * curtain * table(&RACING_PORT, l / d);
+        }
         let port = 0.85 * (m::PI / 4.0) * d * d;
         self.spec.count * self.spec.cd * m::min(curtain, port)
     }

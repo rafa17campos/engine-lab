@@ -79,7 +79,7 @@ export interface WaveLab {
 
 const TRACE = 721;
 const HEADER = 6;
-const MAX_CYLINDERS = 16, FIGURES = 46 + 2 * MAX_CYLINDERS;
+const MAX_CYLINDERS = 16, FIGURES = 51 + 2 * MAX_CYLINDERS;
 /** As in the simulator: Darcy friction factor, temperature of the exhaust runner's wall (K), and the banks' collectors and downpipes. */
 const FRICTION = 0.02, EXHAUST_WALL = 600, BANK_SHARE = 0.25, DOWNPIPE_LENGTH = 0.4;
 /** The one-dimensional model's gas (engine_of in lib.rs). */
@@ -109,7 +109,7 @@ export function engineFigures(c: EngineConfig, r: CycleResult): number[] {
   const n = c.cylinders.count;
   // Cam phasers: the intake cam advances, the exhaust one retards.
   const advance = r.ecu?.camIntake ?? 0, retard = r.ecu?.camExhaust ?? 0;
-  const valve = (v: ValveSpec, earlier: number) => [v.count, v.diameter, v.maxLift, v.open + earlier, v.close - earlier, v.cd];
+  const valve = (v: ValveSpec, earlier: number) => [v.count, v.diameter, v.maxLift, v.open + earlier, v.close - earlier, v.cd, Number(v.cam === 'racing'), Number(v.port === 'racing')];
   // Without enough air part of the fuel stays unburned.
   const burned = c.combustion.efficiency * Math.min(1, r.emissions.lambda);
   const inD = c.intake.runnerDiameter ?? 0.04, exD = c.exhaust.runnerDiameter ?? 0.035;
@@ -123,7 +123,7 @@ export function engineFigures(c: EngineConfig, r: CycleResult): number[] {
     ...valve(c.intakeValve, advance), ...valve(c.exhaustValve, -retard),
     c.intake.runnerLength ?? 0, inD, FRICTION, 0,
     c.exhaust.runnerLength ?? 0, exD, FRICTION, EXHAUST_WALL,
-    p0, t0,
+    p0, t0, c.fuel.airShare === undefined ? t0 : r.meanIntakeTemperature,
     c.intake.plenumVolume, orificeArea(r.airPerCycle * perSecond, p0, t0, r.meanIntakePressure, most), r.meanIntakePressure, r.meanIntakeTemperature,
     c.exhaust.plenumVolume, orificeArea((r.airPerCycle + r.fuelPerCycle) * perSecond, back, r.meanExhaustTemperature, p0, most), back, r.meanExhaustTemperature,
     DOWNPIPE_LENGTH, c.exhaust.tailpipeDiameter, banked ? BANK_SHARE : 0,

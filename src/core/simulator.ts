@@ -640,7 +640,7 @@ export class EngineSimulator {
     this.fuelPerAir = ((this.phi * air[I_O2]) / this.gas.molarMass[I_O2] / this.gas.stoichO2()) * this.gas.molarMass[I_FUEL];
     this.pedalFuelPerAir = this.fuelPerAir;
     this.pedalBoost = e.turbo?.enabled ? e.turbo.boost : 0;
-    const inletT = this.injection === 'port' ? this.cooledTemperature(fresh, amb.temperature, PORT_AIR_SHARE * fresh[I_FUEL] * fuel.latentHeat) : amb.temperature;
+    const inletT = this.injection === 'port' ? this.cooledTemperature(fresh, amb.temperature, (e.fuel.airShare ?? PORT_AIR_SHARE) * fresh[I_FUEL] * fuel.latentHeat) : amb.temperature;
     let slot = 0;
     const add = (n: Omit<Node, 'slot'>) => {
       this.nodes.push({ ...n, slot: n.kind === 'reservoir' ? -1 : slot++ });
@@ -654,7 +654,7 @@ export class EngineSimulator {
     // of pressure drop at the air flow of a mean piston speed of 20 m/s.
     const vdTotal = this.geom.displaced * e.cylinders.count;
     const ratedFlow = (vdTotal * AIRBOX_RATED_PISTON_SPEED) / (4 * e.cylinders.stroke);
-    const filterA = ratedFlow / Math.sqrt((2 * AIR_FILTER_DROP) / 1.18);
+    const filterA = ratedFlow / Math.sqrt((2 * (e.intake.filterDrop ?? AIR_FILTER_DROP)) / 1.18);
     const airbox = add({ kind: 'plenum', name: 'airbox', volume: AIRBOX_VOLUME_RATIO * vdTotal });
     const banked = hasBanks(e);
     const bankOf = cylinderBanks(e);
@@ -963,7 +963,7 @@ export class EngineSimulator {
     }
     ts.eta = eta;
     f.p = ts.p1 * Math.pow(1 + (ts.eta * work) / (1005 * T1), 1 / k);
-    f.T = this.injection === 'port' ? this.cooledTemperature(f.Y, ts.T3, PORT_AIR_SHARE * f.Y[I_FUEL] * this.gas.fuel.latentHeat) : ts.T3;
+    f.T = this.injection === 'port' ? this.cooledTemperature(f.Y, ts.T3, (this.config.fuel.airShare ?? PORT_AIR_SHARE) * f.Y[I_FUEL] * this.gas.fuel.latentHeat) : ts.T3;
   }
 
   /**
@@ -1121,7 +1121,7 @@ export class EngineSimulator {
       f.Y.set(fresh);
       if (!this.turboState) {
         const amb = this.config.ambient;
-        f.T = this.injection === 'port' ? this.cooledTemperature(fresh, amb.temperature, PORT_AIR_SHARE * fresh[I_FUEL] * g.fuel.latentHeat) : amb.temperature;
+        f.T = this.injection === 'port' ? this.cooledTemperature(fresh, amb.temperature, (this.config.fuel.airShare ?? PORT_AIR_SHARE) * fresh[I_FUEL] * g.fuel.latentHeat) : amb.temperature;
       }
     }
   }
