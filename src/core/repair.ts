@@ -1,4 +1,5 @@
 import { cloneConfig, EngineConfig } from './config';
+import { usefulLift } from './valves';
 import { diagnoseGeometry, diagnoseRange, Diagnostic, RangeFinding, Severity } from './diagnostics';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
@@ -263,7 +264,7 @@ const REMEDIES: Record<string, Remedy> = {
       if (fit <= 0.88) return null;
       return edit(e, (c) => {
         const k = 0.88 / fit;
-        for (const v of [c.intakeValve, c.exhaustValve]) { v.diameter *= k; v.maxLift = Math.min(v.maxLift, 0.3 * v.diameter); }
+        for (const v of [c.intakeValve, c.exhaustValve]) { v.diameter *= k; v.maxLift = Math.min(v.maxLift, usefulLift(v).keep * v.diameter); }
         return { from: fit * 100, to: 88 };
       });
     },
@@ -280,9 +281,9 @@ const REMEDIES: Record<string, Remedy> = {
   lowerLift: {
     for: ['intakeLiftHigh', 'exhaustLiftHigh'],
     apply: (e) => {
-      const high = [e.intakeValve, e.exhaustValve].some((v) => v.maxLift > 0.35 * v.diameter);
+      const high = [e.intakeValve, e.exhaustValve].some((v) => v.maxLift > usefulLift(v).warn * v.diameter);
       if (!high) return null;
-      return edit(e, (c) => { for (const v of [c.intakeValve, c.exhaustValve]) v.maxLift = Math.min(v.maxLift, 0.3 * v.diameter); return {}; });
+      return edit(e, (c) => { for (const v of [c.intakeValve, c.exhaustValve]) v.maxLift = Math.min(v.maxLift, usefulLift(v).keep * v.diameter); return {}; });
     },
   },
 };

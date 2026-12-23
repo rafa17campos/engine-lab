@@ -594,8 +594,8 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
 
     // ---------------------------------------------------------------- fuel and ignition
     if (injection === 'port') {
-      // Port injector: a spray into the port, carried in with the air.
-      const tip = along(inPort, 0.6);
+      // Port injector: a spray into the port, carried in with the air; from the air box, at its far end.
+      const tip = along(inPort, config.fuel.airShare === undefined ? 0.6 : 0.08);
       ctx.fillStyle = STAGE.steelHi;
       ctx.beginPath();
       ctx.roundRect(tip.x - 3, tip.y - portW / 2 - 12, 6, 12, 1.5);

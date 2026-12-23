@@ -11,6 +11,7 @@ import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
+import { mergeConfig, mergeDefaults } from './savedEngine';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
@@ -54,16 +55,6 @@ function initialState(presetId = 'yamaha_sr500'): UiState {
   return { presetId, config: cloneConfig(PRESETS[presetId]), extras: { frictionScale: 1, altitude: 0 } };
 }
 
-/** Fill fields added after a state was saved with the preset's values. */
-function mergeDefaults<T>(base: T, saved: T): T {
-  if (typeof base !== 'object' || base === null || Array.isArray(base)) return saved === undefined ? base : saved;
-  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
-  for (const [k, v] of Object.entries((saved ?? {}) as Record<string, unknown>)) {
-    out[k] = mergeDefaults((base as Record<string, unknown>)[k], v);
-  }
-  return out as T;
-}
-
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
 
@@ -81,7 +72,7 @@ function exportState(ui: UiState): void {
 function parseImport(text: string): UiState {
   const s = JSON.parse(text) as Partial<UiState> & { format?: string };
   if (s.format !== EXPORT_FORMAT || !s.config || !s.presetId || !PRESETS[s.presetId]) throw new Error('format');
-  return { presetId: s.presetId, config: mergeDefaults(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras) };
+  return { presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras) };
 }
 
 function loadState(): UiState {
@@ -89,7 +80,7 @@ function loadState(): UiState {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
       const s = JSON.parse(raw) as UiState;
-      if (s.config && s.extras && PRESETS[s.presetId]) return { ...s, config: mergeDefaults(PRESETS[s.presetId], s.config) };
+      if (s.config && s.extras && PRESETS[s.presetId]) return { ...s, config: mergeConfig(PRESETS[s.presetId], s.config) };
     }
   } catch { /* ignore */ }
   return initialState();

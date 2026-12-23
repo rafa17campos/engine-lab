@@ -1,4 +1,5 @@
 import { compressorOf, EngineConfig } from './config';
+import { usefulLift } from './valves';
 import type { TurboResult } from './simulator';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
@@ -68,7 +69,8 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   else if (fit > 0.9) out.push({ id: 'valvesTight', severity: 'warning', values: { fit: fit * 100 } });
 
   for (const [id, v] of [['intakeLiftHigh', iv], ['exhaustLiftHigh', ev]] as const) {
-    if (v.maxLift > 0.35 * v.diameter) out.push({ id, severity: 'warning', values: { ratio: v.maxLift / v.diameter } });
+    const { warn, keep } = usefulLift(v);
+    if (v.maxLift > warn * v.diameter) out.push({ id, severity: 'warning', values: { ratio: v.maxLift / v.diameter, limit: keep } });
   }
   const lambda = 1 / e.fuel.equivalenceRatio;
   if (FUELS[e.fuel.id]?.compressionIgnition) {
