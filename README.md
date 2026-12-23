@@ -378,7 +378,7 @@ and that a stock engine lands in the range of real naturally aspirated engines
 - Single-zone cylinder; the end-gas temperature for knock is estimated
   isentropically. Knock verdicts are qualitative.
 - Fuel injection is lumped: port injection takes 30 % of the latent heat from
-  the air (the rest from the port walls), all of it in the CA2006, injected in the air box; direct injection adds liquid fuel to
+  the air (the rest from the port walls), all of it when injected up in the air box, as in the Formula 1 presets; direct injection adds liquid fuel to
   the cylinder at 60° after intake TDC and evaporates it at once. No spray, no
   wall film, no stratified charge. 'Ideal' mode keeps the premixed-vapour
   textbook assumption.
@@ -488,8 +488,8 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 108.6 kW @ 3750 (−1 %, on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−13 %), 81 kW (−8 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 266 N·m (−8 %), 489 kW (−13 %) |
-| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 502 kW (−26 %) |
-| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 459 kW (−15 %) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 576 kW (−15 %) |
+| Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 503 kW (−7 %) |
 
 Naturally aspirated road cars land within about ±6 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
@@ -508,7 +508,7 @@ single and the motorcycle are 5-13 % low where their unknown pipe geometry and t
 lumped wave model matter most. The Formula 1 engines are well short, mostly, it appears
 (below), for want of air. Their figures depend on strong intake and exhaust wave tuning the lumped runners only partly
 reproduce. Most of their valve sizes, cam timing and pipes are not published; the presets
-use typical values. The CA2006 has been given racing breathing (below); the TJ2005 and the RA121E not yet.
+use typical values.
 
 ### Formula 1: friction and wall heat
 
@@ -517,14 +517,14 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
 | | CA2006, 19,250 rpm | TJ2005, 18,750 rpm | RA121E, 13,500 rpm |
 |---|---|---|---|
 | Mean piston speed | 25.5 m/s | 26.4 m/s | 22.3 m/s |
-| Gross indicated power | 675 kW | 714 kW | 611 kW |
-| Pumping | 49 kW (1.26 bar) | 41 kW (0.88 bar) | 30 kW (0.77 bar) |
-| Friction | 137 kW (3.56 bar) | 170 kW (3.64 bar) | 122 kW (3.11 bar) |
-| Brake power | 489 kW | 502 kW | 459 kW |
-| Published less simulated | 74 kW | 178 kW | 82 kW |
-| Cylinder wall heat, share of the fuel | 8.7 % | 9.4 % | 9.8 % |
-| Volumetric efficiency | 1.17 | 1.01 | 1.08 |
-| Brake power gained with adiabatic walls | 68 kW | 3 kW (it fills worse) | 66 kW |
+| Gross indicated power | 675 kW | 797 kW | 658 kW |
+| Pumping | 49 kW (1.26 bar) | 48 kW (1.03 bar) | 32 kW (0.82 bar) |
+| Friction | 137 kW (3.56 bar) | 172 kW (3.67 bar) | 123 kW (3.12 bar) |
+| Brake power | 489 kW | 576 kW | 503 kW |
+| Published less simulated | 74 kW | 104 kW | 38 kW |
+| Cylinder wall heat, share of the fuel | 8.7 % | 9.0 % | 9.6 % |
+| Volumetric efficiency | 1.17 | 1.11 | 1.13 |
+| Brake power gained with adiabatic walls | 68 kW | 2 kW (it fills worse) | 73 kW |
 
 - **Friction**: the published evidence found does not justify lowering it. Blair's correlation for petrol engines
   with plain bearings (1 bar + 0.105 bar per m/s of piston speed; *Design and Simulation of
@@ -535,43 +535,48 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   exist: [Taylor (SAE 2002-01-3355)](https://www.eng.auburn.edu/~jacksr7/SAE2002013355.pdf)
   adds up 65 kW for a 3.0 V10 at 18,000 rpm (1.4 bar), which he calls a very rough analysis,
   of pistons, bearings and valve train only: no oil, scavenge or water pumps. It would about close
-  the gap of the CA2006, but not that of the other two.
+  the gap of the CA2006 and the TJ2005 and more than close that of the RA121E, but a very rough figure is no reason to take it.
 - **Wall heat**: no measured heat rejection of these engines was found, nor a check of
   Woschni (or Hohenberg or Annand) at these speeds. The one published hint points the other
   way: to match the exhaust pressure of its V10, Honda doubled the cylinder heat transfer of
   its 1D model while the intake valves are shut ([F1 Special, 2009](http://f1-forecast.com/pdf/F1-Files/Honda/F1-SP2_11e.pdf),
   Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
-  +8 to +17 and -22 to -25 kW. The ×1.4 and the 480 K walls have no racing source.
+  +5 to +17 and -20 to -25 kW. The ×1.4 and the 480 K walls have no racing source.
 - **Pipe resolution** is not the main limit either. With 8, 16 or 32 segments per runner instead of
-  4 the CA2006, with its earlier breathing, gave 420 / 425 / 429 kW, the TJ2005 507 / 510 / 514 and the
-  RA121E 461 / 463 / 464.
+  4, and their earlier breathing (415, 502 and 459 kW), the CA2006 gave 420 / 425 / 429 kW, the TJ2005
+  507 / 510 / 514 and the RA121E 461 / 463 / 464.
 - **Filling** is. Grand Prix Engines' Note 108 suggests a volumetric efficiency of 1.3 for the CA2006 (an
-  estimate from its power, not a measurement). The preset had a road car's way of
-  breathing; each step, from published racing data where there is any, at 19,250 rpm:
+  estimate from its power, not a measurement). The presets breathed
+  like road cars; each step, from published racing data where there is any, at the power peak:
 
-  | CA2006 | power | volumetric efficiency |
-  |---|---|---|
-  | as the other two are | 415 kW | 1.03 |
-  | intake valves: lift curve, timing, flow | 430 kW | 1.04 |
-  | intake pipe of 150 × 50 mm instead of 180 × 46 | 441 kW | 1.08 |
-  | all the fuel evaporates in the air, not 30 % | 462 kW | 1.12 |
-  | racing air filter | 489 kW | 1.17 |
+  | power, volumetric efficiency | CA2006 | TJ2005 | RA121E |
+  |---|---|---|---|
+  | breathing like a road car | 415 kW, 1.03 | 502 kW, 1.01 | 459 kW, 1.08 |
+  | intake valves: lift curve, flow (CA2006: timing) | 430 kW, 1.04 | 517 kW, 1.02 | 458 kW, 1.06 |
+  | CA2006: intake pipe of 150 × 50 mm, not 180 × 46 | 441 kW, 1.08 | | |
+  | all the fuel evaporates in the air, not 30 % | 462 kW, 1.12 | 545 kW, 1.06 | 485 kW, 1.10 |
+  | racing air filter | 489 kW, 1.17 | 576 kW, 1.11 | 503 kW, 1.13 |
 
   - *Valves*: Honda published the intake lift curve and the 19/64° timing of its 2008 V8, the RA808E
     ([Development of Valvetrain for Formula One Engine](https://www.jstage.jst.go.jp/article/hondatechnicalreview/F1/SP/F1_2009_F1_SP_10/_supplement/_download/F1_2009_F1_SP_10_1.pdf), 2009).
     The flow through the intake valves of a high performance head of similar proportions (stroke/bore 0.431)
     was measured by [Algieri (2013)](https://doiserbia.nb.rs/img/doi/0354-9836/2013/0354-98361200221A.pdf):
     its coefficient on the curtain area falls from 0.69 to 0.41 as the valve opens, which at full lift
-    lets through up to 19 % more than the presets' 0.65 of the throat.
+    lets through up to 19 % more than the 0.65 of the throat of the other presets. The gain is in that flow:
+    with the same angles, Honda's curve opens more slowly than the simulator's own and gives nothing by itself.
   - *Pipe*: the one measured on a single-cylinder Formula 1 engine (Harrison and Dunkley, below).
   - *Evaporation*: Honda put the injectors in the air box, above the pipes, for the fuel to cool the air
     ([Nishimori et al.](https://www.jstage.jst.go.jp/article/hondatechnicalreview/F1/SP/F1_2009_F1_SP_11/_supplement/_download/F1_2009_F1_SP_11_1.pdf), 2009).
     How much of it evaporates there is not published: taking it all is the upper bound, an assumption.
-  - *Filter*: the presets' costs 4 % of the pressure at this piston speed. In the same paper a more
-    restrictive filter cost 4 kW, some 0.6 % of the power; the preset's takes 0.65 % of the pressure, an
+  - *Filter*: the road one costs 4 % of the pressure at this piston speed. In the same paper a more
+    restrictive filter cost 4 kW, some 0.6 % of the power; the racing one here takes 0.65 % of the pressure, an
     order of magnitude and not a measurement.
 
-  The remaining 74 kW (8 % of the torque at 17,000 rpm, 13 % of the power at 19,250) are not explained. Pipes and timing alone would not give them: in 290 random
+  Each is a setting of its own (cam shape, port flow, where the fuel goes in, air filter), for any engine.
+  That the TJ2005 and the 1991 RA121E had the same cam shape, ports, injectors and filter is an assumption; they keep
+  their own pipes and angles, typical values.
+
+  The remaining 74 kW of the CA2006 (8 % of the torque at 17,000 rpm, 13 % of the power at 19,250) are not explained. Pipes and timing alone would not give them: in 290 random
   combinations, with the racing valves but the road filter and evaporation, none passed 470 kW.
 - **Consumption** agrees: Cosworth's 2013 CA used 275 g/kWh at full power
   (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
@@ -785,7 +790,7 @@ the car engines by 1.3 % rms or less, so 4 are kept.
 A racing engine: Harrison and Dunkley (*The acoustics of racing engine intake systems*, Journal of
 Sound and Vibration 271, 2004) measured the intake port and cylinder pressures of a single-cylinder
 Formula 1 engine at full pedal. They give its intake pipe (150 mm by 50 mm, on a 30 L plenum) and valve
-events, not the rest, taken here from the TJ2005; eight combinations of the unknown ones (valve
+events, not the rest, taken here from the TJ2005 (as it was before its racing breathing); eight combinations of the unknown ones (valve
 timing as given or 20° wider at each end, pipe end correction, exhaust length) were run. At 13,000 rpm and 40° after BDC the cylinder was at 1.57 bar: the
 simulator gives 1.38 and the one-dimensional model 1.47 on average, against 1.06 measured and 1.09 and 1.08
 at 7000. Adding to the simulator's pipes the momentum flux they lack brings the port pressure closer
@@ -800,8 +805,8 @@ Filling of the naturally aspirated presets at full pedal, simulator / one-dimens
 | Toyota 1KR (EGR shut) | 2000: 0.89 / 0.90, 3600: 0.95 / 0.98, 5000: 1.01 / 1.06, 6000: 0.91 / 0.95 |
 | Honda CBR600RR | 6000: 0.90 / 0.86, 9000: 0.73 / 0.83, 11250: 1.01 / 1.05, 13500: 1.05 / 1.10 |
 | Cosworth CA2006 | 12000: 0.88 / 1.14, 15000: 1.21 / 1.32, 17500: 1.20 / 1.26, 19250: 1.18 / 1.18 |
-| Cosworth TJ2005 | 12000: 0.73 / 0.79, 15000: 0.84 / 1.11, 17000: 0.95 / 1.18, 18750: 1.01 / 1.07 |
-| Honda RA121E | 8000: 0.70 / 0.86, 10000: 0.89 / 1.21, 12000: 1.15 / 1.21, 13500: 1.08 / 1.07 |
+| Cosworth TJ2005 | 12000: 0.86 / 0.94, 15000: 0.96 / 1.22, 17000: 1.02 / 1.28, 18750: 1.11 / 1.20 |
+| Honda RA121E | 8000: 0.82 / 0.97, 10000: 0.95 / 1.27, 12000: 1.21 / 1.27, 13500: 1.13 / 1.15 |
 
 The road engines agree within 6 %, but for the CBR600RR at 9000 rpm (14 %). The racing ones part most in the middle of their range, and
 little near their power peak: finer pipes do not explain the power the Formula 1 presets lack there.

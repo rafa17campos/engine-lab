@@ -15,8 +15,9 @@ const RACING_CAM_START = 39, RACING_CAM_SPAN = 155, RACING_CAM_PEAK = 13.3;
  * Lift over valve diameter and discharge coefficient on the curtain area, both intake valves open,
  * measured on the head of a high performance engine (stroke/bore 0.431): Algieri, Fluid dynamic
  * efficiency of a high performance multi-valve internal combustion engine during the intake phase,
- * Thermal Science 17 (2013) 25, fig. 3. Held at the last value past 0.4.
+ * Thermal Science 17 (2013) 25, fig. 3. Not measured past 0.4, where the area is held: more lift adds nothing.
  */
+const RACING_PORT_LIMIT = 0.4;
 const RACING_PORT = [
   [0.05, 0.676], [0.075, 0.688], [0.1, 0.685], [0.125, 0.67], [0.15, 0.648], [0.175, 0.633], [0.2, 0.612], [0.225, 0.585],
   [0.25, 0.556], [0.275, 0.524], [0.3, 0.498], [0.325, 0.473], [0.35, 0.451], [0.375, 0.43], [0.4, 0.41],
@@ -68,8 +69,14 @@ export class Valve {
     if (L <= 0) return 0;
     const D = this.spec.diameter;
     const curtain = Math.PI * D * L;
-    if (this.spec.port === 'racing') return this.spec.count * curtain * table(RACING_PORT, L / D);
+    if (this.spec.port === 'racing') {
+      const l = Math.min(L, RACING_PORT_LIMIT * D);
+      return this.spec.count * (Math.PI * D * l) * table(RACING_PORT, l / D);
+    }
     const port = 0.85 * (Math.PI / 4) * D * D; // throat minus valve stem
     return this.spec.count * this.spec.cd * Math.min(curtain, port);
   }
 }
+
+/** Lift over valve diameter past which more lift only strains the valve train, and what it is best kept to. */
+export const usefulLift = (v: ValveSpec): { warn: number; keep: number } => (v.port === 'racing' ? { warn: RACING_PORT_LIMIT, keep: RACING_PORT_LIMIT } : { warn: 0.35, keep: 0.3 });

@@ -1,4 +1,4 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, setCylinderCount } from '../core/config';
+import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
@@ -117,6 +117,30 @@ function setFuel(s: UiState, id: string) {
   }
 }
 
+/**
+ * Intake cam and port, road (field absent) or racing. The fields go always in the same order: maps and
+ * calibrations are found by the config's JSON, so going back to the original must give the same text.
+ */
+function setIntakeValve(s: UiState, change: { cam?: boolean; port?: boolean }) {
+  const { cam, port, ...rest } = s.config.intakeValve;
+  s.config.intakeValve = {
+    ...rest,
+    ...((change.cam ?? !!cam) ? { cam: 'racing' as const } : {}),
+    ...((change.port ?? !!port) ? { port: 'racing' as const } : {}),
+  };
+}
+
+/** Where the petrol goes in: 'airbox' is port injection far up, with all the evaporation heat taken from the air. */
+function setInjection(s: UiState, v: string) {
+  const { airShare: _, ...rest } = s.config.fuel;
+  s.config.fuel = { ...rest, injection: v === 'airbox' ? 'port' : (v as 'vapour' | 'port' | 'direct'), ...(v === 'airbox' ? { airShare: 1 } : {}) };
+}
+
+function setFilter(s: UiState, racing: boolean) {
+  const { filterDrop: _, ...rest } = s.config.intake;
+  s.config.intake = { ...rest, ...(racing ? { filterDrop: RACING_FILTER_DROP } : {}) };
+}
+
 function slider(key: string, group: Group, min: number, max: number, step: number, unit: string, get: (s: UiState) => number, set: (s: UiState, v: number) => void, digits?: number): SliderDef {
   return { kind: 'slider', key, group, min, max, step, unit, get, set, digits };
 }
@@ -166,6 +190,14 @@ export const PARAMS: ParamDef[] = [
   slider('vvtExhaust', 'head', 0, 70, 1, '°', (s) => s.config.vvt?.exhaust ?? 0, (s, v) => (s.config.vvt = { intake: s.config.vvt?.intake ?? 0, exhaust: v })),
   slider('intakeLift', 'head', 4, 16, 0.1, 'mm', (s) => s.config.intakeValve.maxLift * MM, (s, v) => (s.config.intakeValve.maxLift = v / MM), 1),
   slider('exhaustLift', 'head', 4, 16, 0.1, 'mm', (s) => s.config.exhaustValve.maxLift * MM, (s, v) => (s.config.exhaustValve.maxLift = v / MM), 1),
+  {
+    kind: 'select', key: 'intakeCam', group: 'head', options: ['roadCam', 'racingCam'],
+    get: (s) => (s.config.intakeValve.cam ? 'racingCam' : 'roadCam'), set: (s, v) => setIntakeValve(s, { cam: v === 'racingCam' }),
+  },
+  {
+    kind: 'select', key: 'intakePort', group: 'head', options: ['roadPort', 'racingPort'],
+    get: (s) => (s.config.intakeValve.port ? 'racingPort' : 'roadPort'), set: (s, v) => setIntakeValve(s, { port: v === 'racingPort' }),
+  },
   slider('intakeDiameter', 'head', 20, 55, 0.5, 'mm', (s) => s.config.intakeValve.diameter * MM, (s, v) => (s.config.intakeValve.diameter = v / MM), 1),
   slider('exhaustDiameter', 'head', 18, 48, 0.5, 'mm', (s) => s.config.exhaustValve.diameter * MM, (s, v) => (s.config.exhaustValve.diameter = v / MM), 1),
 
@@ -186,8 +218,8 @@ export const PARAMS: ParamDef[] = [
   { ...slider('injectionStart', 'ecu', -10, 30, 0.5, '°', (s) => dieselOf(s).injectionStart, (s, v) => (s.config.diesel = { ...dieselOf(s), injectionStart: v }), 1), visible: (s) => isDiesel(s) && manual(s) },
   { ...slider('railPressure', 'ecu', 300, 2500, 50, 'bar', (s) => dieselOf(s).railPressure / 1e5, (s, v) => (s.config.diesel = { ...dieselOf(s), railPressure: v * 1e5 })), visible: isDiesel },
   {
-    kind: 'select', key: 'injection', group: 'fuel', visible: petrolOnly, options: ['vapour', 'port', 'direct'],
-    get: (s) => s.config.fuel.injection ?? 'vapour', set: (s, v) => (s.config.fuel.injection = v as 'vapour' | 'port' | 'direct'),
+    kind: 'select', key: 'injection', group: 'fuel', visible: petrolOnly, options: ['vapour', 'port', 'airbox', 'direct'],
+    get: (s) => (s.config.fuel.injection === 'port' && s.config.fuel.airShare !== undefined ? 'airbox' : s.config.fuel.injection ?? 'vapour'), set: setInjection,
   },
   { ...slider('octane', 'fuel', 85, 105, 1, 'RON', (s) => s.config.fuel.octane, (s, v) => (s.config.fuel.octane = v)), visible: petrolOnly },
   { ...slider('sparkAdvance', 'ecu', -15, 50, 0.5, '°', (s) => s.config.combustion.sparkAdvance, (s, v) => (s.config.combustion.sparkAdvance = v), 1), visible: (s) => petrolOnly(s) && manual(s) },
@@ -198,6 +230,10 @@ export const PARAMS: ParamDef[] = [
     get: (s) => s.config.combustion.model, set: (s, v) => (s.config.combustion.model = v as 'wiebe' | 'instant'),
   },
 
+  {
+    kind: 'select', key: 'airFilter', group: 'breathing', options: ['roadFilter', 'racingFilter'],
+    get: (s) => (s.config.intake.filterDrop === undefined ? 'roadFilter' : 'racingFilter'), set: (s, v) => setFilter(s, v === 'racingFilter'),
+  },
   slider('intakeRunnerLength', 'breathing', 0, 800, 10, 'mm', (s) => (s.config.intake.runnerLength ?? 0) * MM, (s, v) => (s.config.intake.runnerLength = v / MM)),
   slider('intakeRunnerDiameter', 'breathing', 20, 70, 1, 'mm', (s) => (s.config.intake.runnerDiameter ?? 0.04) * MM, (s, v) => (s.config.intake.runnerDiameter = v / MM)),
   slider('exhaustRunnerLength', 'breathing', 0, 1200, 10, 'mm', (s) => (s.config.exhaust.runnerLength ?? 0) * MM, (s, v) => (s.config.exhaust.runnerLength = v / MM)),
