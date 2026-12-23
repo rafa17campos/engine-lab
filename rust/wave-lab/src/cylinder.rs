@@ -23,6 +23,9 @@ pub struct Valve {
     pub open: f64,
     pub close: f64,
     pub cd: f64,
+    /// The measured racing lift curve, and the measured flow of a racing head instead of `cd`; as in the engine simulator.
+    pub racing_cam: bool,
+    pub racing_port: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +100,8 @@ pub struct EngineSpec {
     /// Outside air, Pa and K: what the filling is measured against.
     pub p0: f64,
     pub t0: f64,
+    /// The air drawn in, K: colder than outside if fuel evaporates in it.
+    pub air_t: f64,
     pub inlet: Far,
     pub outlet: Far,
     /// None: motored.
@@ -160,13 +165,51 @@ struct Slope {
     wall: f64,
 }
 
+/// Intake lift of the 2008 Honda RA808E Formula 1 V8: cam angle, degrees, and lift, mm, read off fig. 7 of
+/// Hayakawa et al., Development of Valvetrain for Formula One Engine (Honda R&D Technical Review,
+/// F1 Special, 2009), ramps off.
+#[rustfmt::skip]
+const RACING_CAM: [(f64, f64); 27] = [
+    (39.0, 0.0), (45.0, 0.2), (52.0, 0.65), (60.0, 1.6), (66.0, 2.6), (75.0, 4.7), (80.0, 5.9), (85.0, 7.5), (90.0, 8.7),
+    (95.0, 9.9), (100.0, 11.0), (105.0, 12.0), (110.0, 12.7), (116.0, 13.2), (122.0, 13.3), (128.0, 13.15), (135.0, 12.5), (140.0, 11.8),
+    (146.0, 10.8), (152.0, 9.5), (157.0, 8.2), (163.0, 6.5), (170.0, 4.5), (175.0, 3.0), (180.0, 1.7), (184.0, 1.0), (194.0, 0.0),
+];
+const RACING_CAM_START: f64 = 39.0;
+const RACING_CAM_SPAN: f64 = 155.0;
+const RACING_CAM_PEAK: f64 = 13.3;
+/// Lift over valve diameter and discharge coefficient on the curtain area, both intake valves open,
+/// measured on the head of a high performance engine (stroke/bore 0.431): Algieri, Fluid dynamic
+/// efficiency of a high performance multi-valve internal combustion engine during the intake phase,
+/// Thermal Science 17 (2013) 25, fig. 3. Held at the last value past 0.4.
+#[rustfmt::skip]
+const RACING_PORT: [(f64, f64); 15] = [
+    (0.05, 0.676), (0.075, 0.688), (0.1, 0.685), (0.125, 0.67), (0.15, 0.648), (0.175, 0.633), (0.2, 0.612), (0.225, 0.585),
+    (0.25, 0.556), (0.275, 0.524), (0.3, 0.498), (0.325, 0.473), (0.35, 0.451), (0.375, 0.43), (0.4, 0.41),
+];
+
+/// Straight lines between the points of a table; its end values outside.
+fn table(t: &[(f64, f64)], x: f64) -> f64 {
+    if x <= t[0].0 {
+        return t[0].1;
+    }
+    for i in 1..t.len() {
+        if x <= t[i].0 {
+            return t[i - 1].1 + ((t[i].1 - t[i - 1].1) * (x - t[i - 1].0)) / (t[i].0 - t[i - 1].0);
+        }
+    }
+    t[t.len() - 1].1
+}
+
 impl Valve {
-    /// Lift, m, `d` degrees after it opens: sin^1.5.
+    /// Lift, m, `d` degrees after it opens: sin^1.5, or a racing cam's.
     fn lift(&self, d: f64) -> f64 {
         let d = d.rem_euclid(720.0);
         let duration = self.open + 180.0 + self.close;
         if d >= duration {
             return 0.0;
+        }
+        if self.racing_cam {
+            return self.max_lift * table(&RACING_CAM, RACING_CAM_START + RACING_CAM_SPAN * d / duration) / RACING_CAM_PEAK;
         }
         let s = (PI * d / duration).sin().max(0.0);
         self.max_lift * s * s.sqrt()
@@ -175,6 +218,9 @@ impl Valve {
     /// Effective area, m^2: curtain or throat.
     fn area(&self, d: f64) -> f64 {
         let curtain = PI * self.diameter * self.lift(d);
+        if self.racing_port {
+            return self.count * curtain * table(&RACING_PORT, self.lift(d) / self.diameter);
+        }
         let throat = 0.85 * FRAC_PI_4 * self.diameter * self.diameter;
         self.count * self.cd * curtain.min(throat)
     }
@@ -234,7 +280,7 @@ impl Engine {
         let (g, n) = (spec.gamma, spec.offsets.len());
         let angle = -180.0;
         let mut nodes: Vec<Node> = spec.offsets.iter().map(|o| Node::filled(spec.volume(angle - o), spec.p0, spec.t0, g)).collect();
-        let air = Joint::Air(spec.p0, spec.t0);
+        let air = Joint::Air(spec.p0, spec.air_t);
         let mut orifices = Vec::new();
         // Adds a volume and returns where it is.
         let mut volume = |v: f64, p: f64, t: f64| {

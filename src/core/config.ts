@@ -17,6 +17,10 @@ export interface ValveSpec {
   close: number;
   /** Discharge coefficient referred to the curtain area. */
   cd: number;
+  /** Lift curve: absent, sin^1.5; 'racing', a Formula 1 intake cam (see valves.ts). */
+  cam?: 'racing';
+  /** Flow: absent, cd; 'racing', the lift-dependent coefficients of a high performance head (see valves.ts). */
+  port?: 'racing';
 }
 
 export type HeatTransferModelId = 'woschni' | 'adiabatic';
@@ -40,7 +44,8 @@ export interface EngineConfig {
   };
   intakeValve: ValveSpec;
   exhaustValve: ValveSpec;
-  intake: { plenumVolume: number; throttleDiameter: number; runnerLength?: number; runnerDiameter?: number };
+  /** filterDrop: the air filter's pressure drop at 20 m/s of mean piston speed, Pa; absent, a road car's (AIR_FILTER_DROP). */
+  intake: { plenumVolume: number; throttleDiameter: number; runnerLength?: number; runnerDiameter?: number; filterDrop?: number };
   exhaust: { plenumVolume: number; tailpipeDiameter: number; runnerLength?: number; runnerDiameter?: number };
   /**
    * Cam phasers (variable valve timing): how far each cam can move from its cam-card
@@ -85,6 +90,11 @@ export interface EngineConfig {
      * heat comes from the charge. Default 'vapour'.
      */
     injection?: InjectionType;
+    /**
+     * Share of the evaporation heat that port injection takes from the air; absent, PORT_AIR_SHARE.
+     * 1: injectors up in the air box, far from the hot port, as racing engines have them.
+     */
+    airShare?: number;
     /** Cetane number (compression-ignition fuels): how readily the fuel autoignites. */
     cetane?: number;
   };

@@ -29,7 +29,7 @@ fn main() {
         let mut out = Vec::new();
         for &(inches, _, _) in rows {
             let length = inches * INCH + extra;
-            let valve = |lift: f64| Valve { count: 2.0, diameter: 1.95 * INCH, max_lift: lift * INCH, open: 25.0, close: 25.0, cd };
+            let valve = |lift: f64| Valve { count: 2.0, diameter: 1.95 * INCH, max_lift: lift * INCH, open: 25.0, close: 25.0, cd, racing_cam: false, racing_port: false };
             let mut e = Engine::new(EngineSpec {
                 offsets: vec![0.0],
                 banks: None,
@@ -44,6 +44,7 @@ fn main() {
                 gamma: 1.35,
                 p0: 101325.0,
                 t0: 298.15,
+                air_t: 298.15,
                 inlet: Far::Fixed(101325.0, 298.15),
                 outlet: Far::Fixed(101325.0, 298.15),
                 burn: Some(Burn { start: -20.0, duration: 50.0, a: 5.0, m: 2.0, heat_per_air: 2.9e6 }),

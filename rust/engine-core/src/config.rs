@@ -12,6 +12,15 @@ pub struct ValveSpec {
     pub open: f64,
     pub close: f64,
     pub cd: f64,
+    pub cam: Option<Racing>,
+    pub port: Option<Racing>,
+}
+
+/// Marks the measured racing lift curve or port flow (see models.rs).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Racing {
+    Racing,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -42,6 +51,7 @@ pub struct Intake {
     pub throttle_diameter: f64,
     pub runner_length: Option<f64>,
     pub runner_diameter: Option<f64>,
+    pub filter_drop: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -121,6 +131,7 @@ pub struct FuelSpec {
     pub equivalence_ratio: f64,
     pub octane: f64,
     pub injection: Option<Injection>,
+    pub air_share: Option<f64>,
     pub cetane: Option<f64>,
 }
 

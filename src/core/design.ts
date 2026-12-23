@@ -58,7 +58,7 @@ const RULES: Record<DesignUse, UseRules> = {
   turboPetrol: { template: 'vw_14tsi', specific: 85, cylinder: 0.4, boreStroke: 0.9, pistonSpeed: 17.5, compression: 10, cams: [5, 40, 40, 5], rodRatio: 3.4, intakeValve: 0.38, lambda: 0.88, boost: 1, octane: 95 },
   diesel: { template: 'psa_dw10cted4', specific: 55, cylinder: 0.5, boreStroke: 0.95, pistonSpeed: 12.5, compression: 16, cams: [2, 32, 45, 4], rodRatio: 3.3, intakeValve: 0.3, lambda: 1.3, boost: 1.5, octane: 95 },
   motorcycle: { template: 'honda_cbr600rr', specific: 160, cylinder: 0.15, boreStroke: 1.55, pistonSpeed: 20, compression: 12.2, cams: [35, 65, 60, 30], rodRatio: 4.4, intakeValve: 0.4, lambda: 0.9, octane: 95 },
-  race: { template: 'cosworth_ca2006', specific: 220, cylinder: 0.3, boreStroke: 2.3, pistonSpeed: 24.5, compression: 13.5, cams: [60, 85, 80, 50], rodRatio: 5, intakeValve: 0.42, lambda: 0.88, octane: 100 },
+  race: { template: 'cosworth_ca2006', specific: 220, cylinder: 0.3, boreStroke: 2.3, pistonSpeed: 24.5, compression: 13.5, cams: [48, 81, 80, 50], rodRatio: 5, intakeValve: 0.42, lambda: 0.88, octane: 100 },
 };
 
 const COUNTS = [1, 2, 3, 4, 5, 6, 8, 10, 12];

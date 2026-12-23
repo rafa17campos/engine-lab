@@ -260,16 +260,23 @@ const f1 = {
 /**
  * Cosworth CA2006 (2006): 2.4 L 90° V8, flat-plane crank (as the 2006-2013 F1 V8s). About 755 bhp (563 kW) @ 19,250.
  * Intake valve diameter and lift and the compression ratio as published (Race Engine Technology
- * 20, 21 and 73, collected in Grand Prix Engines' Note 108); exhaust valves and cam timing are typical values.
+ * 20, 21 and 73, collected in Grand Prix Engines' Note 108); exhaust valves and pipes are typical values but
+ * for the intake pipe, that measured on another Formula 1 engine of 300 cc a cylinder (Harrison and Dunkley, J. Sound
+ * and Vibration 271, 2004). The intake cam is that of the Honda RA808E (2008, same rules), 48 and 81
+ * degrees seat to seat: placed so that it meets the published 19/64, whose lift is not stated, at 0.85 mm. Injectors in the air box, above
+ * the pipes, as in Honda's (Nishimori et al., Honda R&D Technical Review, F1 Special, 2009): all
+ * the evaporation heat is taken from the air, the upper bound. That review puts a more restrictive
+ * filter at 4 kW, some 0.6 % of the power: the filter's drop is of that order (0.65 % of the pressure at 19,250 rpm).
  */
 export const COSWORTH_CA2006: EngineConfig = {
   ...f1,
   name: 'cosworth_ca2006',
   cylinders: { count: 8, bore: mm(98), stroke: mm(39.75), rodLength: mm(105), compressionRatio: 13.3, firingOrder: [1, 5, 2, 6, 4, 8, 3, 7], layout: { kind: 'v', bankAngle: 90, crank: 'shared' } },
-  intakeValve: { count: 2, diameter: mm(41.3), maxLift: mm(16), open: 60, close: 85, cd: 0.65 },
+  intakeValve: { count: 2, diameter: mm(41.3), maxLift: mm(16), open: 48, close: 81, cd: 0.65, cam: 'racing', port: 'racing' },
   exhaustValve: { count: 2, diameter: mm(33), maxLift: mm(11.5), open: 80, close: 50, cd: 0.65 },
-  intake: { plenumVolume: cc(12000), throttleDiameter: mm(150), runnerLength: mm(180), runnerDiameter: mm(46) },
+  intake: { plenumVolume: cc(12000), throttleDiameter: mm(150), runnerLength: mm(150), runnerDiameter: mm(50), filterDrop: 400 },
   exhaust: { plenumVolume: cc(4000), tailpipeDiameter: mm(110), runnerLength: mm(450), runnerDiameter: mm(44) },
+  fuel: { ...f1.fuel, airShare: 1 },
   combustion: { ...base.combustion, sparkAdvance: 16, burnDuration: 35 },
   operating: { rpm: 17000, throttle: 1 },
 };
