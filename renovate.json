@@ -1,0 +1,42 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":separateMajorReleases"
+  ],
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "Group all non-major updates",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "all non-major dependencies",
+      "groupSlug": "minor-patch"
+    },
+    {
+      "description": "Rust crates change the committed Wasm, which Renovate cannot rebuild, so they get a PR of their own",
+      "matchManagers": [
+        "cargo"
+      ],
+      "groupName": "rust crates",
+      "groupSlug": "rust-crates",
+      "prBodyNotes": [
+        "Before merging, run `npm run build:wasm`, commit `src/core/wasm/engine_core.wasm` and check it with `tests/wasm.test.ts` and `scripts/wasm-parity.ts`."
+      ]
+    }
+  ],
+  "cargo": {
+    "lockFileMaintenance": {
+      "enabled": false
+    }
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "osvVulnerabilityAlerts": true
+}
