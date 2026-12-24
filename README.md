@@ -767,13 +767,14 @@ temperatures are assumed. Nothing was adjusted to fit.
 
 | against the measurements | simulator | one-dimensional |
 |---|---|---|
-| filling by length, 1600 rpm: rms error, correlation | 2.9 %, 0.73 | 3.6 %, 0.75 |
-| filling by length, 1220 rpm | 3.1 %, 0.66 | 4.0 %, 0.60 |
-| pressure swing in the inlet pipe, 1600 rpm (7.0 psi on average) | 1.5 psi, 0.66 | 1.0 psi, 0.96 |
+| filling by length, 1600 rpm: rms error, correlation | 3.3 %, 0.69 | 3.6 %, 0.75 |
+| filling by length, 1220 rpm | 3.1 %, 0.68 | 4.0 %, 0.60 |
+| pressure swing in the inlet pipe, 1600 rpm (7.0 psi on average) | 1.6 psi, 0.70 | 1.0 psi, 0.96 |
 
 The measured mean pressure itself varies by only 3.5 % rms, so neither model predicts filling much
 better than a constant would. The one-dimensional model follows the pressure wave clearly better
-(12 % too strong on average) but not the filling, so it is no ground for correcting the simulator.
+(12 % too strong on average) but not the filling. Nor does this slow engine tell whether the simulator's pipes should carry
+momentum: before they did it was 2.9 % and 3.1 %.
 
 `cargo run --release --example osu2006` runs a modern one: the 495 cc four-valve research single of
 Mariucci's thesis (*An Experimental and Computational Investigation of the Effect of Primary Intake
@@ -804,11 +805,11 @@ the car engines by 1.3 % rms or less, so 4 are kept.
 A racing engine: Harrison and Dunkley (*The acoustics of racing engine intake systems*, Journal of
 Sound and Vibration 271, 2004) measured the intake port and cylinder pressures of a single-cylinder
 Formula 1 engine at full pedal. They give its intake pipe (150 mm by 50 mm, on a 30 L plenum) and valve
-events, not the rest, taken here from the TJ2005 (as it was before its racing breathing); eight combinations of the unknown ones (valve
+events, not the rest, taken here from the TJ2005; eight combinations of the unknown ones (valve
 timing as given or 20° wider at each end, pipe end correction, exhaust length) were run. At 13,000 rpm and 40° after BDC the cylinder was at 1.57 bar: the
-simulator gives 1.38 and the one-dimensional model 1.47 on average, against 1.06 measured and 1.09 and 1.08
-at 7000. Adding to the simulator's pipes the momentum flux they lack brings the port pressure closer
-(0.160 to 0.134 bar rms during the intake) but not the cylinder's (still 1.38), so it was left out.
+simulator gives 1.46 and the one-dimensional model 1.53 on average, against 1.06 measured and 1.08 and 1.07
+at 7000. The momentum and kinetic energy the simulator's pipes now carry brought its port pressure closer to the measured one
+(0.144 to 0.118 bar rms during the intake at 13,000 rpm; the one-dimensional model 0.114) and left the cylinder's nearly where it was (1.44).
 
 Filling of the naturally aspirated presets at full pedal, simulator / one-dimensional:
 
@@ -824,7 +825,8 @@ Filling of the naturally aspirated presets at full pedal, simulator / one-dimens
 
 The road engines agree within 5 %, the CBR600RR within 7 % and the racing ones within 10 %, the simulator mostly on
 the low side. Until its pipes carried momentum and kinetic energy, the racing ones, with the lengths they had then, filled up to a
-quarter less than the one-dimensional model in the middle of their range (CA2006 at 12,000 rpm: 0.88 / 1.14).
+quarter less than the one-dimensional model in the middle of their range (CA2006 at 12,000 rpm: 0.88 / 1.14; with
+both, and those same lengths, 1.06).
 
 ## Layout
 
