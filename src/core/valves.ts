@@ -63,6 +63,13 @@ export class Valve {
     return this.spec.maxLift * s * Math.sqrt(s);
   }
 
+  /** Crank degrees from opening (or to closing: the curve is taken as symmetric) at which the lift is `lift`, m. */
+  rampTo(lift: number): number {
+    let d = 0;
+    while (d < this.duration / 2 && this.lift(this.openAngle + d) < lift) d += 0.5;
+    return d;
+  }
+
   /** Effective flow area (Cd included): curtain area, limited by the port throat. */
   effectiveArea(deg: number): number {
     const L = this.lift(deg);

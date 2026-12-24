@@ -22,6 +22,7 @@
 import { EngineConfig } from './config';
 import { burnDuration, wiebeAngle } from './models/combustion';
 import { FUELS } from './thermo/fuels';
+import { Valve } from './valves';
 
 export interface Map1D {
   x: number[];
@@ -104,6 +105,33 @@ export function lookup2D(m: Map2D, x: number, y: number): number {
 export function flatCamMap(x: number[]): Map2D {
   const y = [0, 0.25, 0.5, 0.75, 1];
   return { x: [...x], y, z: y.map(() => x.map(() => 0)) };
+}
+
+/**
+ * Valve overlap at full load of a turbocharged direct-injection engine by rpm, crank deg between
+ * 1 mm of lift on each side, the intake opening at TDC. At low speed the boost is above the
+ * exhaust pressure, so with both valves open it blows the burned gas out (scavenging): a cooler
+ * charge, less knock and more gas for the turbine. The fuel is metered for all the air, so the
+ * exhaust stays at λ 1, the charge burns a little rich and the consumption goes up.
+ * Measured by the US EPA on a 1.5 turbo with both phasers (Honda L15B7, 2016): Stuhldreher et al.,
+ * Benchmarking a 2016 Honda Civic 1.5-Liter L15B7 Turbocharged Engine..., SAE 2018-01-0319,
+ * figs. A.5, A.6 and A.9, read at the highest loads. From 3000 rpm there is none.
+ */
+const SCAVENGING_OVERLAP: Map1D = { x: [1000, 1500, 2000, 2500, 3000], z: [0, 30, 22, 8, 0] };
+const EVENT_LIFT = 1e-3;
+
+/** Full-pedal cam positions by rpm that give that overlap, as far as the phasers go; parked where there is none. */
+export function scavengingCams(e: EngineConfig, x: number[]): { intake: number[]; exhaust: number[] } {
+  const clamp = (v: number, max: number) => Math.round(Math.min(Math.max(v, 0), max));
+  // Parked events at 1 mm, crank deg after gas-exchange TDC.
+  const opens = new Valve(e.intakeValve, 'intake').rampTo(EVENT_LIFT) - e.intakeValve.open;
+  const closes = e.exhaustValve.close - new Valve(e.exhaustValve, 'exhaust').rampTo(EVENT_LIFT);
+  const advance = clamp(opens, e.vvt!.intake);
+  const overlap = x.map((rpm) => lookup1D(SCAVENGING_OVERLAP, rpm));
+  return {
+    intake: overlap.map((o) => (o > 0 ? advance : 0)),
+    exhaust: overlap.map((o) => (o > 0 ? clamp(opens - advance + o - closes, e.vvt!.exhaust) : 0)),
+  };
 }
 
 /**
@@ -264,9 +292,15 @@ export function defaultEcu(e: EngineConfig, d: EcuDefaults = {}): EcuConfig {
   // EGR: none at idle (combustion is already unsteady there) and falling from 80 % pedal to
   // none at full, where every bit of air makes torque.
   if (e.egr && e.egr.opening > 0) ecu.egr = defaultEgrMap(x, diesel);
-  // Cams: parked at the cam card everywhere. Finding where they pay is the calibration's job.
+  // Cams: parked at the cam card, but for the full-pedal scavenging of a turbocharged direct-injection
+  // engine at low speed. Finding where else they pay is the calibration's job.
   if (e.vvt?.intake) ecu.camIntake = flatCamMap(x);
   if (e.vvt?.exhaust) ecu.camExhaust = flatCamMap(x);
+  if (turbo && !diesel && e.fuel.injection === 'direct' && ecu.camIntake && ecu.camExhaust) {
+    const full = scavengingCams(e, x);
+    ecu.camIntake.z[ecu.camIntake.y.length - 1] = full.intake;
+    ecu.camExhaust.z[ecu.camExhaust.y.length - 1] = full.exhaust;
+  }
   if (diesel) {
     // Ignition delay is roughly constant in time, so in crank degrees it grows with rpm:
     // the injection moves earlier with speed (about 3 deg per 1000 rpm), and a little
