@@ -256,6 +256,10 @@ export const PSA_DW10CTED4: EngineConfig = {
  * Technical Review, F1 Special, 2009): all the evaporation heat is taken from the air, the upper bound. The same
  * review puts a road car's dry filter 4 kW under a racing one, some 0.6 %: the drop of filter and air box is of that
  * order here (0.65 % of the pressure at 25.5 m/s). That the Cosworths and the 1991 Honda shared all this is an assumption.
+ *
+ * Runner lengths: not published, so inferred. Their makers tuned them for power at the rated speed: of
+ * all pairs (intake, exhaust), the one that gives this model the most power there, with the peak of the curve at that speed
+ * (scripts/tune-runners.ts). They are the model's answer, not measurements.
  */
 const f1 = {
   ...base,
@@ -266,9 +270,9 @@ const f1 = {
 /**
  * Cosworth CA2006 (2006): 2.4 L 90° V8, flat-plane crank (as the 2006-2013 F1 V8s). About 755 bhp (563 kW) @ 19,250.
  * Intake valve diameter and lift and the compression ratio as published (Race Engine Technology
- * 20, 21 and 73, collected in Grand Prix Engines' Note 108); exhaust valves and pipes are typical values but
- * for the intake pipe, that measured on another Formula 1 engine of 300 cc a cylinder (Harrison and Dunkley, J. Sound
- * and Vibration 271, 2004). The intake cam is that of the Honda RA808E (2008, same rules), 48 and 81
+ * 20, 21 and 73, collected in Grand Prix Engines' Note 108); exhaust valves and pipe diameters are typical values but
+ * for the intake pipe's, that measured on another Formula 1 engine of 300 cc a cylinder (Harrison and Dunkley, J. Sound
+ * and Vibration 271, 2004), whose pipe was 150 mm long. The intake cam is that of the Honda RA808E (2008, same rules), 48 and 81
  * degrees seat to seat: placed so that it meets the published 19/64, whose lift is not stated, at 0.85 mm.
  */
 export const COSWORTH_CA2006: EngineConfig = {
@@ -277,8 +281,8 @@ export const COSWORTH_CA2006: EngineConfig = {
   cylinders: { count: 8, bore: mm(98), stroke: mm(39.75), rodLength: mm(105), compressionRatio: 13.3, firingOrder: [1, 5, 2, 6, 4, 8, 3, 7], layout: { kind: 'v', bankAngle: 90, crank: 'shared' } },
   intakeValve: { count: 2, diameter: mm(41.3), maxLift: mm(16), open: 48, close: 81, cd: 0.65, cam: 'racing', port: 'racing' },
   exhaustValve: { count: 2, diameter: mm(33), maxLift: mm(11.5), open: 80, close: 50, cd: 0.65 },
-  intake: { plenumVolume: cc(12000), throttleDiameter: mm(150), runnerLength: mm(150), runnerDiameter: mm(50), filterDrop: RACING_FILTER_DROP },
-  exhaust: { plenumVolume: cc(4000), tailpipeDiameter: mm(110), runnerLength: mm(450), runnerDiameter: mm(44) },
+  intake: { plenumVolume: cc(12000), throttleDiameter: mm(150), runnerLength: mm(110), runnerDiameter: mm(50), filterDrop: RACING_FILTER_DROP },
+  exhaust: { plenumVolume: cc(4000), tailpipeDiameter: mm(110), runnerLength: mm(330), runnerDiameter: mm(44) },
   combustion: { ...base.combustion, sparkAdvance: 16, burnDuration: 35 },
   operating: { rpm: 17000, throttle: 1 },
 };
@@ -290,8 +294,8 @@ export const COSWORTH_TJ2005: EngineConfig = {
   cylinders: { count: 10, bore: mm(95), stroke: mm(42.3), rodLength: mm(108), compressionRatio: 13.5, firingOrder: [1, 6, 5, 10, 2, 7, 3, 8, 4, 9], layout: { kind: 'v', bankAngle: 90, crank: 'even' } },
   intakeValve: { count: 2, diameter: mm(39.5), maxLift: mm(13.8), open: 60, close: 85, cd: 0.65, cam: 'racing', port: 'racing' },
   exhaustValve: { count: 2, diameter: mm(32), maxLift: mm(11.2), open: 80, close: 50, cd: 0.65 },
-  intake: { plenumVolume: cc(15000), throttleDiameter: mm(165), runnerLength: mm(130), runnerDiameter: mm(45), filterDrop: RACING_FILTER_DROP },
-  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(320), runnerDiameter: mm(43) },
+  intake: { plenumVolume: cc(15000), throttleDiameter: mm(165), runnerLength: mm(110), runnerDiameter: mm(45), filterDrop: RACING_FILTER_DROP },
+  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(300), runnerDiameter: mm(43) },
   combustion: { ...base.combustion, sparkAdvance: 16, burnDuration: 35 },
   operating: { rpm: 17000, throttle: 1 },
 };
@@ -303,8 +307,8 @@ export const HONDA_RA121E: EngineConfig = {
   cylinders: { count: 12, bore: mm(86.5), stroke: mm(49.6), rodLength: mm(115), compressionRatio: 12.5, firingOrder: [1, 7, 2, 8, 3, 9, 6, 12, 5, 11, 4, 10], layout: { kind: 'v', bankAngle: 60, crank: 'shared' } },
   intakeValve: { count: 2, diameter: mm(35), maxLift: mm(12), open: 50, close: 75, cd: 0.65, cam: 'racing', port: 'racing' },
   exhaustValve: { count: 2, diameter: mm(29), maxLift: mm(10), open: 70, close: 40, cd: 0.65 },
-  intake: { plenumVolume: cc(15000), throttleDiameter: mm(160), runnerLength: mm(240), runnerDiameter: mm(40), filterDrop: RACING_FILTER_DROP },
-  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(550), runnerDiameter: mm(40) },
+  intake: { plenumVolume: cc(15000), throttleDiameter: mm(160), runnerLength: mm(150), runnerDiameter: mm(40), filterDrop: RACING_FILTER_DROP },
+  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(450), runnerDiameter: mm(40) },
   combustion: { ...base.combustion, sparkAdvance: 18, burnDuration: 38 },
   operating: { rpm: 12000, throttle: 1 },
 };
