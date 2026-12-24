@@ -207,7 +207,11 @@ tools used in industry before 1D gas dynamics):
   maps over rpm × pedal set where they sit; each cylinder takes a new position
   mid-expansion (90° after firing TDC, both valves shut), so no valve event is skipped.
   The SkyActiv-G, 1KR (intake only), 1.4 TSI and both 1.5 eTSIs have them; their default maps
-  keep the cams parked at the cam card. The default spark map is the model's own MBT
+  keep the cams parked at the cam card, except at full pedal and low speed on a turbo engine with
+  direct injection: there both valves open together and the boost, above the exhaust pressure, blows
+  the burned gas out (scavenging). The overlap, 30 / 22 / 8° between 1 mm lifts at 1500 / 2000 / 2500 rpm
+  and none from 3000, is the one the US EPA measured at full load on a Honda L15B7 1.5 turbo
+  (Stuhldreher et al., SAE 2018-01-0319, figs. A.5, A.6 and A.9). The default spark map is the model's own MBT
   estimate (50 % burned at 9° ATDC from its burn-duration correlation and Wiebe);
   closed-loop knock control retards it where the engine knocks. On a steady point
   it homes in on the knock limit by bisection on the settled engine; in a transient
@@ -377,7 +381,8 @@ and that a stock engine lands in the range of real naturally aspirated engines
 - Runners are a coarse acoustic discretisation (4 segments): resonances are right in
   frequency but approximate in shape.
 - Single-zone cylinder; the end-gas temperature for knock is estimated
-  isentropically. Knock verdicts are qualitative.
+  isentropically. Against a measured engine the knock limit is right at low speed and lets the
+  spark go too early above 3500 rpm (see [Knock against a measured engine](#knock-against-a-measured-engine)).
 - Fuel injection is lumped: port injection takes 30 % of the latent heat from
   the air (the rest from the port walls), all of it when injected up in the air box, as in the Formula 1 presets; direct injection adds liquid fuel to
   the cylinder at 60° after intake TDC and evaporates it at once. No spray, no
@@ -483,9 +488,9 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−7 %) |
 | Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (218 @ 5000), 133 kW |
 | Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 89 N·m (96 @ 4500), 48 kW (−7 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 152 N·m @ 1500 (0.34 bar of boost), 228-241 N·m @ 2000-3500, 110-112 kW @ 4500-6000 |
-| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 159 N·m @ 1500 (0.27 bar of boost), 249-251 N·m @ 2500-3500, 109-111 kW @ 4500-6000 |
-| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 207 N·m @ 1500 (spark 19° after TDC), 233-237 N·m @ 2500-3500, 111-112 kW @ 5500-6000 |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 237 N·m @ 1500, 241-257 N·m @ 2000-3500, 110-112 kW @ 4500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 245 N·m @ 1500, 251-266 N·m @ 2500-3500, 109-111 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 227 N·m @ 1500, 236-237 N·m @ 2500-3500, 111-112 kW @ 5500-6000 |
 | PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 109.3 kW @ 3750 (−1 %, on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−12 %), 81 kW (−8 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 258 N·m (−11 %), 509 kW (−10 %) |
@@ -495,11 +500,13 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 Naturally aspirated road cars land within about ±7 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
-goes from 180 to 207 N·m.
-The 1.4 TSI and the evo2 are 4-9 % low on their torque plateau: the knock model is
-pessimistic at low rpm, so knock control retards the spark to after TDC. The wastegate
-engines (1.4 TSI, first evo) spool late, with a third to half of their boost at 1500 rpm. The 1.4 TSI's
-boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
+goes from 185 to 207 N·m.
+The turbo petrol engines reach their torque plateau at 1500 rpm because of the scavenging in their
+stock cam maps; with the cams parked the two wastegate ones had a third of their boost there and
+made 152 and 159 N·m. The evo2 stays 5-9 % low. The published 250 N·m at 1500 rpm may be generous for steady running, though: the Honda, measured by the
+EPA, gave 196 N·m at 1500 rpm (220 published), 232 at 1700. It also shows the price of scavenging: 287 g/kWh at
+1500 rpm and full load, against 237-244 at 2250 rpm and 206-213 N·m; the first eTSI goes from 316 (at a higher
+load) to 252. The 1.4 TSI's boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
@@ -650,6 +657,31 @@ longer has the pressure to push EGR against the boost from 2000 rpm up, which is
 ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % pedal it holds
 the 27.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
 from 8.5 to 1.7 g/kWh.
+
+### Knock against a measured engine
+
+Southwest Research Institute measured, for the US EPA, where a 1.6 turbo with direct injection (PSA
+EP6CDTx, 77 × 85.8 mm, 10.5:1, near twin of the first 1.5 eTSI) can burn before it knocks, at full load, λ 1 and
+40 °C in the manifold on 96 RON petrol (Robertson et al.,
+[SAE 2018-01-0161](https://www.epa.gov/sites/default/files/2018-10/documents/sae-paper-2018-01-0161.pdf), fig. 17).
+`npx tsx scripts/compare-knock.ts [rpm,…]` runs the eTSI with that bore, stroke and compression ratio at the
+measured loads and compares the angle at which half the fuel has burned (CA50, ° after TDC):
+
+| rpm | 1250 | 1500 | 1750 | 2000 | 3000 | 3500 | 4000 | 4500 | 5000 |
+|---|---|---|---|---|---|---|---|---|---|
+| BMEP, bar | 12.5 | 17 | 20 | 20 | 20 | 20.1 | 20 | 19.4 | 18 |
+| measured | 16 | 23.5 | 24.3 | 22.2 | 21.2 | 20.8 | 22.8 | 24.3 | 20.8 |
+| model | 20.2 | 23.7 | 26.0 | 22.6 | 20.0 | 18.6 | 18.5 | 16.0 | 14.9 |
+
+- From 1500 to 3500 rpm it is within 2-3°, at 1250 rpm 4° late, and from 4000 rpm 4-8° early: there the
+  model lets the engine burn sooner than the real one did.
+- The Douaud-Eyzat delay is known to miss that trend. The authors' own model (GT-Power, the same delay) needed its activation
+  energy corrected by speed, by a factor from 0.4 at 1000 rpm to 1 at 5000, and then matched within ±3°. That map
+  does not carry over: put into this model it leaves no knock at all up to 2000 rpm.
+- A newer delay fitted at MIT to a 2.0 turbo at 1250-2000 rpm (McKenzie and Cheng, SAE 2016-01-0699) has the same trend
+  here and, without a correction, burns 10-15° too late at 1250-2000 rpm, so Douaud-Eyzat ×1.5 stays.
+- The spark itself is not compared: the model's burn has no slow start, so for the same CA50 it fires
+  5-7° later than a real engine.
 
 ## Routes: the fast model
 
