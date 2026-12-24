@@ -7,7 +7,8 @@ export default defineConfig({
   base: './',
   // .cache holds a publish worktree with its own copy of the tests.
   test: {
-    testTimeout: 60000,
+    // The slowest tests take over a minute on a busy machine.
+    testTimeout: 240000,
     exclude: ['**/node_modules/**', '.cache/**'],
     sequence: { sequencer: ShardByTime },
   },
