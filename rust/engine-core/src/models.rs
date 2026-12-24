@@ -48,6 +48,15 @@ impl CylinderGeometry {
     pub fn wall_area(&self, volume: f64) -> f64 {
         2.0 * self.piston_area + (4.0 * volume) / self.bore
     }
+
+    /// Wall area averaged over a revolution, m2.
+    pub fn mean_wall_area(&self) -> f64 {
+        let mut s = 0.0;
+        for i in 0..360 {
+            s += self.wall_area(self.volume(i as f64));
+        }
+        s / 360.0
+    }
 }
 
 /// Wrap an angle into [-180, 540): one four-stroke cycle starting at intake BDC.

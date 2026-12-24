@@ -406,6 +406,9 @@ pub struct EngineSimulator {
     connections: Vec<Connection>,
     omega: f64,
     mean_piston_speed: f64,
+    /// Wall temperature, K: fixed, or from the heat balance after each cycle.
+    wall_t: f64,
+    mean_wall_area: f64,
     pub h: f64,
     n_slots: usize,
     cyl_nodes: Vec<usize>,
@@ -517,6 +520,8 @@ impl EngineSimulator {
         let offsets = firing_offsets(&e);
         let omega = e.operating.rpm * 6.0;
         let mean_piston_speed = (2.0 * e.cylinders.stroke * e.operating.rpm) / 60.0;
+        let wall_t = e.heat_transfer.wall_temperature;
+        let mean_wall_area = geom.mean_wall_area();
         let h = options.step.unwrap_or_else(|| step_for(omega));
 
         let amb = e.ambient.clone();
@@ -544,6 +549,8 @@ impl EngineSimulator {
             connections: Vec::new(),
             omega,
             mean_piston_speed,
+            wall_t,
+            mean_wall_area,
             h,
             n_slots: 0,
             cyl_nodes: Vec::new(),
@@ -927,6 +934,9 @@ impl EngineSimulator {
                     ts.integral = wt.integral;
                     ts.flow = wt.flow;
                 }
+                if let (Some(t), true) = (ws.wall_t, sim.conductance() != 0.0) {
+                    sim.wall_t = t;
+                }
             }
         }
         if sim.config.ecu.as_ref().map_or(false, |x| x.enabled) {
@@ -1182,7 +1192,26 @@ impl EngineSimulator {
             temperatures: Nums(self.t.clone()),
             turbo: self.turbo.as_ref().map(|ts| WarmTurboOut { omega: Num(ts.omega), actuator: Num(ts.actuator), integral: Num(ts.integral), flow: Num(ts.flow) }),
             ecu: self.ecu.as_ref().map(|x| WarmEcuOut { retard: Num(x.knock.retard), charge: x.charge.map(Num), egr_valve: Some(Num(self.egr_share)), egr_throttle: Some(Num(self.egr_throttle)) }),
+            wall_t: if self.conductance() != 0.0 { Some(Num(self.wall_t)) } else { None },
         }
+    }
+
+    /// Conductance from the walls to the coolant, W/m2 K; 0 with the walls at a fixed temperature.
+    fn conductance(&self) -> f64 {
+        self.config.heat_transfer.conductance.unwrap_or(0.0)
+    }
+
+    /// The wall temperature after a cycle that gave the walls `q` (see the TypeScript twin). Returns the change, K.
+    fn update_wall(&mut self, q: f64, settle: bool) -> f64 {
+        let u = self.conductance();
+        if u == 0.0 {
+            return 0.0;
+        }
+        let seconds = 120.0 / self.config.operating.rpm;
+        let flux = q / self.cyl_nodes.len() as f64 / seconds / self.mean_wall_area;
+        let change = (wall_data::COOLANT + flux / u - self.wall_t) * if settle { 1.0 } else { 1.0 - m::exp((-seconds * u) / wall_data::CAPACITY) };
+        self.wall_t += change;
+        change
     }
 
     /// From here on, cycles as they come (`step`) after `run` has settled the engine: knock
@@ -1502,7 +1531,7 @@ impl EngineSimulator {
             }
         }
         let h = 3.26 * m::pow(self.geom.bore, -0.2) * m::pow(p / 1000.0, 0.8) * m::pow(t, -0.55) * m::pow(w, 0.8);
-        ht.multiplier * h * self.geom.wall_area(v) * (t - ht.wall_temperature)
+        ht.multiplier * h * self.geom.wall_area(v) * (t - self.wall_t)
     }
 
     /// dy/dθ (per degree) of the state `which` (0 = y, 1 = yt), into the buffer `out` (1..4 = k1..k4, 0 = scratch k1).
@@ -2578,6 +2607,8 @@ impl EngineSimulator {
             let summary = self.summarize();
             self.observe_ecu(summary.air, summary.egr_mass, false);
             let fuel_error = self.meter_direct_fuel(summary.air, summary.fuel_in, self.y[self.inj_acc]);
+            // The walls settle to a kelvin at the default tolerance.
+            let wall_error = self.update_wall(summary.q, true).abs() * 1e-3;
             st.log.imep.0.push(summary.imep_net);
             st.log.air.0.push(summary.air);
             let (mut speed, mut gate, mut retard) = (f64::NAN, f64::NAN, f64::NAN);
@@ -2618,9 +2649,9 @@ impl EngineSimulator {
                     // Same for heat: a big volume still warming or cooling drifts the point slowly. Against
                     // the heat of the same fuel.
                     let d_h = summary.d_e.abs() / (fuel_ref * self.gas.heating_value(self.injection != Injection::Vapour));
-                    let w = m::max(m::max(m::max(m::max(m::max(m::max(fuel_error, turbo_error), d_i), d_a), d_m / 3.0), d_f / 3.0), d_h / 3.0) / st.tol;
+                    let w = m::max(m::max(m::max(m::max(m::max(m::max(m::max(fuel_error, turbo_error), wall_error), d_i), d_a), d_m / 3.0), d_f / 3.0), d_h / 3.0) / st.tol;
                     st.worst.push(w);
-                    if n >= st.min_cycles && fuel_error < t && turbo_error < t && d_i < t && d_a < t && d_m < 3.0 * t && d_f < 3.0 * t && d_h < 3.0 * t {
+                    if n >= st.min_cycles && fuel_error < t && turbo_error < t && wall_error < t && d_i < t && d_a < t && d_m < 3.0 * t && d_f < 3.0 * t && d_h < 3.0 * t {
                         if searching {
                             let knocked = self.knocked_last_cycle();
                             self.ecu.as_mut().unwrap().knock.update(knocked);
@@ -2670,7 +2701,9 @@ impl EngineSimulator {
         let summary = self.summarize();
         self.observe_ecu(summary.air, summary.egr_mass, true);
         self.meter_direct_fuel(summary.air, summary.fuel_in, self.y[self.inj_acc]);
-        self.build_result(&summary, tr, 1, false)
+        let result = self.build_result(&summary, tr, 1, false);
+        self.update_wall(summary.q, false);
+        result
     }
 
     fn meter_direct_fuel(&mut self, air: f64, fuel_in: f64, injected: f64) -> f64 {
@@ -2998,6 +3031,7 @@ impl EngineSimulator {
             mean_intake_temperature: Num(self.mean_sum.3 / 720.0),
             peak_gas_temperature: Num(self.gas_peak),
             peak_burned_temperature: Num(self.burned_peak),
+            wall_temperature: Num(self.wall_t),
             emissions,
             egr_rate: Num(if s.egr_mass > 0.0 { s.egr_mass / (s.air + s.egr_mass) } else { 0.0 }),
             turbo: self.turbo_result(s.w_turbine, self.y[self.compressor_acc]),

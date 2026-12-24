@@ -1,5 +1,5 @@
 import { defaultEcu, lookup1D } from '../ecu';
-import { EngineConfig, RACING_FILTER_DROP } from '../config';
+import { EngineConfig, RACING_FILTER_DROP, WALL_DATA } from '../config';
 
 const mm = (v: number) => v / 1000;
 const cc = (v: number) => v * 1e-6;
@@ -11,7 +11,7 @@ const base = {
   // BMEP and ~232 g/kWh at 3000 rpm full load): Woschni x1.4 stands in for the losses a
   // single zone misses (dissociation, crevices, blow-by, cycle-to-cycle variation), and the
   // friction includes accessories (oil and water pumps, alternator).
-  heatTransfer: { model: 'woschni' as const, wallTemperature: 450, multiplier: 1.4 },
+  heatTransfer: { model: 'woschni' as const, wallTemperature: 450, multiplier: 1.4, conductance: WALL_DATA.conductance },
   friction: { a: 0.45, b: 0.005, c: 0.08, d: 0.0009 },
   ambient: { pressure: 101325, temperature: 298 },
   egr: { opening: 0, diameter: mm(16), cooled: true },
@@ -20,6 +20,12 @@ const base = {
   knock: { delayMultiplier: 1.5 },
   operating: { rpm: 3000, throttle: 1 },
 };
+
+/**
+ * Oil jets under the pistons. The SkyActiv-G has them (trade press); the turbo engines, the
+ * motorcycles and the F1 engines are taken to, as such engines usually do.
+ */
+const oilJets = { ...base.heatTransfer, conductance: WALL_DATA.conductanceJets };
 
 /** Generic modern 2.0 L naturally aspirated 16-valve four (square bore/stroke). */
 export const INLINE4_2L: EngineConfig = {
@@ -57,6 +63,7 @@ export const MOTO_600: EngineConfig = {
   intake: { plenumVolume: cc(3000), throttleDiameter: mm(70), runnerLength: mm(140), runnerDiameter: mm(34) },
   exhaust: { plenumVolume: cc(3000), tailpipeDiameter: mm(55), runnerLength: mm(550), runnerDiameter: mm(32) },
   fuel: { ...base.fuel, equivalenceRatio: 1 / 0.9, octane: 98 },
+  heatTransfer: oilJets,
   combustion: { ...base.combustion, sparkAdvance: 28 },
   operating: { rpm: 10000, throttle: 1 },
 };
@@ -92,8 +99,8 @@ export const YAMAHA_SR500: EngineConfig = {
   exhaustValve: { count: 1, diameter: mm(35), maxLift: mm(9), open: 65, close: 30, cd: 0.65 },
   intake: { plenumVolume: cc(2000), throttleDiameter: mm(38), runnerLength: mm(300), runnerDiameter: mm(34) },
   exhaust: { plenumVolume: cc(2500), tailpipeDiameter: mm(45), runnerLength: mm(800), runnerDiameter: mm(38) },
-  // Air-cooled: hotter cylinder walls.
-  heatTransfer: { ...base.heatTransfer, wallTemperature: 480 },
+  // Air-cooled: no coolant at a known temperature to balance with, so fixed walls, hotter than a water-cooled engine's.
+  heatTransfer: { model: 'woschni', wallTemperature: 480, multiplier: 1.4 },
   fuel: { ...base.fuel, octane: 91 },
   combustion: { ...base.combustion, sparkAdvance: 14 },
 };
@@ -111,6 +118,7 @@ export const MAZDA_SKYACTIV_20: EngineConfig = {
   intake: { plenumVolume: cc(4000), throttleDiameter: mm(60), runnerLength: mm(400), runnerDiameter: mm(40) },
   exhaust: { plenumVolume: cc(3000), tailpipeDiameter: mm(55), runnerLength: mm(600), runnerDiameter: mm(36) },
   fuel: { ...base.fuel, injection: 'direct' },
+  heatTransfer: oilJets,
   combustion: { ...base.combustion, sparkAdvance: 8 },
 };
 
@@ -156,6 +164,7 @@ export const VW_14TSI: EngineConfig = {
   // The wide road map: on the GT2052's the full-load line at 2000 rpm sits past surge, which a
   // production match never does.
   turbo: { enabled: true, boost: 1e5, turbineDiameter: mm(18), compressorDiameter: mm(40), intercooler: true, compressor: 'wide', compressorTrim: 61 },
+  heatTransfer: oilJets,
   fuel: { ...base.fuel, injection: 'direct' },
   // Fast-burning high-tumble chamber; at full boost and low rpm the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -184,6 +193,7 @@ export const VW_15ETSI: EngineConfig = {
   // Compressor inducer 33.85 mm (catalogue data): trim 65 on the 42 mm wheel; the wide road
   // map, as on the 1.4 TSI.
   turbo: { enabled: true, boost: 0.9e5, turbineDiameter: mm(20), compressorDiameter: mm(42), intercooler: true, compressor: 'wide', compressorTrim: 65 },
+  heatTransfer: oilJets,
   fuel: { ...base.fuel, injection: 'direct' },
   // Knock-limited at full boost and mid rpm: the spark goes after TDC.
   combustion: { ...base.combustion, sparkAdvance: -8, burnDuration: 38 },
@@ -236,7 +246,7 @@ export const PSA_DW10CTED4: EngineConfig = {
   // engine bench (BMW N57, US EPA test data: fuel against BMEP at each speed, less the measured
   // pumping, gives 0.8 bar at 2000 rpm and 1.25 at 3750 at part load). With both, that engine's
   // full-load consumption comes out within 5 % (scripts/compare-n57.ts).
-  heatTransfer: { ...base.heatTransfer, multiplier: 1 },
+  heatTransfer: { ...oilJets, multiplier: 1 },
   friction: { a: 0.2925, b: 0.00325, c: 0.052, d: 0.000585 },
   operating: { rpm: 2000, throttle: 1 },
 };
@@ -264,7 +274,7 @@ export const PSA_DW10CTED4: EngineConfig = {
 const f1 = {
   ...base,
   fuel: { ...base.fuel, equivalenceRatio: 1 / 0.88, octane: 100, injection: 'port' as const, airShare: 1 },
-  heatTransfer: { ...base.heatTransfer, wallTemperature: 480 },
+  heatTransfer: oilJets,
 };
 
 /**

@@ -41,6 +41,13 @@ export class CylinderGeometry {
   wallArea(volume: number): number {
     return 2 * this.pistonArea + (4 * volume) / this.bore;
   }
+
+  /** Wall area averaged over a revolution, m2. */
+  meanWallArea(): number {
+    let s = 0;
+    for (let i = 0; i < 360; i++) s += this.wallArea(this.volume(i));
+    return s / 360;
+  }
 }
 
 /** Wrap an angle into [-180, 540): one four-stroke cycle starting at intake BDC. */

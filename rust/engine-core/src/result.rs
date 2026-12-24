@@ -283,6 +283,7 @@ pub struct CycleResult {
     pub mean_intake_temperature: Num,
     pub peak_gas_temperature: Num,
     pub peak_burned_temperature: Num,
+    pub wall_temperature: Num,
     pub emissions: Emissions,
     pub egr_rate: Num,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -305,6 +306,8 @@ pub struct WarmStartOut {
     pub turbo: Option<WarmTurboOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ecu: Option<WarmEcuOut>,
+    #[serde(rename = "wallT", skip_serializing_if = "Option::is_none")]
+    pub wall_t: Option<Num>,
 }
 
 #[derive(Clone, Debug, Serialize)]

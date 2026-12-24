@@ -13,6 +13,6 @@ export function temperatures(r: CycleResult, e: EngineConfig): { id: Temperature
   out.push({ id: 'manifold', kelvin: r.meanIntakeTemperature }, { id: 'trapped', kelvin: r.trapped.T }, { id: 'peakGas', kelvin: r.peakGasTemperature });
   if (r.diesel) out.push({ id: 'flame', kelvin: r.diesel.flameTemperature });
   else if (r.peakBurnedTemperature > 0) out.push({ id: 'burned', kelvin: r.peakBurnedTemperature });
-  out.push({ id: 'exhaust', kelvin: r.meanExhaustTemperature }, { id: 'walls', kelvin: e.heatTransfer.wallTemperature });
+  out.push({ id: 'exhaust', kelvin: r.meanExhaustTemperature }, { id: 'walls', kelvin: r.wallTemperature });
   return out;
 }
