@@ -329,7 +329,7 @@ pub struct WarmStart {
     pub temperatures: Vec<f64>,
     pub turbo: Option<WarmTurbo>,
     pub ecu: Option<WarmEcu>,
-    #[serde(rename = "wallT")]
+    #[serde(rename = "wallT", default, deserialize_with = "de_opt_f64")]
     pub wall_t: Option<f64>,
 }
 

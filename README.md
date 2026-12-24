@@ -47,7 +47,9 @@ tools used in industry before 1D gas dynamics):
   tailpipe). Each volume stores species masses and absolute internal energy, and
   the whole system is integrated with RK4 in crank angle (0.5° step: results match
   0.1° within 0.05 %). The step is also capped at 60 µs, so it shortens below
-  ~1400 rpm: at 0.5° and 1000 rpm the turbocharged engines diverged. A step check at
+  ~1400 rpm: at 0.5° and 1000 rpm the turbocharged engines diverged. Short runner segments cap it
+  further (√2 times the time a wave takes to cross one, the stability limit of RK4 for a row of
+  them): below ~2800 rpm in the two Cosworths, whose 14 mm segments blew up at 1500. A step check at
   full load (0.25° against 0.5°) agrees within 0.5 % on every preset tried except the
   TJ2005 V10 at 4900 rpm, far below its working range, where 0.25° gives 8 % more
   torque (a strong runner resonance; that point is not step-converged).

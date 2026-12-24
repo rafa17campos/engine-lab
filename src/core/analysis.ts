@@ -21,9 +21,14 @@ function fixedSpark(e: EngineConfig): EngineConfig {
   return c;
 }
 
+/** The state of a point, unless it blew up (its torque can still be a number: the friction). */
+export function soundState(r: CycleResult, state: WarmStart): WarmStart | undefined {
+  return Number.isFinite(r.torque) && state.gas.every(Number.isFinite) ? state : undefined;
+}
+
 /** A point that blew up or did not settle would hand its broken state to the next one. */
 function usable(r: CycleResult, state: WarmStart): WarmStart | undefined {
-  return r.converged && Number.isFinite(r.torque) ? state : undefined;
+  return r.converged ? soundState(r, state) : undefined;
 }
 
 /** `trace` keeps each point's final-cycle trace (the sound of a pull needs the exhaust pulses). */

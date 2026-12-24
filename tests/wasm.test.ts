@@ -116,12 +116,29 @@ describe('Rust/Wasm simulator', () => {
     const ws = other.stateSnapshot();
     ws.turbo = { omega: 9000, actuator: NaN, integral: 0, flow: 0 };
     ws.temperatures[0] = NaN;
+    ws.wallT = NaN;
     const opts = { trace: false, transient: true, warmStart: ws };
     const ts = new EngineSimulator(cloneConfig(e), opts);
     const rs = new WasmEngineSimulator(cloneConfig(e), opts);
     const r = ts.step();
     expect(r.turbo!.speed).toBeGreaterThan(1000);
     expect(rs.step()).toEqual(r);
+    rs.free();
+  });
+
+  it('takes steps short enough for the short intake segments of a racing engine at low rpm', () => {
+    const e = cloneConfig(PRESETS.cosworth_ca2006);
+    e.operating = { rpm: 1500, throttle: 1 };
+    const rs = new WasmEngineSimulator(e, { trace: false });
+    expect(rs.h).toBe(new EngineSimulator(cloneConfig(e), { trace: false }).h);
+    const r = rs.run();
+    expect(r.converged).toBe(true);
+    expect(r.torque).toBeGreaterThan(50);
+    // The step the 60 us limit alone would allow blows up.
+    const long = new WasmEngineSimulator(cloneConfig(e), { trace: false, step: 0.5 }).run();
+    expect(long.converged).toBe(false);
+    rs.setOperating(12000, 1);
+    expect(rs.h).toBe(0.5);
     rs.free();
   });
 

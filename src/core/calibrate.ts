@@ -22,7 +22,7 @@
 import { cloneConfig, compressorOf, DEFAULT_DIESEL_INJECTION, EngineConfig } from './config';
 import { diagnoseResult, isNote, LOAD_WARN, surgeMargin } from './diagnostics';
 import { ecuCommand, EcuConfig, lookup1D, lookup2D, Map2D } from './ecu';
-import { runPoint, sparkSweep } from './analysis';
+import { runPoint, soundState, sparkSweep } from './analysis';
 import { FUELS } from './thermo/fuels';
 import type { CycleResult, WarmStart } from './simulator';
 
@@ -192,7 +192,7 @@ function runner() {
   let warm: WarmStart | undefined;
   return (c: EngineConfig): CycleResult => {
     const { result, state } = runPoint(c, { trace: false, warmStart: warm });
-    warm = result.converged && Number.isFinite(result.torque) ? state : undefined;
+    warm = result.converged ? soundState(result, state) : undefined;
     return result;
   };
 }

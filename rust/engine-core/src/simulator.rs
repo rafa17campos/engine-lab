@@ -45,6 +45,10 @@ const AIR_O2_MASS_FRACTION: f64 = 0.2329;
 
 const STEP_CHOICES: [f64; 6] = [0.5, 0.25, 0.2, 0.125, 0.1, 0.05];
 const MAX_STEP_TIME: f64 = 60e-6;
+/// Stability of the rows of runner segments: see maxStepTime in simulator.ts.
+const PIPE_STABILITY: f64 = std::f64::consts::SQRT_2;
+const INTAKE_WAVE_SPEED: f64 = 650.0;
+const EXHAUST_WAVE_SPEED: f64 = 850.0;
 const KNOCK_SEARCH_TOLERANCE: f64 = 5.0;
 /// EGR loop: share of the error taken out each cycle, through the valve's slope rate/opening
 /// (at least the minimum) (EGR_CONTROL in simulator.ts).
@@ -337,9 +341,23 @@ fn sum(a: &[f64]) -> f64 {
     s
 }
 
-fn step_for(omega: f64) -> f64 {
+/// Longest step in time for this engine, s.
+fn max_step_time(e: &EngineConfig) -> f64 {
+    let in_l = e.intake.runner_length.unwrap_or(0.0);
+    let ex_l = e.exhaust.runner_length.unwrap_or(0.0);
+    let mut t = MAX_STEP_TIME;
+    if in_l > 0.0 {
+        t = t.min((PIPE_STABILITY * in_l) / INTAKE_SEGMENTS as f64 / INTAKE_WAVE_SPEED);
+    }
+    if ex_l > 0.0 {
+        t = t.min((PIPE_STABILITY * ex_l) / EXHAUST_SEGMENTS as f64 / EXHAUST_WAVE_SPEED);
+    }
+    t
+}
+
+fn step_for(omega: f64, longest: f64) -> f64 {
     for h in STEP_CHOICES {
-        if h / omega <= MAX_STEP_TIME {
+        if h / omega <= longest {
             return h;
         }
     }
@@ -523,7 +541,7 @@ impl EngineSimulator {
         let mean_piston_speed = (2.0 * e.cylinders.stroke * e.operating.rpm) / 60.0;
         let wall_t = e.heat_transfer.wall_temperature;
         let mean_wall_area = geom.mean_wall_area();
-        let h = options.step.unwrap_or_else(|| step_for(omega));
+        let h = options.step.unwrap_or_else(|| step_for(omega, max_step_time(&e)));
 
         let amb = e.ambient.clone();
         let diesel = fuel.compression_ignition;
@@ -934,7 +952,7 @@ impl EngineSimulator {
                     ts.integral = wt.integral;
                     ts.flow = wt.flow;
                 }
-                if let (Some(t), true) = (ws.wall_t, sim.conductance() != 0.0) {
+                if let (Some(t), true) = (ws.wall_t.filter(|t| t.is_finite()), sim.conductance() != 0.0) {
                     sim.wall_t = t;
                 }
             }
@@ -1228,7 +1246,7 @@ impl EngineSimulator {
         self.omega = rpm * 6.0;
         self.mean_piston_speed = (2.0 * self.config.cylinders.stroke * rpm) / 60.0;
         if self.options.step.is_none() {
-            self.h = step_for(self.omega);
+            self.h = step_for(self.omega, max_step_time(&self.config));
         }
         self.throttle_a = 0.85 * throttle_area(self.config.intake.throttle_diameter, self.throttle_plate(), self.geom.displaced * self.config.cylinders.count as f64);
         if self.turbo.is_some() {
