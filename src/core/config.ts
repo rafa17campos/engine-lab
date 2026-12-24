@@ -122,8 +122,8 @@ export interface EngineConfig {
   /**
    * Heat to the walls. With `conductance` (from the gas side of the walls to the coolant, mean of
    * piston, head and liner, W/m2 K) the wall temperature is the one at which the coolant takes
-   * away what the gas gives (see WALL_DATA), and `wallTemperature` only starts the search; without
-   * it the walls stay at `wallTemperature`, K, at every speed and load.
+   * away what the gas gives (see WALL_DATA), and `wallTemperature` only starts the search; without it
+   * (or with 0) the walls stay at `wallTemperature`, K, at every speed and load.
    */
   heatTransfer: { model: HeatTransferModelId; wallTemperature: number; multiplier: number; conductance?: number };
   /** Chen-Flynn friction: FMEP[bar] = a + b Pmax[bar] + c Sp[m/s] + d Sp^2. */
