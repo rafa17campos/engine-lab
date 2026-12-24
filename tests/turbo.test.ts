@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../src/core/config';
-import { diagnose } from '../src/core/diagnostics';
 import { PRESETS } from '../src/core/engines/presets';
 import { simulate } from '../src/core/simulator';
 import { pedalStep } from '../src/core/analysis';
-
-const at = (rpm: number, throttle = 1, vgt = false) => {
-  const e = cloneConfig(PRESETS.vw_14tsi);
-  e.operating = { rpm, throttle };
-  e.turbo = { ...e.turbo!, variableGeometry: vgt };
-  return e;
-};
+import { at } from './turboPoint';
 
 describe('turbocharger', () => {
   it('reaches the boost target at mid speed, with the wastegate open and the energy balance closed', () => {
@@ -24,14 +17,6 @@ describe('turbocharger', () => {
     expect(r.turbo!.turbinePower).toBeCloseTo(r.turbo!.compressorPower, -2);
     expect(r.volumetricEfficiency).toBeGreaterThan(1.4);
   }, 120000);
-
-  it('falls short below the threshold, and variable geometry spools up sooner', () => {
-    const fixed = simulate(at(1250), { trace: false });
-    expect(fixed.turbo!.boost).toBeLessThan(0.9 * fixed.turbo!.target);
-    expect(diagnose(at(1250), fixed).map((d) => d.id)).toContain('boostShort');
-    const vgt = simulate(at(1250, 1, true), { trace: false });
-    expect(vgt.turbo!.boost).toBeGreaterThan(fixed.turbo!.boost + 0.1e5);
-  }, 240000);
 
   it('asks for no boost in the first half of the pedal', () => {
     const r = simulate(at(3000, 0.45), { trace: false });
