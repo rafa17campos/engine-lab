@@ -601,6 +601,10 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
 
   The remaining 54 kW of the CA2006 (11 % of the torque at 17,000 rpm, 10 % of the power at 19,250) are not explained. Its
   torque is nearly flat from 15,000 to 18,000 rpm (258-265 N·m) where the published one peaks at 17,000.
+  Of everything tried one by one (exhaust valves, timing, collectors, pipe diameters, mixture, spark, compression) only the
+  valves' flow weighs that much: 10 % more diameter gives 31 kW, but the diameters are the published ones and the intake flow
+  is already that of a measured racing head. An intake pipe that widens towards its mouth, tried in the one-dimensional
+  model from 1.15 to 1.5 times the diameter, fills no better than a straight one of the right length.
 - **Consumption** agrees: Cosworth's 2013 CA used 275 g/kWh at full power
   (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
   17,250 rpm. The 2006 preset gives 279 there, at 13.5 bar; with its earlier breathing, 309 at 12.1
