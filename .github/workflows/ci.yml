@@ -32,7 +32,8 @@ jobs:
       - run: npx vitest run --shard=${{ matrix.shard }}/4 --testTimeout=300000
 
   # Rebuilds the Wasm from the Rust source and checks that build against the TypeScript
-  # simulator. The test job does the same with the committed file.
+  # simulator. The test job does the same with the committed file. The wave lab has no TypeScript
+  # twin: its physics is checked against exact solutions in Rust.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -46,3 +47,4 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: npm run build
       - run: npx vitest run tests/wasm.test.ts --testTimeout=300000
+      - run: cargo test --release --locked --manifest-path rust/wave-lab/Cargo.toml
