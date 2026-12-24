@@ -105,6 +105,8 @@ const en = {
     combustionEfficiency: { label: 'Combustion efficiency', help: 'Fraction of the trapped fuel that actually burns. The rest leaves as unburned hydrocarbons (crevices, quench near the walls).' },
     combustionModel: { label: 'Combustion model', help: 'Wiebe: realistic progressive burn. Instantaneous: all the fuel burns at TDC, as in the textbook Otto cycle.' },
     heatModel: { label: 'Wall heat transfer', help: 'Woschni: correlation used in industry. Adiabatic: no heat lost to the walls (impossible in reality, useful to see how much it costs).' },
+    wallMode: { label: 'Wall temperature', help: 'Heat balance: the walls settle where the coolant takes away the heat the gas gives them, so they run hotter at high speed and load, as in a real engine. Fixed: the same temperature everywhere.' },
+    wallConductance: { label: 'Wall cooling', help: 'How easily heat crosses the piston, head and liner to a coolant at 90 °C. From measured surface temperatures: about 2.7 without oil jets under the pistons and 3.8 with them. Better cooling delays knock, but loses a little more heat.' },
     wallTemperature: { label: 'Wall temperature', help: 'Average temperature of the head, piston and liner. Hotter walls lose less heat but heat the fresh charge.' },
     heatMultiplier: { label: 'Heat transfer factor', help: 'Multiplier on the Woschni heat transfer coefficient. The presets use 1.4: it also stands in for losses a single-zone model misses (dissociation, crevices, blow-by, cycle-to-cycle variation), so that efficiency and consumption match real engines.' },
     frictionScale: { label: 'Friction factor', help: 'Multiplier on the Chen-Flynn friction model (rings, bearings, valvetrain, pumps).' },
@@ -155,7 +157,7 @@ const en = {
     catalystDiesel: { label: 'Oxidation catalyst (DOC)', help: 'On a diesel the catalyst works with plenty of oxygen: it burns CO and unburned hydrocarbons, but it cannot reduce NOx (that needs SCR or a NOx trap). It also heats the exhaust that regenerates the filter.' },
     filterDiesel: { label: 'Particulate filter (DPF, FAP)', help: 'A honeycomb whose channels are closed at alternate ends, so the gas must cross the porous walls, which keep more than 99 % of the soot. When it fills up, the ECU raises the exhaust temperature to burn the soot off (regeneration). It brakes the exhaust more than a catalyst.' },
   },
-  options: { wiebe: 'Wiebe (progressive)', instant: 'Instantaneous at TDC', woschni: 'Woschni', adiabatic: 'Adiabatic (none)', cooled: 'Cooled', hot: 'Not cooled (hot)', yes: 'Fitted', no: 'None', on: 'On', off: 'Off', wide: 'Road, wide map (GT1749V)', highFlow: 'Road, high flow (GT2052)', racing: 'Racing (G25-550)', vapour: 'Ideal: fuel already vapour', port: 'Port (in the intake)', airbox: 'Port, up in the air box (racing)', roadCam: 'Road', racingCam: 'Racing (Honda F1, 2008)', roadPort: 'Road', racingPort: 'Racing', roadFilter: 'Road', racingFilter: 'Racing', direct: 'Direct (in the cylinder)', '2': '2 (1 intake + 1 exhaust)', '3': '3 (2 intake + 1 exhaust)', '4': '4 (2 intake + 2 exhaust)', '5': '5 (3 intake + 2 exhaust)', gasoline: 'Petrol', diesel: 'Diesel', inline: 'In line', v: 'V', boxer: 'Boxer (flat)', even: 'Split pins (even firing)', shared: 'Shared pins', cross: 'Cross plane', flatPlane: 'Flat plane' },
+  options: { wiebe: 'Wiebe (progressive)', instant: 'Instantaneous at TDC', woschni: 'Woschni', adiabatic: 'Adiabatic (none)', balance: 'Heat balance', fixed: 'Fixed', cooled: 'Cooled', hot: 'Not cooled (hot)', yes: 'Fitted', no: 'None', on: 'On', off: 'Off', wide: 'Road, wide map (GT1749V)', highFlow: 'Road, high flow (GT2052)', racing: 'Racing (G25-550)', vapour: 'Ideal: fuel already vapour', port: 'Port (in the intake)', airbox: 'Port, up in the air box (racing)', roadCam: 'Road', racingCam: 'Racing (Honda F1, 2008)', roadPort: 'Road', racingPort: 'Racing', roadFilter: 'Road', racingFilter: 'Racing', direct: 'Direct (in the cylinder)', '2': '2 (1 intake + 1 exhaust)', '3': '3 (2 intake + 1 exhaust)', '4': '4 (2 intake + 2 exhaust)', '5': '5 (3 intake + 2 exhaust)', gasoline: 'Petrol', diesel: 'Diesel', inline: 'In line', v: 'V', boxer: 'Boxer (flat)', even: 'Split pins (even firing)', shared: 'Shared pins', cross: 'Cross plane', flatPlane: 'Flat plane' },
   valveEvent: { beforeTdc: '{{value}}° before TDC', afterBdc: '{{value}}° after BDC', beforeBdc: '{{value}}° before BDC', afterTdc: '{{value}}° after TDC' },
   units: { hp: 'hp', points: 'pts' },
   reference: {
@@ -223,7 +225,7 @@ const en = {
     burned: 'Burned gas behind the flame, peak',
     flame: 'Diesel flame, peak',
     exhaust: 'Exhaust manifold (mean)',
-    walls: 'Cylinder walls (set)',
+    walls: 'Cylinder walls',
     help: {
       ambient: 'The air the engine breathes (Ambient group).',
       compressor: 'Compressing air heats it: the more boost and the further the compressor works from its best efficiency, the hotter.',
@@ -234,7 +236,7 @@ const en = {
       burned: 'The gas the flame has just burned is much hotter than the average (the unburned gas ahead of the flame drags the average down). NOx forms here, very fast above about 2000 °C.',
       flame: 'Hottest stoichiometric flame in the diesel spray: where its NOx forms.',
       exhaust: 'Mean exhaust gas temperature in the manifold, what the turbine and catalyst see; the pulses right after each exhaust valve opens are much hotter.',
-      walls: 'A fixed setting of the model (the coolant and oil keep them there), not a result: it sets how much heat the gas loses.',
+      walls: 'Mean of piston, head and liner: where the coolant and the oil take away the heat the gas gives them (or fixed, if the model settings say so). It sets how much heat the gas loses and how much the fresh charge warms up.',
     },
   },
   doctor: {
@@ -1415,6 +1417,8 @@ const es: typeof en = {
     combustionEfficiency: { label: 'Rendimiento de combustión', help: 'Fracción del combustible atrapado que llega a quemarse. El resto sale como hidrocarburos sin quemar (rendijas, extinción junto a las paredes).' },
     combustionModel: { label: 'Modelo de combustión', help: 'Wiebe: combustión progresiva realista. Instantánea: todo se quema en el PMS, como en el ciclo Otto del libro.' },
     heatModel: { label: 'Calor a las paredes', help: 'Woschni: la correlación que se usa en la industria. Adiabático: sin pérdidas de calor (imposible en la realidad, útil para ver cuánto cuestan).' },
+    wallMode: { label: 'Temperatura de pared', help: 'Balance de calor: las paredes se quedan donde el refrigerante se lleva el calor que les da el gas, así que van más calientes a muchas vueltas y mucha carga, como en un motor real. Fija: la misma temperatura siempre.' },
+    wallConductance: { label: 'Refrigeración de las paredes', help: 'Con qué facilidad pasa el calor por pistón, culata y camisa hasta un refrigerante a 90 °C. Según temperaturas de superficie medidas: unos 2,7 sin chorros de aceite bajo los pistones y 3,8 con ellos. Refrigerar mejor retrasa el picado, pero pierde algo más de calor.' },
     wallTemperature: { label: 'Temperatura de pared', help: 'Temperatura media de culata, pistón y camisa. Paredes más calientes pierden menos calor, pero calientan la mezcla fresca.' },
     heatMultiplier: { label: 'Factor de transmisión de calor', help: 'Multiplicador del coeficiente de transmisión de calor de Woschni. Los presets usan 1,4: así también cubre pérdidas que un modelo de una sola zona no tiene (disociación, rendijas, fugas por los segmentos, variación entre ciclos), para que el rendimiento y el consumo se parezcan a los de un motor real.' },
     frictionScale: { label: 'Factor de rozamiento', help: 'Multiplicador del modelo de rozamiento de Chen-Flynn (segmentos, cojinetes, distribución, bombas).' },
@@ -1465,7 +1469,7 @@ const es: typeof en = {
     catalystDiesel: { label: 'Catalizador de oxidación (DOC)', help: 'En un diésel el catalizador trabaja con oxígeno de sobra: quema el CO y los hidrocarburos sin quemar, pero no puede reducir los NOx (para eso hace falta SCR o una trampa de NOx). También calienta el escape para regenerar el filtro.' },
     filterDiesel: { label: 'Filtro de partículas (DPF, FAP)', help: 'Un panal cuyos canales están cerrados en extremos alternos, así que el gas tiene que atravesar las paredes porosas, que retienen más del 99 % del hollín. Cuando se llena, la centralita sube la temperatura del escape para quemarlo (regeneración). Frena el escape más que un catalizador.' },
   },
-  options: { wiebe: 'Wiebe (progresiva)', instant: 'Instantánea en el PMS', woschni: 'Woschni', adiabatic: 'Adiabático (sin pérdidas)', cooled: 'Con enfriador', hot: 'Sin enfriar (caliente)', yes: 'Sí', no: 'No', on: 'Encendida', off: 'Apagada', wide: 'De calle, mapa ancho (GT1749V)', highFlow: 'De calle, más caudal (GT2052)', racing: 'Competición (G25-550)', vapour: 'Ideal: gasolina ya evaporada', port: 'Indirecta (en el colector)', airbox: 'Indirecta, arriba en la caja de aire (carreras)', roadCam: 'De calle', racingCam: 'De carreras (Honda F1, 2008)', roadPort: 'De calle', racingPort: 'De carreras', roadFilter: 'De calle', racingFilter: 'De carreras', direct: 'Directa (en el cilindro)', '2': '2 (1 admisión + 1 escape)', '3': '3 (2 admisión + 1 escape)', '4': '4 (2 admisión + 2 escape)', '5': '5 (3 admisión + 2 escape)', gasoline: 'Gasolina', diesel: 'Gasóleo (diésel)', inline: 'En línea', v: 'En V', boxer: 'Bóxer (plano)', even: 'Muñequillas separadas (regular)', shared: 'Muñequillas compartidas', cross: 'Cruzado', flatPlane: 'Plano' },
+  options: { wiebe: 'Wiebe (progresiva)', instant: 'Instantánea en el PMS', woschni: 'Woschni', adiabatic: 'Adiabático (sin pérdidas)', balance: 'Balance de calor', fixed: 'Fija', cooled: 'Con enfriador', hot: 'Sin enfriar (caliente)', yes: 'Sí', no: 'No', on: 'Encendida', off: 'Apagada', wide: 'De calle, mapa ancho (GT1749V)', highFlow: 'De calle, más caudal (GT2052)', racing: 'Competición (G25-550)', vapour: 'Ideal: gasolina ya evaporada', port: 'Indirecta (en el colector)', airbox: 'Indirecta, arriba en la caja de aire (carreras)', roadCam: 'De calle', racingCam: 'De carreras (Honda F1, 2008)', roadPort: 'De calle', racingPort: 'De carreras', roadFilter: 'De calle', racingFilter: 'De carreras', direct: 'Directa (en el cilindro)', '2': '2 (1 admisión + 1 escape)', '3': '3 (2 admisión + 1 escape)', '4': '4 (2 admisión + 2 escape)', '5': '5 (3 admisión + 2 escape)', gasoline: 'Gasolina', diesel: 'Gasóleo (diésel)', inline: 'En línea', v: 'En V', boxer: 'Bóxer (plano)', even: 'Muñequillas separadas (regular)', shared: 'Muñequillas compartidas', cross: 'Cruzado', flatPlane: 'Plano' },
   valveEvent: { beforeTdc: '{{value}}° antes del PMS', afterBdc: '{{value}}° después del PMI', beforeBdc: '{{value}}° antes del PMI', afterTdc: '{{value}}° después del PMS' },
   units: { hp: 'CV', points: 'puntos' },
   reference: {
@@ -1533,7 +1537,7 @@ const es: typeof en = {
     burned: 'Gas quemado tras la llama, pico',
     flame: 'Llama del diésel, pico',
     exhaust: 'Colector de escape (media)',
-    walls: 'Paredes del cilindro (fijada)',
+    walls: 'Paredes del cilindro',
     help: {
       ambient: 'El aire que respira el motor (grupo Ambiente).',
       compressor: 'Comprimir el aire lo calienta: cuanta más presión y más lejos trabaje el compresor de su mejor rendimiento, más caliente.',
@@ -1544,7 +1548,7 @@ const es: typeof en = {
       burned: 'El gas que la llama acaba de quemar está mucho más caliente que la media (el gas sin quemar por delante de la llama baja la media). Ahí se forman los NOx, muy deprisa por encima de unos 2000 °C.',
       flame: 'La llama estequiométrica más caliente en el chorro del diésel: donde se forman sus NOx.',
       exhaust: 'Temperatura media del gas en el colector de escape, la que ven la turbina y el catalizador; los pulsos justo al abrir cada válvula de escape van mucho más calientes.',
-      walls: 'Un ajuste fijo del modelo (el refrigerante y el aceite las mantienen ahí), no un resultado: marca cuánto calor pierde el gas.',
+      walls: 'Media de pistón, culata y camisa: la temperatura a la que el refrigerante y el aceite se llevan el calor que les da el gas (o fija, si así está en los ajustes del modelo). Marca cuánto calor pierde el gas y cuánto se calienta la mezcla fresca.',
     },
   },
   doctor: {

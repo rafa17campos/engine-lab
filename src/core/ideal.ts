@@ -168,7 +168,9 @@ export function dieselCycle(r: number, gamma: number, p1: number, T1: number, V1
 }
 
 /** Build the textbook-to-reality ladder for the converged operating point `real`. */
-export function lossLadder(e: EngineConfig, real: CycleResult): LadderStep[] {
+export function lossLadder(config: EngineConfig, real: CycleResult): LadderStep[] {
+  // The walls as hot as they were in that cycle.
+  const e = { ...config, heatTransfer: { ...config.heatTransfer, wallTemperature: real.wallTemperature } };
   const gas = new GasModel(FUELS[e.fuel.id]);
   const geom = new CylinderGeometry(e.cylinders.bore, e.cylinders.stroke, e.cylinders.rodLength, e.cylinders.compressionRatio);
   const t = real.trapped;

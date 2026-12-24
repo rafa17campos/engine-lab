@@ -173,6 +173,8 @@ pub struct HeatTransfer {
     pub model: HeatTransferModel,
     pub wall_temperature: f64,
     pub multiplier: f64,
+    /// From the walls to the coolant, W/m2 K: sets the wall temperature by a heat balance.
+    pub conductance: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -327,6 +329,8 @@ pub struct WarmStart {
     pub temperatures: Vec<f64>,
     pub turbo: Option<WarmTurbo>,
     pub ecu: Option<WarmEcu>,
+    #[serde(rename = "wallT")]
+    pub wall_t: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -402,6 +406,12 @@ pub const COMPRESSOR_LOW_FLOW_FALL: f64 = 0.65;
 pub const RESTRICTOR_CD: f64 = 0.98;
 pub const RESTRICTOR_LOSS: f64 = 0.15;
 pub const RESTRICTOR_VOLUME_RATIO: f64 = 1.0;
+
+/// Wall temperature from a heat balance (sources in the TypeScript twin).
+pub mod wall_data {
+    pub const COOLANT: f64 = 363.0;
+    pub const CAPACITY: f64 = 18e3;
+}
 
 pub mod turbo_data {
     pub const TURBINE_PEAK_EFFICIENCY: f64 = 0.72;

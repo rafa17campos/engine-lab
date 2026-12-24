@@ -1,5 +1,5 @@
 import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
@@ -315,6 +315,8 @@ export interface WarmStart {
   turbo?: { omega: number; actuator: number; integral: number; flow: number };
   /** ECU: knock retard, measured charge and EGR valve position, so a nearby point starts from them. */
   ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number };
+  /** Wall temperature, K (where the heat balance sets it). */
+  wallT?: number;
 }
 
 export interface CycleTrace {
@@ -447,6 +449,8 @@ export interface CycleResult {
   /** Hottest mean cylinder gas over the cycle, and hottest burned gas behind the flame (spark engines; 0 otherwise), K. */
   peakGasTemperature: number;
   peakBurnedTemperature: number;
+  /** Mean temperature of the cylinder walls in this cycle, K. */
+  wallTemperature: number;
   emissions: Emissions;
   /** Recirculated exhaust as a fraction of fresh air plus recirculated gas (by mass). */
   egrRate: number;
@@ -502,6 +506,9 @@ export class EngineSimulator {
   readonly connections: Connection[] = [];
   readonly heat: HeatTransferModel;
   omega: number; // deg/s
+  /** Wall temperature, K: fixed, or from the heat balance after each cycle (see WALL_DATA). */
+  private wallT: number;
+  private meanWallArea: number;
   meanPistonSpeed: number;
   h: number;
   /** The simulator's own copy: the ECU and transients change its operating point and settings. */
@@ -632,6 +639,8 @@ export class EngineSimulator {
     this.heat = heatTransferModel(e);
     this.omega = e.operating.rpm * 6;
     this.meanPistonSpeed = (2 * e.cylinders.stroke * e.operating.rpm) / 60;
+    this.wallT = e.heatTransfer.wallTemperature;
+    this.meanWallArea = this.geom.meanWallArea();
     // The integrator is explicit: at low rpm a 0.5 deg step lasts long enough for the
     // smallest volumes (turbocharged ones first) to go unstable, so it is capped in time.
     this.h = options.step ?? STEP_CHOICES.find((h) => h / this.omega <= MAX_STEP_TIME) ?? STEP_CHOICES[STEP_CHOICES.length - 1];
@@ -847,6 +856,7 @@ export class EngineSimulator {
       this.y.set(ws.gas);
       this.T.set(ws.temperatures);
       if (ws.turbo && this.turboState) Object.assign(this.turboState, ws.turbo);
+      if (ws.wallT !== undefined && e.heatTransfer.conductance) this.wallT = ws.wallT;
     }
     if (e.ecu?.enabled) {
       this.ecu = { knock: new KnockControl(options.transient ? 'transient' : 'steady', ws?.ecu?.retard ?? 0) };
@@ -1081,7 +1091,23 @@ export class EngineSimulator {
       temperatures: Array.from(this.T),
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
       ecu: this.ecu ? { retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare, egrThrottle: this.egrThrottle } : undefined,
+      wallT: this.config.heatTransfer.conductance ? this.wallT : undefined,
     };
+  }
+
+  /**
+   * The wall temperature after a cycle that gave the walls `q` (all cylinders, J; less what the
+   * intake ports, part of the same head, gave back to the charge): see WALL_DATA. `settle` goes
+   * straight to the balance, a transient follows with the metal's heat capacity. Returns the change, K.
+   */
+  private updateWall(q: number, settle: boolean): number {
+    const u = this.config.heatTransfer.conductance;
+    if (!u) return 0;
+    const seconds = 120 / this.config.operating.rpm;
+    const flux = q / this.cylNodes.length / seconds / this.meanWallArea;
+    const change = (WALL_DATA.coolant + flux / u - this.wallT) * (settle ? 1 : 1 - Math.exp((-seconds * u) / WALL_DATA.capacity));
+    this.wallT += change;
+    return change;
   }
 
   /**
@@ -1532,7 +1558,7 @@ export class EngineSimulator {
         p: this.p[i],
         T: this.T[i],
         wallArea: this.geom.wallArea(V),
-        wallTemperature: e.heatTransfer.wallTemperature,
+        wallTemperature: this.wallT,
         phase,
         displaced: this.geom.displaced,
         ivc: cyc.ivc,
@@ -2114,6 +2140,8 @@ export class EngineSimulator {
       const summary = this.summarize(last.snapshot);
       this.observeEcu(summary.air, summary.egrMass, false);
       const fuelError = this.meterDirectFuel(summary.air, summary.fuelIn, last.snapshot[this.injAcc]);
+      // The walls settle to a kelvin at the default tolerance.
+      const wallError = Math.abs(this.updateWall(summary.q, true)) * 1e-3;
       log.imep.push(summary.imepNet);
       log.air.push(summary.air);
       if (this.turboState) {
@@ -2147,8 +2175,8 @@ export class EngineSimulator {
       // Same for heat: a big volume still warming or cooling drifts the point slowly. Against
       // the heat of the same fuel.
       const dH = Math.abs(summary.dE) / (fuelRef * this.gas.heatingValue(this.injection !== 'vapour'));
-      st.worst.push(Math.max(fuelError, turboError, dI, dA, dM / 3, dF / 3, dH / 3) / st.tol);
-      if (n >= st.minCycles && fuelError < t && turboError < t) {
+      st.worst.push(Math.max(fuelError, turboError, wallError, dI, dA, dM / 3, dF / 3, dH / 3) / st.tol);
+      if (n >= st.minCycles && fuelError < t && turboError < t && wallError < t) {
         if (dI < t && dA < t && dM < 3 * t && dF < 3 * t && dH < 3 * t) {
           if (searching) {
             kc!.update(this.knockedLastCycle());
@@ -2198,7 +2226,9 @@ export class EngineSimulator {
     const summary = this.summarize(last.snapshot);
     this.observeEcu(summary.air, summary.egrMass, true);
     this.meterDirectFuel(summary.air, summary.fuelIn, last.snapshot[this.injAcc]);
-    return this.buildResult(summary, last.trace, 1, false);
+    const result = this.buildResult(summary, last.trace, 1, false);
+    this.updateWall(summary.q, false);
+    return result;
   }
 
   /**
@@ -2463,6 +2493,7 @@ export class EngineSimulator {
       meanIntakeTemperature: this.meanSum.intakeT / 720,
       peakGasTemperature: this.gasPeak,
       peakBurnedTemperature: this.burnedPeak,
+      wallTemperature: this.wallT,
       emissions,
       egrRate: s.egrMass > 0 ? s.egrMass / (s.air + s.egrMass) : 0,
       turbo: this.turboResult(s.wTurbine, this.y[this.compressorAcc]),

@@ -99,7 +99,8 @@ tools used in industry before 1D gas dynamics):
   soot formation and oxidation; oxidation catalyst, particulate filter and SCR.
 - **Miller cycle**: an intake that closes before BDC (negative closing angle) is just
   valve timing; the model handles it like any other.
-- **Wall heat**: Woschni correlation (or adiabatic).
+- **Wall heat**: Woschni correlation (or adiabatic). The walls sit at the temperature where the
+  coolant takes away what the gas gives them (see "Wall temperature" below), or at a fixed one.
 - **Friction**: Chen-Flynn FMEP.
 - **Knock**: Livengood-Wu integral with the Douaud-Eyzat autoignition delay.
 - **Runners**: each intake and exhaust runner is split into lumped segments joined
@@ -549,7 +550,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   way: to match the exhaust pressure of its V10, Honda doubled the cylinder heat transfer of
   its 1D model while the intake valves are shut ([F1 Special, 2009](http://f1-forecast.com/pdf/F1-Files/Honda/F1-SP2_11e.pdf),
   Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
-  +15 to +17 and -22 to -25 kW. The ×1.4 and the 480 K walls have no racing source.
+  +15 to +17 and -22 to -25 kW. The ×1.4 has no racing source, nor has the walls' conductance.
 - **Pipe resolution** is not the main limit either. With 8, 16 or 32 segments per runner instead of
   4 (509, 587 and 531 kW), the CA2006 gives 515 / 518 / 519 kW, the TJ2005 590 / 592 / 594 and the RA121E
   535 / 536 / 537.
@@ -641,7 +642,8 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
 - **Filling, still wrong**: the model took in 7-14 % more air than the engine did, so its
   torque at the measured boost is that much higher. Heating in the intake ports (added for
   this, above) accounts for one to two points: the model now fills the cylinders to
-  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-11 % more air. At intake
+  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-11 % more air. Walls at the
+  temperature of a heat balance instead of a fixed 450 K move it by less than a point. At intake
   closing the model's cylinder is at 1.05-1.15 times the manifold pressure and 40-75 °C
   above its temperature; the valve timing is BMW's. What is left has no sourced
   explanation yet (the swirl ports' flow losses and where the bench reads the manifold
@@ -658,6 +660,32 @@ ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % peda
 the 27.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
 from 8.5 to 1.7 g/kWh.
 
+### Wall temperature
+
+The mean surface of piston, head and liner was a fixed 450 K (480 K in the racing engines) at every speed and
+load. Measured surfaces are nothing like that: in a 2.2 four at full load the chamber goes from
+130 °C at 1400 rpm to 248 °C at 5000 (Hayes, White and Peters, SAE 930217), and in a 1.0 turbo three the piston
+goes from 171 °C at 20 N·m to 235 °C at 100 N·m, both at 1500 rpm, and drops 75-88 °C when its oil jets open (Yang et al.,
+*Estimation of Piston Surface Temperature During Engine Transient
+Operation for Emissions Reduction*, 2024).
+
+The walls are now one mass between the gas and a coolant at 90 °C: they settle at the coolant's temperature plus
+the mean heat flux over a conductance, and in a transient follow with the metal's heat capacity (the model of Roelle, 2006,
+as in Turesson's thesis, *Model-Based Optimization of Combustion-Engine Control*, Lund 2018, eq. 2.17). The conductances are the ones those
+measurements give with the model's own heat flux at the same points: 2.7 kW/m²K without oil jets and 3.8 with
+them, averaged over piston, head and a liner near the coolant. That average is an estimate, since nobody measured
+the three at once.
+
+| | measured | model, mean wall |
+|---|---|---|
+| 2.2 four, full load, 1400 / 5000 rpm (chamber) | 130 / 248 °C | 151 / 246 °C |
+| 1.0 turbo three, 1500 rpm, 20 / 80 / 100 N·m (piston) | 171 / 229 / 235 °C | 124 / 156 / 161 °C |
+| the same at 3000 rpm, 100 N·m (piston) | 274 °C | 200 °C |
+| with oil jets, 100 N·m, 1500 / 3000 rpm (piston) | 160 / 186 °C | 141 / 169 °C |
+
+The piston is the hottest of the three surfaces, so the mean belongs below it. Full load changes little (up to 3 %);
+what moves is the knock limit, below. The SR500 is air-cooled and keeps fixed walls.
+
 ### Knock against a measured engine
 
 Southwest Research Institute measured, for the US EPA, where a 1.6 turbo with direct injection (PSA
@@ -671,10 +699,10 @@ measured loads and compares the angle at which half the fuel has burned (CA50, �
 |---|---|---|---|---|---|---|---|---|---|
 | BMEP, bar | 12.5 | 17 | 20 | 20 | 20 | 20.1 | 20 | 19.4 | 18 |
 | measured | 16 | 23.5 | 24.3 | 22.2 | 21.2 | 20.8 | 22.8 | 24.3 | 20.8 |
-| model | 20.2 | 23.7 | 26.0 | 22.6 | 20.0 | 18.6 | 18.5 | 16.0 | 14.9 |
+| model | 18.5 | 22.9 | 25.0 | 22.6 | 19.8 | 19.3 | 19.2 | 18.4 | 15.4 |
 
-- From 1500 to 3500 rpm it is within 2-3°, at 1250 rpm 4° late, and from 4000 rpm 4-8° early: there the
-  model lets the engine burn sooner than the real one did.
+- Up to 3500 rpm it is within 3°, and from 4000 rpm 4-6° early: there the model lets the engine burn sooner than
+  the real one did. With the walls at a fixed 450 K it was 4° late at 1250 rpm and up to 8° early (rms 4.1° against 3.1°).
 - The Douaud-Eyzat delay is known to miss that trend. The authors' own model (GT-Power, the same delay) needed its activation
   energy corrected by speed, by a factor from 0.4 at 1000 rpm to 1 at 5000, and then matched within ±3°. That map
   does not carry over: put into this model it leaves no knock at all up to 2000 rpm.

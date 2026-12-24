@@ -119,7 +119,13 @@ export interface EngineConfig {
     /** Fraction of the trapped fuel that actually burns. */
     efficiency: number;
   };
-  heatTransfer: { model: HeatTransferModelId; wallTemperature: number; multiplier: number };
+  /**
+   * Heat to the walls. With `conductance` (from the gas side of the walls to the coolant, mean of
+   * piston, head and liner, W/m2 K) the wall temperature is the one at which the coolant takes
+   * away what the gas gives (see WALL_DATA), and `wallTemperature` only starts the search; without
+   * it the walls stay at `wallTemperature`, K, at every speed and load.
+   */
+  heatTransfer: { model: HeatTransferModelId; wallTemperature: number; multiplier: number; conductance?: number };
   /** Chen-Flynn friction: FMEP[bar] = a + b Pmax[bar] + c Sp[m/s] + d Sp^2. */
   friction: { a: number; b: number; c: number; d: number };
   ambient: { pressure: number; temperature: number };
@@ -314,6 +320,27 @@ export const COMPRESSOR_LOW_FLOW_FALL = 0.65;
 export const RESTRICTOR_CD = 0.98;
 export const RESTRICTOR_LOSS = 0.15;
 export const RESTRICTOR_VOLUME_RATIO = 1;
+
+/**
+ * Wall temperature from a heat balance: one mass between the gas and a coolant at a fixed
+ * temperature, as in Turesson (Model-Based Optimization of Combustion-Engine Control, Lund
+ * University 2018, eq. 2.17, after Roelle et al. 2006). Settled, T = coolant + mean flux /
+ * conductance; between cycles of a transient it follows with the metal's heat capacity.
+ * The conductances come from measured surface temperatures and the model's own flux at the same
+ * points: a piston at 171-274 degC without oil jets and 160-186 degC with them (Yang et al. 2024,
+ * a 1.0 turbo three at 1500 and 3000 rpm) gives 1.1-1.7 and 2.7-3.3 kW/m2 K; a chamber at
+ * 130-248 degC from 1400 to 5000 rpm at full load (Hayes, White and Peters, SAE 930217) 2.6-4.5.
+ * Over piston, head and a liner near the coolant: about 2.7 without jets and 3.8 with them.
+ */
+export const WALL_DATA = {
+  /** Coolant, K: 90 degC, a warm engine's thermostat. */
+  coolant: 363,
+  /** Heat capacity of the walls per area, J/m2 K: Turesson's 1150 J/K over the walls of his 130 x 160 mm cylinder. */
+  capacity: 18e3,
+  /** Mean conductance without and with oil jets under the pistons, W/m2 K. */
+  conductance: 2700,
+  conductanceJets: 3800,
+};
 
 export const TURBO_DATA = {
   turbinePeakEfficiency: 0.72,

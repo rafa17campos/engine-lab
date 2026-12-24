@@ -128,7 +128,7 @@ export function engineFigures(c: EngineConfig, r: CycleResult): number[] {
     c.exhaust.plenumVolume, orificeArea((r.airPerCycle + r.fuelPerCycle) * perSecond, back, r.meanExhaustTemperature, p0, most), back, r.meanExhaustTemperature,
     DOWNPIPE_LENGTH, c.exhaust.tailpipeDiameter, banked ? BANK_SHARE : 0,
     r.sparkAngle, r.burnDuration, c.combustion.wiebeA, c.combustion.wiebeM, (r.fuelPerCycle * r.lhv * burned) / r.airPerCycle,
-    c.heatTransfer.wallTemperature, c.heatTransfer.model === 'woschni' ? c.heatTransfer.multiplier : 0,
+    r.wallTemperature, c.heatTransfer.model === 'woschni' ? c.heatTransfer.multiplier : 0,
     r.rpm, n, ...firingOffsets(c), ...cylinderBanks(c),
   ];
   return [...figures, ...new Array<number>(Math.max(0, FIGURES - figures.length)).fill(0)];

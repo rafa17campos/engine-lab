@@ -1,4 +1,4 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount } from '../core/config';
+import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
@@ -96,6 +96,7 @@ const isV = (s: UiState) => s.config.cylinders.layout?.kind === 'v' && canHaveBa
 /** Compression-ignition engine (diesel). */
 export const isDiesel = (s: UiState | EngineConfig) => !!FUELS[('config' in s ? s.config : s).fuel.id]?.compressionIgnition;
 const petrolOnly = (s: UiState) => !isDiesel(s);
+const hasWallHeat = (s: UiState) => s.config.heatTransfer.model === 'woschni';
 const dieselOf = (s: UiState) => s.config.diesel ?? DEFAULT_DIESEL_INJECTION;
 /** The ECU's maps set spark, mixture, boost and injection timing (their sliders hide). */
 export const ecuOn = (s: UiState) => !!s.config.ecu?.enabled;
@@ -313,7 +314,13 @@ export const PARAMS: ParamDef[] = [
     kind: 'select', key: 'heatModel', group: 'model', options: ['woschni', 'adiabatic'],
     get: (s) => s.config.heatTransfer.model, set: (s, v) => (s.config.heatTransfer.model = v as 'woschni' | 'adiabatic'),
   },
-  slider('wallTemperature', 'model', 330, 650, 5, 'K', (s) => s.config.heatTransfer.wallTemperature, (s, v) => (s.config.heatTransfer.wallTemperature = v)),
+  {
+    kind: 'select', key: 'wallMode', group: 'model', options: ['balance', 'fixed'], visible: hasWallHeat,
+    get: (s) => (s.config.heatTransfer.conductance ? 'balance' : 'fixed'),
+    set: (s, v) => (s.config.heatTransfer = { ...s.config.heatTransfer, conductance: v === 'balance' ? WALL_DATA.conductance : undefined }),
+  },
+  { ...slider('wallConductance', 'model', 1.5, 8, 0.1, 'kW/m²K', (s) => (s.config.heatTransfer.conductance ?? WALL_DATA.conductance) / 1000, (s, v) => (s.config.heatTransfer.conductance = v * 1000), 1), visible: (s) => hasWallHeat(s) && !!s.config.heatTransfer.conductance },
+  { ...slider('wallTemperature', 'model', 330, 650, 5, 'K', (s) => s.config.heatTransfer.wallTemperature, (s, v) => (s.config.heatTransfer.wallTemperature = v)), visible: (s) => hasWallHeat(s) && !s.config.heatTransfer.conductance },
   slider('heatMultiplier', 'model', 0, 2, 0.05, '×', (s) => s.config.heatTransfer.multiplier, (s, v) => (s.config.heatTransfer.multiplier = v), 2),
   slider('frictionScale', 'model', 0, 2, 0.05, '×', (s) => s.extras.frictionScale, (s, v) => (s.extras.frictionScale = v), 2),
 
