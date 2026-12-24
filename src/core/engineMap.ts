@@ -97,12 +97,15 @@ export interface EngineMap {
  *    the temperature term in the exponent, as Heywood's eq. 10.37 is quoted (it was added, as
  *    other texts print it, which made the delay about twice as long). Petrol engines without
  *    a turbo keep 18.
+ * 20 (every engine): the gas in the runners brings its momentum and its kinetic energy along,
+ *    and the valves see its total pressure. Up to a fifth more filling in the middle of the
+ *    racing engines' range, a few % at most in the road ones.
  */
-export const MAP_PHYSICS = 19;
+export const MAP_PHYSICS = 20;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_DIESEL = 19;
-const MAP_PHYSICS_PETROL_TURBO = 18;
-const MAP_PHYSICS_NO_TURBO = 18;
+const MAP_PHYSICS_DIESEL = 20;
+const MAP_PHYSICS_PETROL_TURBO = 20;
+const MAP_PHYSICS_NO_TURBO = 20;
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
