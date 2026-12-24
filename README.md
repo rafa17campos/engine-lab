@@ -241,8 +241,8 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip up to the maximum speed its maker allows (damage past it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
-  from 2.17 bar at 2000 to 1.12 at 4800: 394 N·m at 1500, 483 at 2000, 132 kW (180 PS) at
-  4500 (the calibration within stock limits gives 433 N·m and 125 kW, 171 PS), against
+  from 2.17 bar at 2000 to 1.12 at 4800: 394 N·m at 1500, 483 at 2000, 134 kW (182 PS) at
+  4500 (the calibration within stock limits gives 433 N·m and 126 kW, 172 PS), against
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
   rpm, which this wheel's map needs about 570 m/s for, past the 530 m/s Garrett allows the
   GT1749V the map was measured on; the real engine's own compressor map is not public (see
@@ -495,7 +495,7 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 Naturally aspirated road cars land within about ±7 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
-goes from 185 to 207 N·m.
+goes from 180 to 207 N·m.
 The 1.4 TSI and the evo2 are 4-9 % low on their torque plateau: the knock model is
 pessimistic at low rpm, so knock control retards the spark to after TDC. The wastegate
 engines (1.4 TSI, first evo) spool late, with a third to half of their boost at 1500 rpm. The 1.4 TSI's
