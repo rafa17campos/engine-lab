@@ -88,8 +88,13 @@ interface Connection {
   turbine?: boolean;
 }
 
-/** Number of lumped segments in each runner (coarse acoustic discretisation). */
-export const RUNNER_SEGMENTS = 4;
+/**
+ * Lumped segments in each intake and exhaust runner (coarse acoustic discretisation). Against 32
+ * in both, the filling of the naturally aspirated presets is off by 0.6-1.8 % rms (4 % in the
+ * RA121E); with 4 and 4 by 0.9-2.8 %, and 8 in the exhaust as well costs more than it gains.
+ */
+export const INTAKE_SEGMENTS = 8;
+export const EXHAUST_SEGMENTS = 4;
 /** Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %. */
 const VALVE_PASSES = 2;
 const PIPE_FRICTION = 0.02; // Darcy friction factor
@@ -681,15 +686,14 @@ export class EngineSimulator {
     this.exhaustNode = add({ kind: 'plenum', name: 'exhaust', volume: mainV });
     for (let c = 0; c < e.cylinders.count; c++) this.cylNodes.push(add({ kind: 'cylinder', name: `cyl${c + 1}`, cylinder: c }));
 
-    // Runners: RUNNER_SEGMENTS small volumes per cylinder joined by inertial links.
-    const nSeg = RUNNER_SEGMENTS;
+    // Runners: small volumes in a row joined by inertial links.
     const inL = e.intake.runnerLength ?? 0, inD = e.intake.runnerDiameter ?? 0.04;
     const exL = e.exhaust.runnerLength ?? 0, exD = e.exhaust.runnerDiameter ?? 0.035;
     const inSegs: number[][] = [], exSegs: number[][] = [];
     for (let c = 0; c < e.cylinders.count; c++) {
       const si: number[] = [], se: number[] = [];
-      if (inL > 0) for (let k = 0; k < nSeg; k++) si.push(add({ kind: 'plenum', name: `intake-runner`, volume: (Math.PI / 4) * inD * inD * (inL / nSeg) }));
-      if (exL > 0) for (let k = 0; k < nSeg; k++) se.push(add({ kind: 'plenum', name: `exhaust-runner`, volume: (Math.PI / 4) * exD * exD * (exL / nSeg) }));
+      if (inL > 0) for (let k = 0; k < INTAKE_SEGMENTS; k++) si.push(add({ kind: 'plenum', name: `intake-runner`, volume: (Math.PI / 4) * inD * inD * (inL / INTAKE_SEGMENTS) }));
+      if (exL > 0) for (let k = 0; k < EXHAUST_SEGMENTS; k++) se.push(add({ kind: 'plenum', name: `exhaust-runner`, volume: (Math.PI / 4) * exD * exD * (exL / EXHAUST_SEGMENTS) }));
       inSegs.push(si);
       exSegs.push(se);
     }
@@ -747,7 +751,7 @@ export class EngineSimulator {
       // intake: plenum -> seg0 -> ... -> segN-1 -> valve -> cylinder
       let up = this.intakeNode;
       inSegs[c].forEach((s, k) => {
-        pipe(`ir${c + 1}.${k}`, up, s, inD, k === 0 ? inL / nSeg / 2 : inL / nSeg, k === 0 ? INTAKE_RUNNER_ENTRY : undefined);
+        pipe(`ir${c + 1}.${k}`, up, s, inD, k === 0 ? inL / INTAKE_SEGMENTS / 2 : inL / INTAKE_SEGMENTS, k === 0 ? INTAKE_RUNNER_ENTRY : undefined);
         up = s;
       });
       this.intakePortNode.push(up);
@@ -763,7 +767,7 @@ export class EngineSimulator {
       );
       exSegs[c].forEach((s, k) => {
         const next = k + 1 < exSegs[c].length ? exSegs[c][k + 1] : collectorOf(c);
-        pipe(`er${c + 1}.${k}`, s, next, exD, k + 1 < exSegs[c].length ? exL / nSeg : exL / nSeg / 2, k + 1 < exSegs[c].length ? undefined : EXHAUST_RUNNER_EXIT);
+        pipe(`er${c + 1}.${k}`, s, next, exD, k + 1 < exSegs[c].length ? exL / EXHAUST_SEGMENTS : exL / EXHAUST_SEGMENTS / 2, k + 1 < exSegs[c].length ? undefined : EXHAUST_RUNNER_EXIT);
       });
     }
     for (const s of [...inSegs, ...exSegs].flat()) {
@@ -777,7 +781,7 @@ export class EngineSimulator {
     for (let c = 0; c < e.cylinders.count; c++) {
       exSegs[c].forEach((s) => {
         const link = this.connections.findIndex((cn) => cn.a === s && !!cn.inertia);
-        this.nodes[s].wall = { area: Math.PI * exD * (exL / nSeg), D: exD, Tw: EXHAUST_RUNNER_WALL_T, link, boost: EXHAUST_HEAT_BOOST };
+        this.nodes[s].wall = { area: Math.PI * exD * (exL / EXHAUST_SEGMENTS), D: exD, Tw: EXHAUST_RUNNER_WALL_T, link, boost: EXHAUST_HEAT_BOOST };
       });
     }
     const downD = e.exhaust.tailpipeDiameter;

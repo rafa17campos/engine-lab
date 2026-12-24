@@ -102,7 +102,7 @@ export interface EngineMap {
  *    racing engines' range, a few % at most in the road ones.
  * 21 (every engine): the walls' temperature comes from a heat balance with the coolant instead
  *    of a fixed 450-480 K: cooler at low rpm, hotter at high rpm. The knock limit moves a few
- *    degrees, full load up to 3 %.
+ *    degrees, full load up to 3 %. Intake runners of 8 segments instead of 4.
  */
 export const MAP_PHYSICS = 21;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */

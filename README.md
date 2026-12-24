@@ -379,8 +379,9 @@ and that a stock engine lands in the range of real naturally aspirated engines
 
 ### Known limitations
 
-- Runners are a coarse acoustic discretisation (4 segments): resonances are right in
-  frequency but approximate in shape.
+- Runners are a coarse acoustic discretisation (8 segments in the intake, 4 in the exhaust): resonances are
+  right in frequency but approximate in shape. Against 32 and 32 the filling is off by 0.6-0.7 % rms in the road
+  engines, 1.3 % in the Cosworths, 1.8 % in the CBR600RR and 3.9 % in the RA121E.
 - Single-zone cylinder; the end-gas temperature for knock is estimated
   isentropically. Against a measured engine the knock limit is right at low speed and lets the
   spark go too early above 3500 rpm (see [Knock against a measured engine](#knock-against-a-measured-engine)).
@@ -590,7 +591,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   - *Lengths*: not published, so inferred, not measured. A maker tunes the pipes for power at the rated speed: of all
     pairs of intake and exhaust length, the presets have the one with the most power there among those whose curve peaks
     at that speed (`scripts/tune-runners.ts`). The published power plays no part in it. They come out at 110 and 330 mm
-    (CA2006), 110 and 300 (TJ2005), 150 and 450 (RA121E; 400 to 500 of exhaust are as good); of the
+    (CA2006), 110 and 270 (TJ2005), 150 and 450 (RA121E; 400 to 500 of exhaust are as good); of the
     handful of pairs per engine also run in the one-dimensional model, it fills best at the rated speed with the same three. The 1991 Honda
     had a [variable intake length](https://global.honda/en/POWEREDbyHONDA/1991_ra121e/) from its eleventh race; one fixed length stands for it.
 
@@ -859,9 +860,10 @@ between 0.90 and 0.96 with other flow coefficients (0.55, 0.75), friction, wall 
 lengths, and the excess between 6 and 10 %. The pressure wave of the simulator was too weak (0.42, 0.60, 0.68 bar) until its
 pipes carried momentum and kinetic energy. With 16 segments a runner instead of 4 the simulator
 itself reaches 3.0 % and 0.94 with a mean of 99.0 %. That gain comes from the exhaust, 4.9 m long
-here: 16 segments in the exhaust alone give 2.9 % and 0.95, in the intake alone 4.4 % and 0.87. It does
-not carry over to the short pipes of the presets: going from 4 to 16 segments changes the filling of
-the naturally aspirated car engines by 1.1 % rms or less, so 4 are kept.
+here: 16 segments in the exhaust alone give 2.9 % and 0.95, in the intake alone 4.4 % and 0.87. The presets,
+with exhausts of 0.15 to 0.8 m, are the other way round: 8 segments in the intake take away a third to a half of
+the difference with 32 in five of the seven (7 and 18 % in the RA121E and the CBR600RR) for 20-40 % more time, and 8 in
+the exhaust much less, so they have 8 and 4.
 
 A racing engine: Harrison and Dunkley (*The acoustics of racing engine intake systems*, Journal of
 Sound and Vibration 271, 2004) measured the intake port and cylinder pressures of a single-cylinder
