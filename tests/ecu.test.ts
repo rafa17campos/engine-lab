@@ -55,6 +55,37 @@ describe('ECU maps', () => {
     expect(lean.fuelPerCycle / stock.fuelPerCycle).toBeCloseTo(1.3 / 1.6, 1);
   }, 240000);
 
+  it('stock cams: a turbo with direct injection scavenges at full pedal and low speed, no other engine does', () => {
+    const { camIntake, camExhaust } = PRESETS.vw_15etsi.ecu!;
+    const at = (m: typeof camIntake, rpm: number, pedal: number) => lookup2D(m!, rpm, pedal);
+    // Overlap at 1 mm of lift measured on the Honda L15B7: 30, 22 and 8 deg at 1500, 2000 and 2500 rpm, none from 3000.
+    const ramp = 17.5; // crank deg from the seat to 1 mm on this cam (8.5 mm over 225 deg)
+    for (const [rpm, overlap] of [[1500, 30], [2000, 22], [2500, 8]]) {
+      const v = PRESETS.vw_15etsi;
+      const opens = ramp - v.intakeValve.open - at(camIntake, rpm, 1), closes = v.exhaustValve.close - ramp + at(camExhaust, rpm, 1);
+      expect(Math.abs(closes - opens - overlap)).toBeLessThanOrEqual(3);
+    }
+    expect([at(camIntake, 1000, 1), at(camExhaust, 1000, 1), at(camIntake, 3000, 1), at(camExhaust, 3000, 1)]).toEqual([0, 0, 0, 0]);
+    expect([at(camIntake, 1500, 0.75), at(camExhaust, 1500, 0.75)]).toEqual([0, 0]);
+    // Naturally aspirated: nothing to blow the cylinder out with.
+    expect(PRESETS.mazda_skyactiv_20.ecu!.camExhaust!.z.flat().every((x) => x === 0)).toBe(true);
+  });
+
+  it('scavenging: the boost blows the burned gas out, the turbo spools and the torque comes in at 1500 rpm', () => {
+    const e = cloneConfig(PRESETS.vw_15etsi);
+    e.operating = { rpm: 1500, throttle: 1 };
+    const stock = simulate(e, { trace: false });
+    e.ecu!.camIntake!.z = e.ecu!.camIntake!.z.map((r) => r.map(() => 0));
+    e.ecu!.camExhaust!.z = e.ecu!.camExhaust!.z.map((r) => r.map(() => 0));
+    const parked = simulate(e, { trace: false });
+    expect(parked.residualFraction).toBeGreaterThan(0.03);
+    expect(stock.residualFraction).toBeLessThan(0.005);
+    expect(stock.meanIntakePressure).toBeGreaterThan(parked.meanIntakePressure + 0.4e5);
+    expect(stock.torque).toBeGreaterThan(1.4 * parked.torque);
+    // It costs fuel: the blown-through air is metered for too.
+    expect(stock.bsfc).toBeGreaterThan(1.1 * parked.bsfc);
+  }, 240000);
+
   it('cam phasers: parked they change nothing; moved they move the valve events', () => {
     const e = cloneConfig(PRESETS.mazda_skyactiv_20);
     e.operating = { rpm: 2000, throttle: 0.3 };
