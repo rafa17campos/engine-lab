@@ -34,7 +34,8 @@ failure.
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
   Each script says what it does in its header comment.
-- `tests/`: vitest.
+- `tests/`: vitest. CI splits the files over four machines by the seconds listed in
+  `tests/shardByTime.ts`: add a line there for a new file that takes more than half a minute.
 
 ## Rules
 

@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The physics tests run the full model for many cycles: split over four machines, and with
-  # more time per test than on a desktop.
+  # The physics tests run the full model for many cycles: split over four machines (by time, see
+  # tests/shardByTime.ts), and with more time per test than on a desktop.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
