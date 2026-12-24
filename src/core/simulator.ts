@@ -242,6 +242,29 @@ export interface DieselResult {
 const STEP_CHOICES = [0.5, 0.25, 0.2, 0.125, 0.1, 0.05];
 /** Longest step in time, s: 0.5 deg diverged at 83 us (1000 rpm) on turbocharged petrol engines. */
 const MAX_STEP_TIME = 60e-6;
+/**
+ * The runners set a limit of their own: the highest frequency of a row of segments `dx` long is
+ * 2a/dx, and the fourth-order Runge-Kutta stays stable up to a step of 2*sqrt(2) over it. Fastest
+ * waves to allow for, m/s: in the intake, the burned gas blown back at the overlap (about 1000 K);
+ * in the exhaust, the blowdown (about 1900 K).
+ */
+const PIPE_STABILITY = Math.SQRT2;
+const INTAKE_WAVE_SPEED = 650;
+const EXHAUST_WAVE_SPEED = 850;
+
+/** Longest step in time for this engine, s. */
+function maxStepTime(e: EngineConfig): number {
+  const inL = e.intake.runnerLength ?? 0, exL = e.exhaust.runnerLength ?? 0;
+  let t = MAX_STEP_TIME;
+  if (inL > 0) t = Math.min(t, (PIPE_STABILITY * inL) / INTAKE_SEGMENTS / INTAKE_WAVE_SPEED);
+  if (exL > 0) t = Math.min(t, (PIPE_STABILITY * exL) / EXHAUST_SEGMENTS / EXHAUST_WAVE_SPEED);
+  return t;
+}
+
+/** Integration step (deg) at `omega` deg/s. */
+function stepFor(omega: number, longest: number): number {
+  return STEP_CHOICES.find((h) => h / omega <= longest) ?? STEP_CHOICES[STEP_CHOICES.length - 1];
+}
 /** Knock control's search counts a point as settled at this many times the tolerance. */
 const KNOCK_SEARCH_TOLERANCE = 5;
 /**
@@ -278,7 +301,7 @@ export function defaultMaxCycles(e: EngineConfig): number {
 }
 
 export interface SimulationOptions {
-  /** Integration step, deg. Must divide 1. Default: 0.5, shorter at low rpm (see MAX_STEP_TIME). */
+  /** Integration step, deg. Must divide 1. Default: 0.5, shorter at low rpm (see maxStepTime). */
   step?: number;
   maxCycles?: number;
   minCycles?: number;
@@ -647,8 +670,8 @@ export class EngineSimulator {
     this.wallT = e.heatTransfer.wallTemperature;
     this.meanWallArea = this.geom.meanWallArea();
     // The integrator is explicit: at low rpm a 0.5 deg step lasts long enough for the
-    // smallest volumes (turbocharged ones first) to go unstable, so it is capped in time.
-    this.h = options.step ?? STEP_CHOICES.find((h) => h / this.omega <= MAX_STEP_TIME) ?? STEP_CHOICES[STEP_CHOICES.length - 1];
+    // smallest volumes (turbocharged ones, short runners) to go unstable, so it is capped in time.
+    this.h = options.step ?? stepFor(this.omega, maxStepTime(e));
 
     const amb = e.ambient;
     this.diesel = !!fuel.compressionIgnition;
@@ -860,7 +883,7 @@ export class EngineSimulator {
       this.y.set(ws.gas);
       this.T.set(ws.temperatures);
       if (ws.turbo && this.turboState) Object.assign(this.turboState, ws.turbo);
-      if (ws.wallT !== undefined && e.heatTransfer.conductance) this.wallT = ws.wallT;
+      if (Number.isFinite(ws.wallT) && e.heatTransfer.conductance) this.wallT = ws.wallT!;
     }
     if (e.ecu?.enabled) {
       this.ecu = { knock: new KnockControl(options.transient ? 'transient' : 'steady', ws?.ecu?.retard ?? 0) };
@@ -1134,7 +1157,7 @@ export class EngineSimulator {
     e.operating.throttle = pedal;
     this.omega = rpm * 6;
     this.meanPistonSpeed = (2 * e.cylinders.stroke * rpm) / 60;
-    if (!this.options.step) this.h = STEP_CHOICES.find((h) => h / this.omega <= MAX_STEP_TIME) ?? STEP_CHOICES[STEP_CHOICES.length - 1];
+    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e));
     this.throttleA = 0.85 * throttleArea(e.intake.throttleDiameter, this.throttlePlate(), this.geom.displaced * e.cylinders.count);
     if (this.turboState) this.turboState.targetP = e.ambient.pressure + e.turbo!.boost * this.boostDemand();
     if (this.diesel) this.updateDieselRequest();

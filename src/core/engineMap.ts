@@ -13,7 +13,7 @@
 import { cloneConfig, EngineConfig } from './config';
 import { FUELS } from './thermo/fuels';
 import { createSimulator } from './backend';
-import { pedalStep, runPoint } from './analysis';
+import { pedalStep, runPoint, soundState } from './analysis';
 import { CycleResult, WarmStart } from './simulator';
 
 export interface MapPoint {
@@ -174,8 +174,7 @@ export function mapRow(e: EngineConfig, rpm: number, pedals: number[] = MAP_PEDA
     c.operating = { rpm, throttle: p };
     const { result, state } = runPoint(c, { trace: false, warmStart: warm });
     points.push(toPoint(result));
-    // A point that blew up would hand its broken state on.
-    warm = Number.isFinite(result.torque) ? state : undefined;
+    warm = soundState(result, state);
     first ??= warm;
     onPoint?.(p);
   }

@@ -54,7 +54,7 @@
 import { cloneConfig, EngineConfig } from './config';
 import { CycleResult } from './simulator';
 import { createSimulator } from './backend';
-import { runPoint } from './analysis';
+import { runPoint, soundState } from './analysis';
 import { FUELS } from './thermo/fuels';
 import { EngineMap, IDLE_RPM, lookup, pedalFor, torqueAt } from './engineMap';
 
@@ -343,7 +343,7 @@ export function fullLoadTorque(e: EngineConfig, rpm: number, warmStart?: ReturnT
   const c = cloneConfig(e);
   c.operating = { rpm, throttle: 1 };
   const { result, state } = runPoint(c, { trace: false, warmStart });
-  return Number.isFinite(result.torque) ? { torque: result.torque, state } : { torque: 0 };
+  return Number.isFinite(result.torque) ? { torque: result.torque, state: soundState(result, state) } : { torque: 0 };
 }
 
 /**
