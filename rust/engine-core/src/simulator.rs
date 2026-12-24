@@ -22,6 +22,8 @@ const ACC_Q: usize = 2;
 const ACC_BURN: usize = 3;
 
 pub const RUNNER_SEGMENTS: usize = 4;
+/// Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %.
+const VALVE_PASSES: usize = 2;
 const PIPE_FRICTION: f64 = 0.02;
 const INTAKE_RUNNER_ENTRY: (f64, f64) = (0.1, 1.0);
 const EXHAUST_RUNNER_EXIT: (f64, f64) = (0.6, 0.5);
@@ -106,6 +108,17 @@ struct Node {
     fixed: Option<Fixed>,
     heat: Option<(f64, f64)>,
     wall: Option<Wall>,
+    pipe: Option<PipeCell>,
+}
+
+/// A segment of a runner: the flow states of the links at its two ends (next to a valve, its one
+/// link twice), the connections there, and its section and length.
+#[derive(Clone, Copy)]
+struct PipeCell {
+    links: (usize, usize),
+    ends: (usize, usize),
+    area: f64,
+    length: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -471,6 +484,8 @@ pub struct EngineSimulator {
     hm: Vec<f64>,
     mass: Vec<f64>,
     flows: Vec<f64>,
+    /// Momentum flux of the gas in each runner segment, N.
+    momentum: Vec<f64>,
     q_rate: Vec<f64>,
     // RK4 work buffers
     k1: Vec<f64>,
@@ -596,6 +611,7 @@ impl EngineSimulator {
             hm: Vec::new(),
             mass: Vec::new(),
             flows: Vec::new(),
+            momentum: Vec::new(),
             q_rate: Vec::new(),
             k1: Vec::new(),
             k2: Vec::new(),
@@ -627,7 +643,7 @@ impl EngineSimulator {
                 slot += 1;
                 slot - 1
             };
-            sim.nodes.push(Node { kind, name, slot: s, volume, cylinder, fixed, heat, wall: None });
+            sim.nodes.push(Node { kind, name, slot: s, volume, cylinder, fixed, heat, wall: None, pipe: None });
             sim.nodes.len() - 1
         };
         let inlet = add(&mut sim, NodeKind::Reservoir, NodeName::Inlet, 0.0, 0, Some(Fixed { p: amb.pressure, t: inlet_t, y: fresh }), None);
@@ -782,6 +798,16 @@ impl EngineSimulator {
                 pipe(&mut sim, s, next, ex_d, dx, if k + 1 < len { None } else { Some(EXHAUST_RUNNER_EXIT) });
             }
         }
+        for list in in_segs.iter().chain(ex_segs.iter()) {
+            for &s in list {
+                let left = sim.connections.iter().position(|cn| cn.b == s).unwrap();
+                let right = sim.connections.iter().position(|cn| cn.a == s).unwrap();
+                let (l, r) = (sim.connections[left].inertia, sim.connections[right].inertia);
+                let own = l.or(r).unwrap();
+                let length = sim.nodes[s].volume / own.area;
+                sim.nodes[s].pipe = Some(PipeCell { links: (l.map_or(own.index, |x| x.index), r.map_or(own.index, |x| x.index)), ends: (left, right), area: own.area, length });
+            }
+        }
         for c in 0..n_cyl {
             for &s in &ex_segs[c] {
                 let link = sim.connections.iter().position(|cn| cn.a == s && cn.inertia.is_some()).map_or(-1, |v| v as isize);
@@ -851,6 +877,7 @@ impl EngineSimulator {
         sim.hm = vec![0.0; nn];
         sim.mass = vec![0.0; nn];
         sim.flows = vec![0.0; sim.connections.len()];
+        sim.momentum = vec![0.0; sim.nodes.len()];
         sim.q_rate = vec![0.0; n_cyl];
         sim.cyc = vec![CylinderCycle::default(); n_cyl];
         sim.k1 = vec![0.0; ny];
@@ -1397,7 +1424,41 @@ impl EngineSimulator {
             let cp = st.cp / mm;
             self.gamma[i] = cp / (cp - self.r[i]);
             self.hm[i] = st.h / mm;
+            if let Some(cell) = &n.pipe {
+                // The energy of a pipe segment is internal and kinetic. `t` above took it all for
+                // internal: down to the gas's own temperature, and to the total enthalpy it carries.
+                let (g1, r1) = (self.gamma[i], self.r[i]);
+                let flow = 0.5 * (y[self.inertial_base + cell.links.0] + y[self.inertial_base + cell.links.1]);
+                let u = (flow * cell.length) / mm;
+                let sonic2 = (g1 * r1 * t) / (1.0 + 0.5 * g1 * (g1 - 1.0));
+                let ke = 0.5 * m::min(u * u, sonic2);
+                self.t[i] = t - (ke * (g1 - 1.0)) / r1;
+                self.p[i] = (st.moles * R_UNIVERSAL * self.t[i]) / v;
+                self.hm[i] -= (g1 - 1.0) * ke;
+            }
         }
+    }
+
+    /// Flow out of a runner segment through the valve at its end, kg/s, from the flow `link`
+    /// towards the valve at its other end. The gas gets there with the segment's total
+    /// pressure, from the mean of both flows: a few passes settle the valve's own.
+    fn valve_flow(&self, i: usize, link: f64, area: f64, cyl: usize) -> f64 {
+        let cell = self.nodes[i].pipe.as_ref().unwrap();
+        let (g, r, t, p) = (self.gamma[i], self.r[i], self.t[i], self.p[i]);
+        let sound = m::sqrt(g * r * t);
+        let full = ((p / (r * t)) * cell.area) * sound;
+        let mut own = link;
+        for _ in 0..VALVE_PASSES {
+            let mach = m::min(m::max((0.5 * (link + own)) / full, 0.0), 1.0);
+            let s = 1.0 + 0.5 * (g - 1.0) * mach * mach;
+            let total = p * m::pow(s, g / (g - 1.0));
+            own = if total >= self.p[cyl] {
+                orifice_mass_flow(area, total, t * s, r, g, self.p[cyl])
+            } else {
+                -orifice_mass_flow(area, self.p[cyl], self.t[cyl], self.r[cyl], self.gamma[cyl], total)
+            };
+        }
+        own
     }
 
     fn phase_of(&self, c: usize, theta: f64) -> Phase {
@@ -1461,6 +1522,28 @@ impl EngineSimulator {
         let dtdth = 1.0 / self.omega;
         let g = &self.gas;
 
+        // Runner segments: the flow through the valve at the end of a pipe, then the momentum they carry.
+        for i in 0..self.nodes.len() {
+            let Some(cell) = self.nodes[i].pipe else { continue };
+            let mut left = y[self.inertial_base + cell.links.0];
+            let mut right = y[self.inertial_base + cell.links.1];
+            let (l, r) = (&self.connections[cell.ends.0], &self.connections[cell.ends.1]);
+            if l.inertia.is_none() {
+                let area = self.area_at(l.area, theta);
+                left = if area > 0.0 { -self.valve_flow(i, -right, area, l.a) } else { 0.0 };
+                self.flows[cell.ends.0] = left;
+            }
+            if r.inertia.is_none() {
+                let area = self.area_at(r.area, theta);
+                right = if area > 0.0 { self.valve_flow(i, left, area, r.b) } else { 0.0 };
+                self.flows[cell.ends.1] = right;
+            }
+            let full = (self.p[i] / (self.r[i] * self.t[i])) * cell.area;
+            let sound = m::sqrt(self.gamma[i] * self.r[i] * self.t[i]);
+            let u = m::min((0.5 * (left + right)).abs() / full, sound);
+            self.momentum[i] = full * u * u;
+        }
+
         for j in 0..self.connections.len() {
             let c = &self.connections[j];
             let (a, b) = (c.a, c.b);
@@ -1482,6 +1565,12 @@ impl EngineSimulator {
                 };
                 let friction = (PIPE_FRICTION * (pi.dx / pi.diameter) + k) * 0.5 * rho * u * u.abs();
                 let mut accel = (pi.area / pi.dx) * (self.p[a] - self.p[b] - friction);
+                // Gas at rest in a volume: its pressure is the total one, half the momentum flux
+                // above the static one of the pipe's mouth.
+                let mouth = 0.5 * (rho * pi.area) * u * u;
+                let from = if self.nodes[a].pipe.is_some() { self.momentum[a] } else { mouth };
+                let to = if self.nodes[b].pipe.is_some() { self.momentum[b] } else { mouth };
+                accel += (from - to) / pi.dx;
                 if mdot != state {
                     accel -= ((state - mdot) * sound) / pi.dx;
                 }
@@ -1491,6 +1580,8 @@ impl EngineSimulator {
                 let donor = if dp >= 0.0 { a } else { b };
                 let rho = self.p[donor] / (self.r[donor] * self.t[donor]);
                 mdot = m::sign(dp) * porous_mass_flow(law, dp.abs(), rho, self.t[donor]);
+            } else if self.nodes[a].pipe.is_some() || self.nodes[b].pipe.is_some() {
+                mdot = self.flows[j];
             } else {
                 let area = self.area_at(c.area, theta);
                 if area > 0.0 {

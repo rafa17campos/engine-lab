@@ -47,6 +47,11 @@ interface Node {
   wall?: { area: number; D: number; Tw: number; link: number; link2?: number; boost: number };
   /** Intake port of cylinder `cyl` in the head: its walls warm the charge on its way in. */
   port?: { cyl: number };
+  /**
+   * Segment of a runner: the flow states of the links at its two ends (next to a valve, its one
+   * link twice), the connections there, and its section and length.
+   */
+  pipe?: { links: [number, number]; ends: [number, number]; area: number; length: number };
 }
 
 interface Connection {
@@ -85,6 +90,8 @@ interface Connection {
 
 /** Number of lumped segments in each runner (coarse acoustic discretisation). */
 export const RUNNER_SEGMENTS = 4;
+/** Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %. */
+const VALVE_PASSES = 2;
 const PIPE_FRICTION = 0.02; // Darcy friction factor
 /** Intake runner leaving the plenum through a bellmouth; flow back into the plenum expands. */
 const INTAKE_RUNNER_ENTRY = { forward: 0.1, reverse: 1 };
@@ -608,6 +615,8 @@ export class EngineSimulator {
   private readonly hm: Float64Array;
   private readonly mass: Float64Array;
   private readonly flows: Float64Array;
+  /** Momentum flux of the gas in each runner segment, N. */
+  private readonly momentum: Float64Array;
   private readonly qRate: Float64Array;
   private readonly mix: MixtureState = { T: 0, moles: 0, mass: 0, cp: 0, H: 0 };
 
@@ -748,6 +757,12 @@ export class EngineSimulator {
         pipe(`er${c + 1}.${k}`, s, next, exD, k + 1 < exSegs[c].length ? exL / nSeg : exL / nSeg / 2, k + 1 < exSegs[c].length ? undefined : EXHAUST_RUNNER_EXIT);
       });
     }
+    for (const s of [...inSegs, ...exSegs].flat()) {
+      const left = this.connections.findIndex((cn) => cn.b === s), right = this.connections.findIndex((cn) => cn.a === s);
+      const l = this.connections[left].inertia, r = this.connections[right].inertia;
+      const own = (l ?? r)!;
+      this.nodes[s].pipe = { links: [(l ?? own).index, (r ?? own).index], ends: [left, right], area: own.area, length: this.nodes[s].volume! / own.area };
+    }
     // Exhaust pipe walls: each runner segment uses the link leaving it; the plenum (collector
     // and downpipe, as a pipe of tailpipe diameter) uses the first link downstream.
     for (let c = 0; c < e.cylinders.count; c++) {
@@ -811,6 +826,7 @@ export class EngineSimulator {
     this.hm = new Float64Array(nn);
     this.mass = new Float64Array(nn);
     this.flows = new Float64Array(this.connections.length);
+    this.momentum = new Float64Array(this.nodes.length);
     this.qRate = new Float64Array(e.cylinders.count);
     this.cyc = Array.from({ length: e.cylinders.count }, () => this.freshCycleState());
     this.camIn = new Array(e.cylinders.count).fill(0);
@@ -1279,7 +1295,40 @@ export class EngineSimulator {
       const cp = st.cp / m;
       this.gamma[i] = cp / (cp - this.R[i]);
       this.hm[i] = st.H / m;
+      const cell = this.nodes[i].pipe;
+      if (cell) {
+        // The energy of a pipe segment is internal and kinetic. T above took it all for
+        // internal: down to the gas's own temperature, and to the total enthalpy it carries.
+        const g1 = this.gamma[i], r1 = this.R[i];
+        const flow = 0.5 * (y[this.inertialBase + cell.links[0]] + y[this.inertialBase + cell.links[1]]);
+        const u = (flow * cell.length) / m;
+        const sonic2 = (g1 * r1 * T) / (1 + 0.5 * g1 * (g1 - 1));
+        const ke = 0.5 * Math.min(u * u, sonic2);
+        this.T[i] = T - (ke * (g1 - 1)) / r1;
+        this.p[i] = (st.moles * R_UNIVERSAL * this.T[i]) / V;
+        this.hm[i] -= (g1 - 1) * ke;
+      }
     }
+  }
+
+  /**
+   * Flow out of a runner segment through the valve at its end, kg/s, from the flow `link`
+   * towards the valve at its other end. The gas gets there with the segment's total pressure,
+   * from the mean of both flows: a few passes settle the valve's own.
+   */
+  private valveFlow(i: number, link: number, area: number, cyl: number): number {
+    const cell = this.nodes[i].pipe!;
+    const g = this.gamma[i], r = this.R[i], T = this.T[i], p = this.p[i];
+    const sound = Math.sqrt(g * r * T);
+    const full = ((p / (r * T)) * cell.area) * sound;
+    let own = link;
+    for (let k = 0; k < VALVE_PASSES; k++) {
+      const mach = Math.min(Math.max((0.5 * (link + own)) / full, 0), 1);
+      const s = 1 + 0.5 * (g - 1) * mach * mach;
+      const total = p * Math.pow(s, g / (g - 1));
+      own = total >= this.p[cyl] ? orificeMassFlow(area, total, T * s, r, g, this.p[cyl]) : -orificeMassFlow(area, this.p[cyl], this.T[cyl], this.R[cyl], this.gamma[cyl], total);
+    }
+    return own;
   }
 
   /** Intake closing and exhaust opening of cylinder c (local deg), its cam phasers included. */
@@ -1305,13 +1354,37 @@ export class EngineSimulator {
     const g = this.gas;
     const dtdth = 1 / this.omega;
 
+    // Runner segments: the flow through the valve at the end of a pipe, then the momentum they carry.
+    for (let i = 0; i < this.nodes.length; i++) {
+      const cell = this.nodes[i].pipe;
+      if (!cell) continue;
+      let left = y[this.inertialBase + cell.links[0]];
+      let right = y[this.inertialBase + cell.links[1]];
+      const l = this.connections[cell.ends[0]], r = this.connections[cell.ends[1]];
+      if (!l.inertia) {
+        const A = l.area(theta);
+        left = A > 0 ? -this.valveFlow(i, -right, A, l.a) : 0;
+        this.flows[cell.ends[0]] = left;
+      }
+      if (!r.inertia) {
+        const A = r.area(theta);
+        right = A > 0 ? this.valveFlow(i, left, A, r.b) : 0;
+        this.flows[cell.ends[1]] = right;
+      }
+      const full = (this.p[i] / (this.R[i] * this.T[i])) * cell.area;
+      const sound = Math.sqrt(this.gamma[i] * this.R[i] * this.T[i]);
+      const u = Math.min(Math.abs(0.5 * (left + right)) / full, sound);
+      this.momentum[i] = full * u * u;
+    }
+
     // Flows
     for (let j = 0; j < this.connections.length; j++) {
       const c = this.connections[j];
       let mdot = 0;
       const { a, b } = c;
       if (c.inertia) {
-        // Momentum of the gas column: d(mdot)/dt = A/dx (pa - pb) - wall friction.
+        // Momentum of the gas column: d(mdot)/dt = A/dx (pa - pb) - wall friction, plus what the
+        // gas brings in at one end less what it takes out at the other.
         const pi = c.inertia;
         const si = this.inertialBase + pi.index;
         const state = y[si];
@@ -1326,6 +1399,12 @@ export class EngineSimulator {
         const K = pi.minorLoss ? (u >= 0 ? pi.minorLoss.forward : pi.minorLoss.reverse) : 0;
         const friction = (PIPE_FRICTION * (pi.dx / pi.diameter) + K) * 0.5 * rho * u * Math.abs(u);
         let accel = (pi.area / pi.dx) * (this.p[a] - this.p[b] - friction);
+        // Gas at rest in a volume: its pressure is the total one, half the momentum flux
+        // above the static one of the pipe's mouth.
+        const mouth = 0.5 * (rho * pi.area) * u * u;
+        const from = this.nodes[a].pipe ? this.momentum[a] : mouth;
+        const to = this.nodes[b].pipe ? this.momentum[b] : mouth;
+        accel += (from - to) / pi.dx;
         if (mdot !== state) accel -= ((state - mdot) * sound) / pi.dx; // relax the excess within one acoustic transit
         dy[si] = accel * dtdth;
       } else if (c.porous) {
@@ -1333,6 +1412,8 @@ export class EngineSimulator {
         const donor = dp >= 0 ? a : b;
         const rho = this.p[donor] / (this.R[donor] * this.T[donor]);
         mdot = Math.sign(dp) * porousMassFlow(c.porous, Math.abs(dp), rho, this.T[donor]);
+      } else if (this.nodes[a].pipe || this.nodes[b].pipe) {
+        mdot = this.flows[j];
       } else {
         const A = c.area(theta);
         if (A > 0) {
