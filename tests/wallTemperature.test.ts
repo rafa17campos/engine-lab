@@ -5,6 +5,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { CylinderGeometry } from '../src/core/geometry';
 import { EngineSimulator, simulate } from '../src/core/simulator';
 import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
+import { mergeConfig } from '../src/ui/savedEngine';
 
 beforeAll(() => initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url))));
 
@@ -63,6 +64,16 @@ describe('wall temperature', () => {
 
   it('stays where it is set without a conductance', () => {
     expect(run(at('yamaha_sr500', 3000)).wallTemperature).toBe(480);
+  });
+
+  it('keeps a fixed wall when an engine is saved, and gives an older one its preset\'s balance', () => {
+    const preset = PRESETS.vw_15etsi;
+    const fixed = cloneConfig(preset);
+    fixed.heatTransfer.conductance = 0;
+    expect(mergeConfig(preset, JSON.parse(JSON.stringify(fixed))).heatTransfer.conductance).toBe(0);
+    expect(run({ ...at('toyota_1kr', 3000), heatTransfer: { ...preset.heatTransfer, conductance: 0 } }).wallTemperature).toBe(450);
+    delete fixed.heatTransfer.conductance;
+    expect(mergeConfig(preset, fixed).heatTransfer.conductance).toBe(WALL_DATA.conductanceJets);
   });
 
   it('warms up over seconds, not cycles, in a transient, the same in both cores', () => {

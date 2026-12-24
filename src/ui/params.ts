@@ -317,9 +317,9 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'wallMode', group: 'model', options: ['balance', 'fixed'], visible: hasWallHeat,
     get: (s) => (s.config.heatTransfer.conductance ? 'balance' : 'fixed'),
-    set: (s, v) => (s.config.heatTransfer = { ...s.config.heatTransfer, conductance: v === 'balance' ? WALL_DATA.conductance : undefined }),
+    set: (s, v) => (s.config.heatTransfer = { ...s.config.heatTransfer, conductance: v === 'balance' ? WALL_DATA.conductance : 0 }),
   },
-  { ...slider('wallConductance', 'model', 1.5, 8, 0.1, 'kW/m²K', (s) => (s.config.heatTransfer.conductance ?? WALL_DATA.conductance) / 1000, (s, v) => (s.config.heatTransfer.conductance = v * 1000), 1), visible: (s) => hasWallHeat(s) && !!s.config.heatTransfer.conductance },
+  { ...slider('wallConductance', 'model', 1.5, 8, 0.1, 'kW/m²K', (s) => (s.config.heatTransfer.conductance || WALL_DATA.conductance) / 1000, (s, v) => (s.config.heatTransfer.conductance = v * 1000), 1), visible: (s) => hasWallHeat(s) && !!s.config.heatTransfer.conductance },
   { ...slider('wallTemperature', 'model', 330, 650, 5, 'K', (s) => s.config.heatTransfer.wallTemperature, (s, v) => (s.config.heatTransfer.wallTemperature = v)), visible: (s) => hasWallHeat(s) && !s.config.heatTransfer.conductance },
   slider('heatMultiplier', 'model', 0, 2, 0.05, '×', (s) => s.config.heatTransfer.multiplier, (s, v) => (s.config.heatTransfer.multiplier = v), 2),
   slider('frictionScale', 'model', 0, 2, 0.05, '×', (s) => s.extras.frictionScale, (s, v) => (s.extras.frictionScale = v), 2),
