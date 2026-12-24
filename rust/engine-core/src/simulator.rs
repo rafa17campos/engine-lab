@@ -21,7 +21,8 @@ const ACC_W_PUMP: usize = 1;
 const ACC_Q: usize = 2;
 const ACC_BURN: usize = 3;
 
-pub const RUNNER_SEGMENTS: usize = 4;
+pub const INTAKE_SEGMENTS: usize = 8;
+pub const EXHAUST_SEGMENTS: usize = 4;
 /// Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %.
 const VALVE_PASSES: usize = 2;
 const PIPE_FRICTION: f64 = 0.02;
@@ -672,7 +673,6 @@ impl EngineSimulator {
             sim.cyl_nodes.push(n);
         }
 
-        let n_seg = RUNNER_SEGMENTS;
         let in_l = sim.config.intake.runner_length.unwrap_or(0.0);
         let in_d = sim.config.intake.runner_diameter.unwrap_or(0.04);
         let ex_l = sim.config.exhaust.runner_length.unwrap_or(0.0);
@@ -683,13 +683,13 @@ impl EngineSimulator {
             let mut si = Vec::new();
             let mut se = Vec::new();
             if in_l > 0.0 {
-                for _ in 0..n_seg {
-                    si.push(add(&mut sim, NodeKind::Plenum, NodeName::IntakeRunner, (m::PI / 4.0) * in_d * in_d * (in_l / n_seg as f64), 0, None, None));
+                for _ in 0..INTAKE_SEGMENTS {
+                    si.push(add(&mut sim, NodeKind::Plenum, NodeName::IntakeRunner, (m::PI / 4.0) * in_d * in_d * (in_l / INTAKE_SEGMENTS as f64), 0, None, None));
                 }
             }
             if ex_l > 0.0 {
-                for _ in 0..n_seg {
-                    se.push(add(&mut sim, NodeKind::Plenum, NodeName::ExhaustRunner, (m::PI / 4.0) * ex_d * ex_d * (ex_l / n_seg as f64), 0, None, None));
+                for _ in 0..EXHAUST_SEGMENTS {
+                    se.push(add(&mut sim, NodeKind::Plenum, NodeName::ExhaustRunner, (m::PI / 4.0) * ex_d * ex_d * (ex_l / EXHAUST_SEGMENTS as f64), 0, None, None));
                 }
             }
             in_segs.push(si);
@@ -784,7 +784,7 @@ impl EngineSimulator {
             let off = sim.offsets[c];
             let mut up = sim.intake_node;
             for (k, &s) in in_segs[c].iter().enumerate() {
-                let dx = if k == 0 { in_l / n_seg as f64 / 2.0 } else { in_l / n_seg as f64 };
+                let dx = if k == 0 { in_l / INTAKE_SEGMENTS as f64 / 2.0 } else { in_l / INTAKE_SEGMENTS as f64 };
                 pipe(&mut sim, up, s, in_d, dx, if k == 0 { Some(INTAKE_RUNNER_ENTRY) } else { None });
                 up = s;
             }
@@ -801,7 +801,7 @@ impl EngineSimulator {
             for k in 0..len {
                 let s = ex_segs[c][k];
                 let next = if k + 1 < len { ex_segs[c][k + 1] } else { collector_of(&sim, c) };
-                let dx = if k + 1 < len { ex_l / n_seg as f64 } else { ex_l / n_seg as f64 / 2.0 };
+                let dx = if k + 1 < len { ex_l / EXHAUST_SEGMENTS as f64 } else { ex_l / EXHAUST_SEGMENTS as f64 / 2.0 };
                 pipe(&mut sim, s, next, ex_d, dx, if k + 1 < len { None } else { Some(EXHAUST_RUNNER_EXIT) });
             }
         }
@@ -818,7 +818,7 @@ impl EngineSimulator {
         for c in 0..n_cyl {
             for &s in &ex_segs[c] {
                 let link = sim.connections.iter().position(|cn| cn.a == s && cn.inertia.is_some()).map_or(-1, |v| v as isize);
-                sim.nodes[s].wall = Some(Wall { area: m::PI * ex_d * (ex_l / n_seg as f64), d: ex_d, tw: EXHAUST_RUNNER_WALL_T, link, link2: -1, boost: EXHAUST_HEAT_BOOST });
+                sim.nodes[s].wall = Some(Wall { area: m::PI * ex_d * (ex_l / EXHAUST_SEGMENTS as f64), d: ex_d, tw: EXHAUST_RUNNER_WALL_T, link, link2: -1, boost: EXHAUST_HEAT_BOOST });
             }
         }
         let down_d = sim.config.exhaust.tailpipe_diameter;

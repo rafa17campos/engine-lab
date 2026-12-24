@@ -305,7 +305,7 @@ export const COSWORTH_TJ2005: EngineConfig = {
   intakeValve: { count: 2, diameter: mm(39.5), maxLift: mm(13.8), open: 60, close: 85, cd: 0.65, cam: 'racing', port: 'racing' },
   exhaustValve: { count: 2, diameter: mm(32), maxLift: mm(11.2), open: 80, close: 50, cd: 0.65 },
   intake: { plenumVolume: cc(15000), throttleDiameter: mm(165), runnerLength: mm(110), runnerDiameter: mm(45), filterDrop: RACING_FILTER_DROP },
-  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(300), runnerDiameter: mm(43) },
+  exhaust: { plenumVolume: cc(5000), tailpipeDiameter: mm(120), runnerLength: mm(270), runnerDiameter: mm(43) },
   combustion: { ...base.combustion, sparkAdvance: 16, burnDuration: 35 },
   operating: { rpm: 17000, throttle: 1 },
 };
