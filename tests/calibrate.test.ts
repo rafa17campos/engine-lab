@@ -4,6 +4,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { assembleEcu, calibrateCell, CellResult, withinLimits } from '../src/core/calibrate';
 import { lookup1D, lookup2D } from '../src/core/ecu';
 import { simulate } from '../src/core/backend';
+import { runPoint, sharingRuns } from '../src/core/analysis';
 
 const sr500 = PRESETS.yamaha_sr500;
 
@@ -61,6 +62,22 @@ describe('ECU calibration', () => {
     const cells = [{ rpm: 2000, pedal: top, charge: 2, injection: 1.5, before: outcome, after: outcome }];
     expect(lookup2D(assembleEcu(hdi, boosts, cells).injection!, 2000, top)).toBe(1.5);
   });
+
+  it('shares the runs of engines whose ECUs agree at the speed they run at, and only those', () => {
+    const at = (rpm: number, change: (z: number[][], x: number[]) => void) => {
+      const e = cloneConfig(sr500);
+      e.operating = { rpm, throttle: 0.5 };
+      change(e.ecu!.spark!.z, e.ecu!.spark!.x);
+      return runPoint(e, { trace: false, refine: false });
+    };
+    const later = (speed: number) => (z: number[][], x: number[]) => { for (const row of z) row[x.indexOf(speed)] -= 5; };
+    const alone = at(4000, later(6000));
+    const [stock, elsewhere, here] = sharingRuns(() => [at(4000, () => {}), at(4000, later(6000)), at(4000, later(4000))]);
+    expect(elsewhere).toBe(stock);
+    expect(alone).not.toBe(stock);
+    expect(alone.result.torque).toBe(stock.result.torque);
+    expect(here.result.torque).not.toBe(stock.result.torque);
+  }, 60000);
 
   it('does not hold what only the hardware decides (piston speed) against the maps', () => {
     const e = cloneConfig(PRESETS.cosworth_ca2006);

@@ -467,8 +467,8 @@ and that a stock engine lands in the range of real naturally aspirated engines
 - Speed: with the Rust/Wasm core one engine cycle costs about 18 ms (single cylinder),
   50-70 ms (three or four cylinders, turbo or not) and 130-190 ms (Formula 1 V8-V12) on one core at
   steps of 0.5° (1440 of RK4), and 2 to 5 times that in the last cycles of a point at low rpm; the TypeScript
-  simulator takes about three times as long. The live pedal is therefore around real time for the single, up to 3×
-  slower for the cars, 7× for the motorcycle and 8-22× for the Formula 1 engines.
+  simulator takes about three times as long. The live pedal is therefore in real time for the single, 1 to 4×
+  slower for the cars, 5-8× for the motorcycle and 18-25× for the Formula 1 engines.
   An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
   event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
   against the fixed 0.5°: 1.5-3× faster near the top of each engine's range, but 1.2-2.5×
