@@ -38,26 +38,36 @@ export function backendName(): 'wasm' | 'ts' {
   return preferWasm && wasmReady() ? 'wasm' : 'ts';
 }
 
-/**
- * The app's quick mode: a steady point counts as settled at 0.5 % instead of 0.1 % (about 1.7
- * times quicker, within 1 % of torque and fuel on the presets).
- */
-export const QUICK_TOLERANCE = 5e-3;
-let defaultTolerance: number | undefined;
+/** Mean piston speed (m/s) and engine speed (rpm) that tell a racing engine: one that reaches both. */
+const RACING_PISTON_SPEED = 20, RACING_SPEED = 9000;
 
-/** Runs `f` with every simulator it creates settling to `tolerance` unless told otherwise. */
-export function withTolerance<T>(tolerance: number | undefined, f: () => T): T {
-  const before = defaultTolerance;
-  defaultTolerance = tolerance;
+/**
+ * The app's quick mode: a steady point counts as settled at 0.5 % instead of 0.1 %, the accurate
+ * step is half as long again and the intake runners have half the segments (not on engines that rev
+ * past 9000 rpm: their runners' waves need them all, 4 % of torque off with half). A turbo's rotor
+ * runs lighter: with the looser settling and all its inertia, a petrol turbo at low speed can pass
+ * for settled before it spools (40 % of torque short); much lighter, a variable turbine hunts.
+ */
+export function quickOptions(e: EngineConfig): SimulationOptions {
+  const racing = (RACING_PISTON_SPEED * 30) / e.cylinders.stroke > RACING_SPEED;
+  return { tolerance: 5e-3, waveTravel: 0.6, rotorInertia: 0.6, ...(racing ? {} : { intakeSegments: 4 }) };
+}
+
+let quickRuns = false;
+
+/** Runs `f` with every simulator it creates on the quick mode's options, unless told otherwise. */
+export function withQuick<T>(quick: boolean | undefined, f: () => T): T {
+  const before = quickRuns;
+  quickRuns = !!quick;
   try {
     return f();
   } finally {
-    defaultTolerance = before;
+    quickRuns = before;
   }
 }
 
 export function createSimulator(config: EngineConfig, options?: SimulationOptions): Simulator {
-  const opts = defaultTolerance !== undefined && options?.tolerance === undefined ? { ...options, tolerance: defaultTolerance } : options;
+  const opts = quickRuns ? { ...quickOptions(config), ...options } : options;
   return backendName() === 'wasm' ? new WasmEngineSimulator(config, opts) : new EngineSimulator(config, opts);
 }
 

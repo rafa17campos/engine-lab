@@ -358,14 +358,33 @@ tools used in industry before 1D gas dynamics):
 
 ### Quick and full computing
 
-The app has a switch, Quick (the default) or Full, kept in the browser. Quick settles each
-steady point to 0.5 % instead of 0.1 % (1 to 1.6 times faster on ten points of
-eight presets, within 1.6 % of torque and fuel) and runs the dyno a point every 250 rpm (500 past
-9000 rpm) instead of 100 (250): 2.5 to 6.7 times faster, peak torque and power within 1 %, but
-features narrower than the step (a turbo coming in, an intake resonance) come out smoother,
-up to 16 % between two points on the DW10's boost knee. A quick point or dyno sweep offers
-to run again with the full model. Live pedal, turbo response, the learned maps, the routes
-and the ECU calibration always run full. Tried and left out: a dyno read off the learned map
+The app has a switch, Quick (the default) or Full, kept in the browser. Quick
+(`quickOptions` in `src/core/backend.ts`) settles each steady point to 0.5 % instead of 0.1 %,
+ends it on a step half as long again, halves the segments of the intake runners (except on engines
+that rev past 9000 rpm, which need them all) and runs the turbo's rotor at 60 % of its inertia,
+which changes how soon it settles and not where. Each point also starts from the state the one
+before it settled in. Against the full model, `scripts/quick-check.ts` gives:
+
+| Quick mode, eleven presets | Faster | Torque off: median | 9 in 10 under | Worst |
+|---|---|---|---|---|
+| A preset from cold, 66 points | 1.5–3.0× (2.2) | 0.5 % | 1.2 % | 2.2 % |
+| After a change to it, 572 points | 1.9–7.5× (3.5) | 0.3 % | 1.1 % | 3.1 % |
+| Dyno sweep, 294 points | 1.3–3.6× (2.0) | 0.2 % | 1.1 % | 7.2 % |
+
+The points more than 3.1 % off are all Formula 1 engines at 2500 rpm or less, far below where they run.
+As a point starts from the one before it, the same settings reached another way can differ within
+these margins. A turbo engine at low speed can settle spooled or not: a turbo that has not spooled
+hands on its gas but not its rotor speed, so that which one it is does not depend on the point before.
+
+The quick dyno runs a point every 250 rpm (500 past 9000 rpm) instead of 100 (250), and a second
+sweep starts each speed from the first one's state. In the app, on eight cores and seven presets,
+the first sweep is 2.6 to 6.4 times faster than the full one, with peak torque within 3 % and peak
+power within 2 %; the second takes from the same time to a third less. Features narrower than the
+step (a turbo coming in, an intake resonance) come out smoother, up to 16 % between two points on
+the DW10's boost knee. A quick point or dyno sweep offers to run again with the full model, which
+never starts from an earlier result. Live pedal, turbo response, the learned maps, the routes and
+the ECU calibration always run full. Tried and left out: predicting the knock limit instead of
+searching for it (up to 11 % off), leaving out the accurate step (10 %), a dyno read off the learned map
 (instant, but up to 27-31 % off between map rows on the CBR600RR's resonances and the turbo
 engines' low-speed boost rise), a 1° integration step (diverges at low speed), the adaptive
 step (slower on the turbo engines) and a quick ECU calibration (every other rpm column and

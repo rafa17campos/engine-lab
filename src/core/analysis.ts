@@ -56,20 +56,34 @@ function usable(r: CycleResult, state: WarmStart): WarmStart | undefined {
   return r.converged ? soundState(r, state) : undefined;
 }
 
+/** Below this share of the boost asked for, a turbo has not spooled. */
+const SPOOLED = 0.85;
+
+/**
+ * The state a settled point hands on to the next one. A turbo that has not spooled hands on its gas
+ * but not its rotor, which starts at its target as in a run from cold: a turbo engine at low speed
+ * can settle spooled or not, and which one must not depend on the point before.
+ */
+export function handOn(r: CycleResult, state: WarmStart): WarmStart | undefined {
+  const s = usable(r, state);
+  return s && r.turbo && r.turbo.target > 0 && r.turbo.boost < SPOOLED * r.turbo.target ? { ...s, turbo: undefined } : s;
+}
+
 /**
  * Full-load (or fixed-throttle) dyno sweep over engine speed. `trace` keeps each point's
- * final-cycle trace (the sound of a pull needs the exhaust pulses).
+ * final-cycle trace (the sound of a pull needs the exhaust pulses). `from`: per speed, the state to
+ * start from (an earlier sweep's) instead of the point before.
  */
-export function dynoSweep(e: EngineConfig, rpms: number[], onPoint?: (r: CycleResult, i: number) => void, trace = false): CycleResult[] {
+export function dynoSweep(e: EngineConfig, rpms: number[], onPoint?: (r: CycleResult, i: number, next?: WarmStart) => void, trace = false, from: (WarmStart | undefined)[] = []): CycleResult[] {
   const out: CycleResult[] = [];
   let warm: WarmStart | undefined;
   rpms.forEach((rpm, i) => {
     const c = cloneConfig(e);
     c.operating.rpm = rpm;
-    const { result, state } = runPoint(c, { trace, warmStart: warm });
-    warm = usable(result, state);
+    const { result, state } = runPoint(c, { trace, warmStart: from[i] ?? warm });
+    warm = handOn(result, state);
     out.push(result);
-    onPoint?.(result, i);
+    onPoint?.(result, i, warm);
   });
   return out;
 }
