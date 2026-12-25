@@ -1,10 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cloneConfig, EngineConfig } from '../src/core/config';
 import { ecuCommand, lookup1D, lookup2D } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
-import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
+import { simulate } from '../src/core/backend';
 
 describe('ECU maps', () => {
   it('interpolates and holds flat beyond the axes', () => {
@@ -74,9 +72,7 @@ describe('ECU maps', () => {
   });
 
   it('scavenging: the boost blows the burned gas out, the turbo spools and the torque comes in at 1500 rpm', () => {
-    // On the Rust core: the turbo takes hundreds of cycles to settle there.
-    initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url)));
-    const run = (c: EngineConfig) => new WasmEngineSimulator(c, { trace: false }).run();
+    const run = (c: EngineConfig) => simulate(c, { trace: false });
     const e = cloneConfig(PRESETS.vw_15etsi);
     e.operating = { rpm: 1500, throttle: 1 };
     const stock = run(e);

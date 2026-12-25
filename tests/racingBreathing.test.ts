@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig, EngineConfig } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
 import { PRESETS } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { Valve } from '../src/core/valves';
 import { PARAMS, SelectDef } from '../src/ui/params';
 import { mergeConfig } from '../src/ui/savedEngine';

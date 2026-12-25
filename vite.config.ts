@@ -9,6 +9,7 @@ export default defineConfig({
   test: {
     // The slowest tests take over a minute on a busy machine.
     testTimeout: 240000,
+    setupFiles: ['tests/rustCore.ts'],
     exclude: ['**/node_modules/**', '.cache/**'],
     sequence: { sequencer: ShardByTime },
   },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diagnose, isNote } from '../src/core/diagnostics';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 
 // Every preset must open the app in a clean state: converged, no knock, nothing that would stop or break it.
 describe('presets', () => {

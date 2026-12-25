@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cloneConfig, COMPRESSOR_DATA, compressorFamily, compressorOf } from '../src/core/config';
 import { diagnoseResult, surgeMargin } from '../src/core/diagnostics';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { PRESETS } from '../src/core/engines/presets';
 import type { TurboResult } from '../src/core/simulator';
 import { STAGE1_LIMITS, STOCK_LIMITS, withinLimits } from '../src/core/calibrate';

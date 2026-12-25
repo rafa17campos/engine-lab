@@ -4,7 +4,7 @@ import { diagnose } from '../src/core/diagnostics';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
   const e = cloneConfig(PRESETS.psa_dw10cted4);

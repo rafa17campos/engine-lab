@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { engineFigures, loadWaveLab } from '../src/ui/waves/waveLab';
 
 // Runner segments carry their momentum and kinetic energy. Without them, with these pipes, both filled
