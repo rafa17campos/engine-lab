@@ -103,6 +103,8 @@ export interface EngineMap {
  * 21 (every engine): the walls' temperature comes from a heat balance with the coolant instead
  *    of a fixed 450-480 K: cooler at low rpm, hotter at high rpm. The knock limit moves a few
  *    degrees, full load up to 3 %. Intake runners of 8 segments instead of 4.
+ *    Steady points end on a step short enough for the waves in the runners: up to 6 % more
+ *    filling below 2000 rpm, 10 % in the racing engines at 3000.
  */
 export const MAP_PHYSICS = 21;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */

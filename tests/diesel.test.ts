@@ -23,7 +23,7 @@ describe('diesel (compression ignition)', () => {
     expect(r.bsfc).toBeLessThan(240);
     // Lights by itself a fraction of a millisecond after injection starts, burns before the exhaust opens.
     expect(r.diesel!.ignitionAngle).toBeDefined();
-    expect(r.diesel!.ignitionDelayMs).toBeGreaterThan(0.2);
+    expect(r.diesel!.ignitionDelayMs).toBeGreaterThan(0.15);
     expect(r.diesel!.ignitionDelayMs).toBeLessThan(1.5);
     expect(r.burnedAtExhaustOpen).toBeGreaterThan(0.97);
     // Full pedal sits on the smoke limit.

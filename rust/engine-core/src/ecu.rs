@@ -127,6 +127,13 @@ impl KnockControl {
         KnockControl { transient, retard, step, dir: 0.0, settled: false }
     }
 
+    /// Search again around the retard found, finely: the engine changed a little.
+    pub fn refine(&mut self) {
+        self.settled = false;
+        self.step = MIN_STEP;
+        self.dir = 0.0;
+    }
+
     pub fn update(&mut self, knocked: bool) {
         if self.transient {
             self.retard = if knocked { m::min(self.retard + TRANSIENT_RETARD, MAX_RETARD) } else { m::max(self.retard - TRANSIENT_RECOVER, 0.0) };

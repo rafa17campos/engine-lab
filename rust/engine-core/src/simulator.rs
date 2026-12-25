@@ -47,9 +47,11 @@ const STEP_CHOICES: [f64; 6] = [0.5, 0.25, 0.2, 0.125, 0.1, 0.05];
 const MAX_STEP_TIME: f64 = 60e-6;
 /// Stability of the rows of runner segments: see maxStepTime in simulator.ts.
 const PIPE_STABILITY: f64 = std::f64::consts::SQRT_2;
+/// And their accuracy: segments a wave may cross in a step (PIPE_ACCURACY in simulator.ts).
+const PIPE_ACCURACY: f64 = 0.4;
 const INTAKE_WAVE_SPEED: f64 = 650.0;
 const EXHAUST_WAVE_SPEED: f64 = 850.0;
-const KNOCK_SEARCH_TOLERANCE: f64 = 5.0;
+const LOOSE_TOLERANCE: f64 = 5.0;
 /// EGR loop: share of the error taken out each cycle, through the valve's slope rate/opening
 /// (at least the minimum) (EGR_CONTROL in simulator.ts).
 const EGR_CONTROL_SHARE: f64 = 0.5;
@@ -341,16 +343,16 @@ fn sum(a: &[f64]) -> f64 {
     s
 }
 
-/// Longest step in time for this engine, s.
-fn max_step_time(e: &EngineConfig) -> f64 {
+/// Longest step in time for this engine, s, with waves crossing `travel` segments in one.
+fn max_step_time(e: &EngineConfig, travel: f64) -> f64 {
     let in_l = e.intake.runner_length.unwrap_or(0.0);
     let ex_l = e.exhaust.runner_length.unwrap_or(0.0);
     let mut t = MAX_STEP_TIME;
     if in_l > 0.0 {
-        t = t.min((PIPE_STABILITY * in_l) / INTAKE_SEGMENTS as f64 / INTAKE_WAVE_SPEED);
+        t = t.min((travel * in_l) / INTAKE_SEGMENTS as f64 / INTAKE_WAVE_SPEED);
     }
     if ex_l > 0.0 {
-        t = t.min((PIPE_STABILITY * ex_l) / EXHAUST_SEGMENTS as f64 / EXHAUST_WAVE_SPEED);
+        t = t.min((travel * ex_l) / EXHAUST_SEGMENTS as f64 / EXHAUST_WAVE_SPEED);
     }
     t
 }
@@ -374,6 +376,8 @@ struct RunState {
     min_cycles: u32,
     tol: f64,
     knock_search: bool,
+    /// The accurate step, while the run still settles on a longer one.
+    fine: Option<f64>,
     log: SettleLog,
     /// Per cycle, the furthest any settling criterion is from its tolerance (NaN when not measured).
     worst: Vec<f64>,
@@ -541,7 +545,7 @@ impl EngineSimulator {
         let mean_piston_speed = (2.0 * e.cylinders.stroke * e.operating.rpm) / 60.0;
         let wall_t = e.heat_transfer.wall_temperature;
         let mean_wall_area = geom.mean_wall_area();
-        let h = options.step.unwrap_or_else(|| step_for(omega, max_step_time(&e)));
+        let h = options.step.unwrap_or_else(|| step_for(omega, max_step_time(&e, PIPE_STABILITY)));
 
         let amb = e.ambient.clone();
         let diesel = fuel.compression_ignition;
@@ -1246,7 +1250,7 @@ impl EngineSimulator {
         self.omega = rpm * 6.0;
         self.mean_piston_speed = (2.0 * self.config.cylinders.stroke * rpm) / 60.0;
         if self.options.step.is_none() {
-            self.h = step_for(self.omega, max_step_time(&self.config));
+            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY));
         }
         self.throttle_a = 0.85 * throttle_area(self.config.intake.throttle_diameter, self.throttle_plate(), self.geom.displaced * self.config.cylinders.count as f64);
         if self.turbo.is_some() {
@@ -2592,6 +2596,11 @@ impl EngineSimulator {
         if knock_search {
             log.knock_retard = Some(Nums(Vec::new()));
         }
+        if self.options.step.is_none() {
+            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY));
+        }
+        let fine = step_for(self.omega, max_step_time(&self.config, PIPE_ACCURACY));
+        let refine = self.options.step.is_none() && self.options.adaptive.is_none() && self.options.refine.unwrap_or(true) && fine < self.h;
         self.run_state = Some(RunState {
             n: 1,
             prev: None,
@@ -2601,6 +2610,7 @@ impl EngineSimulator {
             min_cycles: self.options.min_cycles.unwrap_or(4),
             tol: self.options.tolerance.unwrap_or(1e-3),
             knock_search,
+            fine: if refine { Some(fine) } else { None },
             log,
             worst: Vec::new(),
         });
@@ -2650,7 +2660,7 @@ impl EngineSimulator {
             );
             let kc_active = self.ecu.is_some() && !self.diesel && self.config.ecu.as_ref().map_or(false, |x| x.knock_control);
             let searching = kc_active && !self.ecu.as_ref().unwrap().knock.settled;
-            let t = if searching { KNOCK_SEARCH_TOLERANCE * st.tol } else { st.tol };
+            let t = if searching || st.fine.is_some() { LOOSE_TOLERANCE * st.tol } else { st.tol };
             let prev = st.prev;
             st.n += 1;
             if let Some((p_imep, p_air)) = prev {
@@ -2678,6 +2688,17 @@ impl EngineSimulator {
                         }
                         if kc_active && self.knocked_last_cycle() && self.ecu.as_ref().unwrap().knock.retard < MAX_RETARD {
                             self.ecu.as_mut().unwrap().knock.update(true);
+                            st.prev = None;
+                            continue;
+                        }
+                        // Settled on the quick step: on to the accurate one, with as many cycles again to settle.
+                        if let Some(fine) = st.fine.take() {
+                            self.h = fine;
+                            st.max_cycles += n;
+                            st.min_cycles += n;
+                            if kc_active {
+                                self.ecu.as_mut().unwrap().knock.refine();
+                            }
                             st.prev = None;
                             continue;
                         }

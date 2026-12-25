@@ -115,7 +115,7 @@ export function pedalStep(e: EngineConfig, from: number, seconds: number, onPoin
   });
   // One simulator throughout: settled at the first pedal, then floored, each cylinder
   // carrying on where it is in its cycle.
-  const sim = createSimulator(before, { trace: false });
+  const sim = createSimulator(before, { trace: false, refine: false });
   try {
     const points = [toPoint(sim.run(), 0)];
     onPoint?.(points[0]);
