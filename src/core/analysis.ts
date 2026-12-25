@@ -1,19 +1,44 @@
 import { cloneConfig, EngineConfig } from './config';
 import { CycleResult, SimulationOptions, WarmStart } from './simulator';
 import { createSimulator } from './backend';
+import { ecuAtSpeed } from './ecu';
+
+type PointRun = { result: CycleResult; state: WarmStart };
+
+/** The runs of the `sharingRuns` going on, by what they ran. */
+let shared: Map<string, PointRun> | undefined;
+
+/**
+ * Do `work` without running the same point twice: the same engine, ECU maps at its speed, options
+ * and starting state give the same result (goals calibrated one after the other try mostly the
+ * same candidates). For work done in one go: what it ran is kept until it ends.
+ */
+export function sharingRuns<T>(work: () => T): T {
+  const outer = shared;
+  shared ??= new Map();
+  try {
+    return work();
+  } finally {
+    shared = outer;
+  }
+}
 
 /** Simulate one operating point, optionally starting from a nearby converged state. */
-export function runPoint(e: EngineConfig, opts: SimulationOptions = {}): { result: CycleResult; state: WarmStart } {
+export function runPoint(e: EngineConfig, opts: SimulationOptions = {}): PointRun {
+  const key = shared && !opts.onCycle && JSON.stringify([e.ecu ? { ...e, ecu: ecuAtSpeed(e.ecu, e.operating.rpm) } : e, opts]);
+  const known = key && shared!.get(key);
+  if (known) return known;
   const sim = createSimulator(e, opts);
   try {
     const result = sim.run();
-    return { result, state: sim.stateSnapshot() };
+    const run = { result, state: sim.stateSnapshot() };
+    if (key) shared!.set(key, run);
+    return run;
   } finally {
     sim.free?.();
   }
 }
 
-/** Full-load (or fixed-throttle) dyno sweep over engine speed. */
 /** For a spark sweep the spark is set by hand: the ECU keeps the rest (mixture, boost). */
 function fixedSpark(e: EngineConfig): EngineConfig {
   const c = cloneConfig(e);
@@ -31,7 +56,10 @@ function usable(r: CycleResult, state: WarmStart): WarmStart | undefined {
   return r.converged ? soundState(r, state) : undefined;
 }
 
-/** `trace` keeps each point's final-cycle trace (the sound of a pull needs the exhaust pulses). */
+/**
+ * Full-load (or fixed-throttle) dyno sweep over engine speed. `trace` keeps each point's
+ * final-cycle trace (the sound of a pull needs the exhaust pulses).
+ */
 export function dynoSweep(e: EngineConfig, rpms: number[], onPoint?: (r: CycleResult, i: number) => void, trace = false): CycleResult[] {
   const out: CycleResult[] = [];
   let warm: WarmStart | undefined;

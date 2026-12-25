@@ -17,7 +17,7 @@ export interface ShippedCalibration {
   boosts: BoostResult[];
   cells: CellResult[];
   ecu: EcuConfig;
-  /** Time it took, s. */
+  /** Time it took, s: its share of the batch, where the goals run together. */
   seconds: number;
 }
 
