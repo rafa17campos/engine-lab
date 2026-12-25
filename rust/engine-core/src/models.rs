@@ -36,12 +36,14 @@ impl CylinderGeometry {
         self.clearance + self.piston_area * self.piston_travel(deg)
     }
 
-    pub fn dv_dtheta(&self, deg: f64) -> f64 {
+    /// Volume, m3, and its rate, m3 per degree, from one sine and cosine.
+    pub fn volume_and_rate(&self, deg: f64) -> (f64, f64) {
         let th = (deg * m::PI) / 180.0;
         let s = m::sin(th);
         let c = m::cos(th);
-        let ds = self.a * s * (1.0 + (self.a * c) / m::sqrt(m::max(self.rod * self.rod - self.a * self.a * s * s, 1e-12)));
-        (self.piston_area * ds * m::PI) / 180.0
+        let root = m::sqrt(m::max(self.rod * self.rod - self.a * self.a * s * s, 1e-12));
+        let v = self.clearance + self.piston_area * (self.a + self.rod - (self.a * c + root));
+        (v, (self.piston_area * (self.a * s * (1.0 + (self.a * c) / root)) * m::PI) / 180.0)
     }
 
     #[inline]
@@ -59,10 +61,30 @@ impl CylinderGeometry {
     }
 }
 
+/// `((x % 720) + 720) % 720`, the same number without the divisions where x is near the range.
+#[inline]
+pub fn positive_mod(x: f64) -> f64 {
+    let r = if x > -720.0 && x < 720.0 {
+        x
+    } else if x >= 720.0 && x < 1440.0 {
+        x - 720.0
+    } else {
+        x % 720.0
+    };
+    let s = r + 720.0;
+    if s < 720.0 {
+        s
+    } else if s < 1440.0 {
+        s - 720.0
+    } else {
+        s % 720.0
+    }
+}
+
 /// Wrap an angle into [-180, 540): one four-stroke cycle starting at intake BDC.
 #[inline]
 pub fn wrap_cycle(deg: f64) -> f64 {
-    ((((deg + 180.0) % 720.0) + 720.0) % 720.0) - 180.0
+    positive_mod(deg + 180.0) - 180.0
 }
 
 // ------------------------------------------------------------------ valves
@@ -123,7 +145,7 @@ impl Valve {
 
     #[inline]
     pub fn lift(&self, deg: f64) -> f64 {
-        let d = (((deg - self.open_angle) % 720.0) + 720.0) % 720.0;
+        let d = positive_mod(deg - self.open_angle);
         if d >= self.duration {
             return 0.0;
         }
@@ -134,9 +156,9 @@ impl Valve {
         self.spec.max_lift * s * m::sqrt(s)
     }
 
+    /// Effective flow area (Cd included) at a lift: curtain area, limited by the port throat.
     #[inline]
-    pub fn effective_area(&self, deg: f64) -> f64 {
-        let l = self.lift(deg);
+    pub fn area_at_lift(&self, l: f64) -> f64 {
         if l <= 0.0 {
             return 0.0;
         }
@@ -160,12 +182,20 @@ pub fn orifice_mass_flow(area: f64, p_up: f64, t_up: f64, r_up: f64, gamma: f64,
     }
     let pr = p_down / p_up;
     let g = gamma;
-    let crit = m::pow(2.0 / (g + 1.0), g / (g - 1.0));
     let base = (area * p_up) / m::sqrt(r_up * t_up);
-    if pr <= crit {
-        return base * m::sqrt(g) * m::pow(2.0 / (g + 1.0), (g + 1.0) / (2.0 * (g - 1.0)));
+    // No gas chokes above a pressure ratio of 0.61 (0.607 as gamma goes to 1).
+    if pr < 0.61 {
+        let b = 2.0 / (g + 1.0);
+        let crit = m::pow(b, g / (g - 1.0));
+        // Sonic: sqrt(g) b^((g+1)/(2(g-1))), written with the power already at hand.
+        if pr <= crit {
+            return base * m::sqrt(g * b) * (crit / b);
+        }
     }
-    let psi = |x: f64| m::sqrt(m::max((2.0 * g) / (g - 1.0) * (m::pow(x, 2.0 / g) - m::pow(x, (g + 1.0) / g)), 0.0));
+    let psi = |x: f64| {
+        let y = m::pow(x, 1.0 / g);
+        m::sqrt(m::max(((2.0 * g) / (g - 1.0)) * (y * y - x * y), 0.0))
+    };
     const LIN: f64 = 0.98;
     if pr > LIN {
         return base * psi(LIN) * ((1.0 - pr) / (1.0 - LIN));
@@ -280,21 +310,38 @@ pub fn co2_dissociation(x: &[f64; NS], t: f64, p: f64) -> f64 {
 }
 
 pub fn dissociated_temperature(x: &[f64; NS], t0: f64, p: f64) -> f64 {
-    if t0 < 2000.0 {
+    let (co2, co, o2) = (x[I_CO2], x[I_CO], x[I_O2]);
+    if t0 < 2000.0 || co2 <= 0.0 {
         return t0;
     }
-    let drop = |t: f64| (2.0 * co2_dissociation(x, t, p) * 283e3 * 1.6) / 42.0;
-    let mut lo = 1800.0;
-    let mut hi = t0;
-    for _ in 0..24 {
-        let t = 0.5 * (lo + hi);
-        if t + drop(t) > t0 {
-            hi = t;
+    // t = t0 - K d with d the split of co2_dissociation at that t: one root in d, by Newton kept in its bracket.
+    let k = (2.0 * 283e3 * 1.6) / 42.0;
+    let scale = m::sqrt(p / 101325.0);
+    let mut lo = 0.0;
+    let mut hi = m::min(co2 / 2.0, (t0 - 1800.0) / k);
+    let mut d = 0.5 * hi;
+    for _ in 0..40 {
+        let t = t0 - k * d;
+        let kp = m::exp(-283000.0 / (RU * t) + 86.5 / RU) / scale;
+        let root = m::sqrt(o2 + d);
+        let f = (co + 2.0 * d) * root - kp * (co2 - 2.0 * d);
+        if f > 0.0 {
+            hi = d;
         } else {
-            lo = t;
+            lo = d;
+        }
+        let slope = 2.0 * root + (0.5 * (co + 2.0 * d)) / root + 2.0 * kp + kp * (co2 - 2.0 * d) * ((283000.0 * k) / (RU * t * t));
+        let mut next = d - f / slope;
+        if !(next > lo && next < hi) {
+            next = 0.5 * (lo + hi);
+        }
+        let moved = (next - d).abs();
+        d = next;
+        if moved < 1e-10 {
+            break;
         }
     }
-    0.5 * (lo + hi)
+    t0 - k * d
 }
 
 pub fn zeldovich_rate(t: f64, p: f64, x_o2: f64, x_n2: f64, x_no: f64) -> f64 {
@@ -337,7 +384,7 @@ pub fn light_off(t: f64) -> f64 {
 }
 
 pub fn viscosity(t: f64) -> f64 {
-    (1.458e-6 * m::pow(t, 1.5)) / (t + 110.4)
+    (1.458e-6 * t * m::sqrt(t)) / (t + 110.4)
 }
 
 #[derive(Clone, Copy, Debug)]

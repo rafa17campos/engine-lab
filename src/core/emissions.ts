@@ -56,16 +56,29 @@ export function co2Dissociation(x: ArrayLike<number>, T: number, p: number): num
  * burned-zone estimate T0 runs a few hundred kelvin hot at peak.
  */
 export function dissociatedTemperature(x: ArrayLike<number>, T0: number, p: number): number {
-  if (T0 < 2000) return T0;
+  const co2 = x[I_CO2], co = x[I_CO], o2 = x[I_O2];
+  if (T0 < 2000 || co2 <= 0) return T0;
   // 283 kJ per mol of CO2 split, x1.6 for the water that splits alongside; burned-gas cp ~ 42 J/(mol K) near 2500 K.
-  const drop = (T: number) => (2 * co2Dissociation(x, T, p) * 283e3 * 1.6) / 42;
-  let lo = 1800, hi = T0;
-  for (let it = 0; it < 24; it++) {
-    const T = 0.5 * (lo + hi);
-    if (T + drop(T) > T0) hi = T;
-    else lo = T;
+  const K = (2 * 283e3 * 1.6) / 42;
+  // T = T0 - K d with d the split of co2Dissociation at that T: one root in d, by Newton kept in its bracket.
+  const scale = Math.sqrt(p / 101325);
+  let lo = 0, hi = Math.min(co2 / 2, (T0 - 1800) / K);
+  let d = 0.5 * hi;
+  for (let it = 0; it < 40; it++) {
+    const T = T0 - K * d;
+    const Kp = Math.exp(-283000 / (RU * T) + 86.5 / RU) / scale;
+    const root = Math.sqrt(o2 + d);
+    const f = (co + 2 * d) * root - Kp * (co2 - 2 * d);
+    if (f > 0) hi = d;
+    else lo = d;
+    const slope = 2 * root + (0.5 * (co + 2 * d)) / root + 2 * Kp + Kp * (co2 - 2 * d) * ((283000 * K) / (RU * T * T));
+    let next = d - f / slope;
+    if (!(next > lo && next < hi)) next = 0.5 * (lo + hi);
+    const moved = Math.abs(next - d);
+    d = next;
+    if (moved < 1e-10) break;
   }
-  return 0.5 * (lo + hi);
+  return T0 - K * d;
 }
 
 /**
@@ -126,7 +139,7 @@ export function lightOff(T: number): number {
 
 /** Dynamic viscosity of exhaust gas (Sutherland's law for air), Pa s. */
 export function viscosity(T: number): number {
-  return (1.458e-6 * T ** 1.5) / (T + 110.4);
+  return (1.458e-6 * T * Math.sqrt(T)) / (T + 110.4);
 }
 
 /**

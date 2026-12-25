@@ -4,6 +4,9 @@
 
 use crate::jsmath as m;
 
+/// A temperature correction this small, K, is the last one: what it leaves goes with its square (some 1e-8 K).
+const NEWTON_LAST: f64 = 1e-2;
+
 pub const R_UNIVERSAL: f64 = 8.314462618;
 pub const T_REF: f64 = 298.15;
 pub const NS: usize = 7;
@@ -177,40 +180,56 @@ impl GasModel {
         GasModel { fuel, species, molar_mass, coef }
     }
 
-    /// Temperature from internal energy plus the properties the solver needs, in one pass
-    /// (the mixture's NASA polynomial is summed once; the fuel is added separately).
-    pub fn state_from_energy(&self, m: &[f64], off: usize, u: f64, guess: f64) -> MixtureState {
-        let c = &self.coef;
-        let mm = &self.molar_mass;
-        let mut lo = [0.0f64; 7];
-        let mut hi = [0.0f64; 7];
-        let mut n = 0.0;
-        let mut mass = 0.0;
+    /// The mixture's NASA polynomial (a1..a6) of one temperature range, summed over species 0..5.
+    #[inline]
+    fn sum_poly(&self, moles: &[f64; 6], high: bool) -> [f64; 6] {
+        let shift = if high { 7 } else { 0 };
+        let mut a = [0.0f64; 6];
         for k in 0..6 {
-            let mk = m[off + k];
-            mass += mk;
-            let nk = mk / mm[k];
+            let nk = moles[k];
             if nk == 0.0 {
                 continue;
             }
-            n += nk;
-            let b = k * 14;
-            for j in 0..7 {
-                lo[j] += nk * c[b + j];
-                hi[j] += nk * c[b + 7 + j];
+            let row: &[f64; 6] = self.coef[k * 14 + shift..k * 14 + shift + 6].try_into().unwrap();
+            for j in 0..6 {
+                a[j] += nk * row[j];
             }
         }
-        let mf = m[off + 6];
+        a
+    }
+
+    /// Temperature from internal energy plus the properties the solver needs, in one pass: the
+    /// mixture's NASA polynomial is summed once (only the range the temperature is in; the fuel is
+    /// added separately) and the last correction is applied without another pass, the enthalpy
+    /// and the heat capacity following it along their slopes.
+    pub fn state_from_energy(&self, m: &[f64], off: usize, u: f64, guess: f64) -> MixtureState {
+        let m: &[f64; NS] = m[off..off + NS].try_into().unwrap();
+        let mut moles = [0.0f64; 6];
+        for k in 0..6 {
+            moles[k] = m[k] / self.molar_mass[k];
+        }
+        let mut n = 0.0;
+        let mut mass = 0.0;
+        for k in 0..6 {
+            mass += m[k];
+            n += moles[k];
+        }
+        let mf = m[6];
         mass += mf;
-        let nf = mf / mm[6];
+        let nf = mf / self.molar_mass[6];
         n += nf;
         let fuel = &self.species[6];
         let ur = u / R_UNIVERSAL;
         let mut t = m::min(m::max(guess, 150.0), 5000.0);
         let mut h_r = 0.0;
         let mut cp_r = 0.0;
+        let mut high = !(t < 1000.0);
+        let mut a = self.sum_poly(&moles, high);
         for _ in 0..30 {
-            let a = if t < 1000.0 { &lo } else { &hi };
+            if high != !(t < 1000.0) {
+                high = !high;
+                a = self.sum_poly(&moles, high);
+            }
             cp_r = a[0] + t * (a[1] + t * (a[2] + t * (a[3] + t * a[4])));
             h_r = t * (a[0] + t * (a[1] / 2.0 + t * (a[2] / 3.0 + t * (a[3] / 4.0 + (t * a[4]) / 5.0)))) + a[5];
             if nf > 0.0 {
@@ -219,7 +238,13 @@ impl GasModel {
             }
             let f = h_r - n * t - ur;
             let dt = f / (cp_r - n);
-            if dt.abs() < 1e-6 || n <= 0.0 {
+            if n <= 0.0 {
+                break;
+            }
+            if dt.abs() < NEWTON_LAST {
+                t -= dt;
+                h_r -= cp_r * dt;
+                cp_r -= (a[1] + t * (2.0 * a[2] + t * (3.0 * a[3] + t * 4.0 * a[4]))) * dt;
                 break;
             }
             t -= dt;

@@ -12,6 +12,9 @@ export interface MixtureState {
   H: number;
 }
 
+/** A temperature correction this small, K, is the last one: what it leaves goes with its square (some 1e-8 K). */
+const NEWTON_LAST = 1e-2;
+
 /** Moles of N2 carried per mole of O2 in air (argon lumped into N2). */
 export const N2_PER_O2 = 0.79 / 0.21;
 
@@ -25,8 +28,9 @@ export class GasModel {
 
   /** NASA coefficients of species 0..5, flattened [low a1..a7, high a1..a7] per species. */
   private readonly coef: Float64Array;
-  private readonly mixLow = new Float64Array(7);
-  private readonly mixHigh = new Float64Array(7);
+  /** Scratch: moles of species 0..5 and the mixture's polynomial. */
+  private readonly n6 = new Float64Array(6);
+  private readonly poly = new Float64Array(6);
 
   constructor(readonly fuel: Fuel) {
     this.species = [N2, O2, CO2, H2O, CO, H2, fuel.thermo];
@@ -40,28 +44,35 @@ export class GasModel {
     }
   }
 
+  /** The mixture's NASA polynomial (a1..a6) of one temperature range, summed over species 0..5. */
+  private sumPoly(high: boolean): void {
+    const a = this.poly, n = this.n6, c = this.coef, shift = high ? 7 : 0;
+    a.fill(0);
+    for (let k = 0; k < 6; k++) {
+      const nk = n[k];
+      if (nk === 0) continue;
+      const b = k * 14 + shift;
+      for (let j = 0; j < 6; j++) a[j] += nk * c[b + j];
+    }
+  }
+
   /**
    * Fast state evaluation for a volume: temperature from internal energy plus the
    * properties the solver needs, in one pass. NASA polynomials are linear in the
-   * mole numbers, so the mixture's polynomial is summed once and Newton iterates on
-   * a single polynomial (the fuel, with its own law, is added separately).
+   * mole numbers, so the mixture's polynomial is summed once (only the range the
+   * temperature is in) and Newton iterates on a single polynomial (the fuel, with its
+   * own law, is added separately). The last correction is applied without another pass:
+   * the enthalpy and the heat capacity follow it along their slopes.
    */
   stateFromEnergy(m: ArrayLike<number>, off: number, U: number, guess: number, out: MixtureState): void {
-    const lo = this.mixLow, hi = this.mixHigh, c = this.coef, M = this.molarMass;
-    lo.fill(0);
-    hi.fill(0);
+    const a = this.poly, n6 = this.n6, M = this.molarMass;
     let n = 0, mass = 0;
     for (let k = 0; k < 6; k++) {
       const mk = m[off + k];
       mass += mk;
       const nk = mk / M[k];
-      if (nk === 0) continue;
+      n6[k] = nk;
       n += nk;
-      const b = k * 14;
-      for (let j = 0; j < 7; j++) {
-        lo[j] += nk * c[b + j];
-        hi[j] += nk * c[b + 7 + j];
-      }
     }
     const mf = m[off + 6];
     mass += mf;
@@ -71,8 +82,13 @@ export class GasModel {
     const UR = U / R_UNIVERSAL;
     let T = Math.min(Math.max(guess, 150), 5000);
     let hR = 0, cpR = 0;
+    let high = !(T < 1000);
+    this.sumPoly(high);
     for (let it = 0; it < 30; it++) {
-      const a = T < 1000 ? lo : hi;
+      if (high !== !(T < 1000)) {
+        high = !high;
+        this.sumPoly(high);
+      }
       cpR = a[0] + T * (a[1] + T * (a[2] + T * (a[3] + T * a[4])));
       hR = T * (a[0] + T * (a[1] / 2 + T * (a[2] / 3 + T * (a[3] / 4 + (T * a[4]) / 5)))) + a[5];
       if (nf > 0) {
@@ -81,7 +97,13 @@ export class GasModel {
       }
       const f = hR - n * T - UR;
       const dT = f / (cpR - n);
-      if (Math.abs(dT) < 1e-6 || n <= 0) break;
+      if (n <= 0) break;
+      if (Math.abs(dT) < NEWTON_LAST) {
+        T -= dT;
+        hR -= cpR * dT;
+        cpR -= (a[1] + T * (2 * a[2] + T * (3 * a[3] + T * 4 * a[4]))) * dT;
+        break;
+      }
       T -= dT;
       if (T < 100) T = 100;
       if (T > 6000) T = 6000;

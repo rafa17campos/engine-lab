@@ -8,12 +8,18 @@ export function orificeMassFlow(area: number, pUp: number, tUp: number, rUp: num
   if (area <= 0 || pUp <= 0) return 0;
   const pr = pDown / pUp;
   const g = gamma;
-  const crit = Math.pow(2 / (g + 1), g / (g - 1));
   const base = (area * pUp) / Math.sqrt(rUp * tUp);
-  if (pr <= crit) {
-    return base * Math.sqrt(g) * Math.pow(2 / (g + 1), (g + 1) / (2 * (g - 1)));
+  // No gas chokes above a pressure ratio of 0.61 (0.607 as gamma goes to 1).
+  if (pr < 0.61) {
+    const b = 2 / (g + 1);
+    const crit = Math.pow(b, g / (g - 1));
+    // Sonic: sqrt(g) b^((g+1)/(2(g-1))), written with the power already at hand.
+    if (pr <= crit) return base * Math.sqrt(g * b) * (crit / b);
   }
-  const psi = (x: number) => Math.sqrt(Math.max((2 * g) / (g - 1) * (Math.pow(x, 2 / g) - Math.pow(x, (g + 1) / g)), 0));
+  const psi = (x: number) => {
+    const y = Math.pow(x, 1 / g);
+    return Math.sqrt(Math.max(((2 * g) / (g - 1)) * (y * y - x * y), 0));
+  };
   const LIN = 0.98;
   if (pr > LIN) return base * psi(LIN) * ((1 - pr) / (1 - LIN));
   return base * psi(pr);
