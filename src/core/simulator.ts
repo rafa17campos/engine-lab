@@ -97,6 +97,8 @@ export const INTAKE_SEGMENTS = 8;
 export const EXHAUST_SEGMENTS = 4;
 /** Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %. */
 const VALVE_PASSES = 2;
+/** Reynolds number where 0.0199 Re^0.8 comes down to the laminar 3.66 in a pipe. */
+const LAMINAR_PIPE = Math.pow(3.66 / 0.0199, 1.25);
 const PIPE_FRICTION = 0.02; // Darcy friction factor
 /** Intake runner leaving the plenum through a bellmouth; flow back into the plenum expands. */
 const INTAKE_RUNNER_ENTRY = { forward: 0.1, reverse: 1 };
@@ -664,11 +666,24 @@ export class EngineSimulator {
   private readonly gamma: Float64Array;
   private readonly hm: Float64Array;
   private readonly mass: Float64Array;
+  /** Density and speed of sound. */
+  private readonly rho: Float64Array;
+  private readonly sound: Float64Array;
+  /** The temperature a volume's whole energy gives, a runner segment's kinetic share included: where the next solve starts. */
+  private readonly Ttotal: Float64Array;
+  /** Angle at which the arrays above hold the state `y` (NaN: they hold another one). */
+  private nodesAt = NaN;
+  /** Volume, its rate and the valves of each cylinder at the angle `geoAt`. */
+  private readonly geo: { V: number; dV: number; liftIn: number; liftEx: number; areaIn: number; areaEx: number }[];
+  private geoAt = NaN;
+  /** Bore, m, to the -0.2, for the wall heat. */
+  private readonly borePower: number;
   private readonly flows: Float64Array;
   /** Momentum flux of the gas in each runner segment, N. */
   private readonly momentum: Float64Array;
   private readonly qRate: Float64Array;
   private readonly mix: MixtureState = { T: 0, moles: 0, mass: 0, cp: 0, H: 0 };
+  private readonly moved = new Float64Array(SLOT);
 
   constructor(config: EngineConfig, readonly options: SimulationOptions = {}) {
     this.config = cloneConfig(config);
@@ -676,6 +691,8 @@ export class EngineSimulator {
     const fuel = FUELS[e.fuel.id];
     this.gas = new GasModel(fuel);
     this.geom = new CylinderGeometry(e.cylinders.bore, e.cylinders.stroke, e.cylinders.rodLength, e.cylinders.compressionRatio);
+    this.borePower = Math.pow(e.cylinders.bore, -0.2);
+    this.geo = Array.from({ length: e.cylinders.count }, () => ({ V: 0, dV: 0, liftIn: 0, liftEx: 0, areaIn: 0, areaEx: 0 }));
     this.intakeValve = new Valve(e.intakeValve, 'intake');
     this.exhaustValve = new Valve(e.exhaustValve, 'exhaust');
     this.offsets = firingOffsets(e);
@@ -785,7 +802,6 @@ export class EngineSimulator {
     this.inletConn = this.connections.push({ name: 'air-filter', a: inlet, b: airbox, area: () => filterA }) - 1;
     this.throttleConn = this.connections.push({ name: 'throttle', a: airbox, b: this.intakeNode, area: () => this.throttleA * Math.exp(-this.egrThrottle) }) - 1;
     for (let c = 0; c < e.cylinders.count; c++) {
-      const off = this.offsets[c];
       // intake: plenum -> seg0 -> ... -> segN-1 -> valve -> cylinder
       let up = this.intakeNode;
       inSegs[c].forEach((s, k) => {
@@ -795,13 +811,13 @@ export class EngineSimulator {
       this.intakePortNode.push(up);
       if (inSegs[c].length) this.nodes[up].port = { cyl: c };
       this.intakeConn.push(
-        this.connections.push({ name: `iv${c + 1}`, a: up, b: this.cylNodes[c], area: (th) => this.intakeValve.effectiveArea(th - off + this.camIn[c]) }) - 1,
+        this.connections.push({ name: `iv${c + 1}`, a: up, b: this.cylNodes[c], area: () => this.geo[c].areaIn }) - 1,
       );
       // exhaust: cylinder -> valve -> seg0 -> ... -> segN-1 -> plenum
       const first = exSegs[c].length ? exSegs[c][0] : collectorOf(c);
       this.exhaustPortNode.push(first);
       this.exhaustConn.push(
-        this.connections.push({ name: `ev${c + 1}`, a: this.cylNodes[c], b: first, area: (th) => this.exhaustValve.effectiveArea(th - off - this.camEx[c]) }) - 1,
+        this.connections.push({ name: `ev${c + 1}`, a: this.cylNodes[c], b: first, area: () => this.geo[c].areaEx }) - 1,
       );
       exSegs[c].forEach((s, k) => {
         const next = k + 1 < exSegs[c].length ? exSegs[c][k + 1] : collectorOf(c);
@@ -876,6 +892,9 @@ export class EngineSimulator {
     this.gamma = new Float64Array(nn);
     this.hm = new Float64Array(nn);
     this.mass = new Float64Array(nn);
+    this.rho = new Float64Array(nn);
+    this.sound = new Float64Array(nn);
+    this.Ttotal = new Float64Array(nn);
     this.flows = new Float64Array(this.connections.length);
     this.momentum = new Float64Array(this.nodes.length);
     this.qRate = new Float64Array(e.cylinders.count);
@@ -938,6 +957,7 @@ export class EngineSimulator {
       }
       this.applyBoost();
     }
+    this.Ttotal.set(this.T);
   }
 
   /**
@@ -1123,6 +1143,7 @@ export class EngineSimulator {
     const unit = new Float64Array(NS);
     unit[I_FUEL] = 1;
     const hLiquid = g.enthalpy(unit, FUEL_TEMPERATURE) - g.fuel.latentHeat;
+    this.nodesAt = NaN;
     this.y[o + I_FUEL] += mFuel;
     this.y[o + NS] += mFuel * hLiquid;
     this.y[this.injAcc] += mFuel;
@@ -1327,8 +1348,26 @@ export class EngineSimulator {
     return n.kind === 'cylinder' ? this.geom.volume(theta - this.offsets[n.cylinder!]) : n.volume!;
   }
 
+  /** What the crank angle alone sets, once per angle: two RK4 stages and the end of the step share it. */
+  private updateGeometry(theta: number) {
+    if (theta === this.geoAt) return;
+    this.geoAt = theta;
+    for (let c = 0; c < this.geo.length; c++) {
+      const at = this.geo[c], local = theta - this.offsets[c];
+      this.geom.volumeAndRate(local, at);
+      at.liftIn = this.intakeValve.lift(local + this.camIn[c]);
+      at.liftEx = this.exhaustValve.lift(local - this.camEx[c]);
+      at.areaIn = this.intakeValve.areaAtLift(at.liftIn);
+      at.areaEx = this.exhaustValve.areaAtLift(at.liftEx);
+    }
+  }
+
   /** Fill per-node thermodynamic scratch arrays from a state vector. */
   private evaluateNodes(y: Float64Array, theta: number) {
+    this.updateGeometry(theta);
+    // The end of a step left them ready for the next one, unless an event changed the state.
+    if (y === this.y && Math.abs(theta - this.nodesAt) < 1e-9) return;
+    this.nodesAt = y === this.y ? theta : NaN;
     const g = this.gas;
     for (let i = 0; i < this.nodes.length; i++) {
       const n = this.nodes[i];
@@ -1356,9 +1395,10 @@ export class EngineSimulator {
         continue;
       }
       const st = this.mix;
-      g.stateFromEnergy(y, o, y[o + NS], this.T[i], st);
+      g.stateFromEnergy(y, o, y[o + NS], this.Ttotal[i], st);
       const T = st.T;
-      const V = this.nodeVolume(i, theta);
+      const V = n.kind === 'cylinder' ? this.geo[n.cylinder!].V : n.volume!;
+      this.Ttotal[i] = T;
       this.T[i] = T;
       this.mass[i] = m;
       this.p[i] = (st.moles * R_UNIVERSAL * T) / V;
@@ -1380,6 +1420,11 @@ export class EngineSimulator {
         this.hm[i] -= (g1 - 1) * ke;
       }
     }
+    for (let i = 0; i < this.nodes.length; i++) {
+      const RT = this.R[i] * this.T[i];
+      this.rho[i] = this.p[i] / RT;
+      this.sound[i] = Math.sqrt(this.gamma[i] * RT);
+    }
   }
 
   /**
@@ -1390,8 +1435,7 @@ export class EngineSimulator {
   private valveFlow(i: number, link: number, area: number, cyl: number): number {
     const cell = this.nodes[i].pipe!;
     const g = this.gamma[i], r = this.R[i], T = this.T[i], p = this.p[i];
-    const sound = Math.sqrt(g * r * T);
-    const full = ((p / (r * T)) * cell.area) * sound;
+    const full = this.rho[i] * cell.area * this.sound[i];
     let own = link;
     for (let k = 0; k < VALVE_PASSES; k++) {
       const mach = Math.min(Math.max((0.5 * (link + own)) / full, 0), 1);
@@ -1412,7 +1456,7 @@ export class EngineSimulator {
 
   private phaseOf(c: number, theta: number): 'exchange' | 'compression' | 'combustion' {
     const local = theta - this.offsets[c];
-    if (this.intakeValve.lift(local + this.camIn[c]) > 0 || this.exhaustValve.lift(local - this.camEx[c]) > 0) return 'exchange';
+    if (this.geo[c].liftIn > 0 || this.geo[c].liftEx > 0) return 'exchange';
     if (this.diesel) return this.cyc[c].diesel?.ignition !== undefined ? 'combustion' : 'compression';
     const s = this.cyc[c].spark;
     return s && wrapCycle(local) >= s.start ? 'combustion' : 'compression';
@@ -1442,9 +1486,8 @@ export class EngineSimulator {
         right = A > 0 ? this.valveFlow(i, left, A, r.b) : 0;
         this.flows[cell.ends[1]] = right;
       }
-      const full = (this.p[i] / (this.R[i] * this.T[i])) * cell.area;
-      const sound = Math.sqrt(this.gamma[i] * this.R[i] * this.T[i]);
-      const u = Math.min(Math.abs(0.5 * (left + right)) / full, sound);
+      const full = this.rho[i] * cell.area;
+      const u = Math.min(Math.abs(0.5 * (left + right)) / full, this.sound[i]);
       this.momentum[i] = full * u * u;
     }
 
@@ -1460,8 +1503,7 @@ export class EngineSimulator {
         const si = this.inertialBase + pi.index;
         const state = y[si];
         const donor = state >= 0 ? a : b;
-        const rho = this.p[donor] / (this.R[donor] * this.T[donor]);
-        const sound = Math.sqrt(this.gamma[donor] * this.R[donor] * this.T[donor]);
+        const rho = this.rho[donor], sound = this.sound[donor];
         // A gas column cannot carry more than the sonic mass flux of the gas feeding it.
         // This also makes the flow vanish as the donor volume empties.
         const cap = rho * sound * pi.area;
@@ -1481,8 +1523,7 @@ export class EngineSimulator {
       } else if (c.porous) {
         const dp = this.p[a] - this.p[b];
         const donor = dp >= 0 ? a : b;
-        const rho = this.p[donor] / (this.R[donor] * this.T[donor]);
-        mdot = Math.sign(dp) * porousMassFlow(c.porous, Math.abs(dp), rho, this.T[donor]);
+        mdot = Math.sign(dp) * porousMassFlow(c.porous, Math.abs(dp), this.rho[donor], this.T[donor]);
       } else if (this.nodes[a].pipe || this.nodes[b].pipe) {
         mdot = this.flows[j];
       } else {
@@ -1522,22 +1563,30 @@ export class EngineSimulator {
         const fuelShare = upNode.kind === 'reservoir' ? upNode.fixed!.Y[I_FUEL] : y[upNode.slot * SLOT + I_FUEL] / this.mass[up];
         dy[this.compressorAcc] += mdot * (1 - fuelShare) * this.turboState.work * dtdth;
       }
+      // What it takes from the side upstream, per degree, reaches the other (less the turbine's work).
+      const f = mdot * dtdth;
+      const moved = this.moved;
+      if (upNode.kind === 'reservoir') {
+        const Y = upNode.fixed!.Y;
+        for (let k = 0; k < NS; k++) moved[k] = Y[k] * f;
+      } else {
+        const perMass = f / this.mass[up], from = upNode.slot * SLOT;
+        for (let k = 0; k < NS; k++) moved[k] = y[from + k] * perMass;
+      }
+      moved[NS] = hUp * f;
       const acc = this.accBase + j * CONN_ACC;
-      dy[acc] += mdot * dtdth;
-      dy[acc + 1] += mdot * hUp * dtdth;
-      let yFuel: number;
-      if (upNode.kind === 'reservoir') yFuel = upNode.fixed!.Y[I_FUEL];
-      else yFuel = y[upNode.slot * SLOT + I_FUEL] / this.mass[up];
-      dy[acc + 2] += mdot * yFuel * dtdth;
-      for (const [node, sign] of [[c.a, -1], [c.b, 1]] as const) {
-        const n = this.nodes[node];
-        if (n.kind === 'reservoir') continue;
-        const o = n.slot * SLOT;
-        for (let k = 0; k < NS; k++) {
-          const Yk = upNode.kind === 'reservoir' ? upNode.fixed!.Y[k] : y[upNode.slot * SLOT + k] / this.mass[up];
-          dy[o + k] += sign * mdot * Yk * dtdth;
-        }
-        dy[o + NS] += sign * mdot * (sign > 0 ? hUp - wTurbine : hUp) * dtdth;
+      dy[acc] += f;
+      dy[acc + 1] += moved[NS];
+      dy[acc + 2] += moved[I_FUEL];
+      const na = this.nodes[a], nb = this.nodes[b];
+      if (na.kind !== 'reservoir') {
+        const o = na.slot * SLOT;
+        for (let k = 0; k < SLOT; k++) dy[o + k] -= moved[k];
+      }
+      if (nb.kind !== 'reservoir') {
+        const o = nb.slot * SLOT;
+        for (let k = 0; k < SLOT; k++) dy[o + k] += moved[k];
+        dy[o + NS] -= wTurbine * f;
       }
       // Behind a restrictor the compressor draws the air it delivers from the duct ahead of it.
       if (j === this.inletConn && this.restrictorNode >= 0) {
@@ -1565,9 +1614,10 @@ export class EngineSimulator {
       const mu = viscosity(T);
       const flow = w.link2 !== undefined ? Math.abs(this.flows[w.link]) + Math.abs(this.flows[w.link2]) : Math.abs(this.flows[w.link]);
       const Re = (4 * flow) / (Math.PI * w.D * mu);
-      const Nu = Math.max(0.0199 * Re ** 0.8, 3.66); // Pr ~ 0.7
-      const k = 0.0263 * (T / 300) ** 0.8; // conductivity of hot air, W/(m K)
-      const q = (w.boost * Nu * k) / w.D * w.area * (T - w.Tw);
+      // Nusselt number, 0.0199 Re^0.8 (Pr ~ 0.7) or the laminar 3.66, by the conductivity of hot air, W/(m K),
+      // 0.0263 (T/300)^0.8: one power for both where the flow is turbulent.
+      const NuK = 0.0263 * (Re > LAMINAR_PIPE ? 0.0199 * Math.pow(Re * (T / 300), 0.8) : 3.66 * Math.pow(T / 300, 0.8));
+      const q = (w.boost * NuK) / w.D * w.area * (T - w.Tw);
       dy[this.nodes[i].slot * SLOT + NS] -= q * dtdth;
       dy[this.exhaustHeatAcc] += q * dtdth;
     }
@@ -1579,7 +1629,7 @@ export class EngineSimulator {
       const v = this.config.intakeValve;
       const T = this.T[i];
       const Re = (4 * Math.abs(this.flows[this.intakeConn[c]])) / v.count / (Math.PI * v.diameter * viscosity(T));
-      const lift = this.intakeValve.lift(theta - this.offsets[c] + this.camIn[c]);
+      const lift = this.geo[c].liftIn;
       const Nu = Math.max(0.214 * Re ** 0.68 * (1 - (0.765 * lift) / v.diameter), 3.66);
       const k = 0.0263 * (T / 300) ** 0.8;
       const q = ((Nu * k) / v.diameter) * (v.count * Math.PI * v.diameter * INTAKE_PORT_LENGTH) * (T - INTAKE_PORT_WALL_T);
@@ -1593,12 +1643,11 @@ export class EngineSimulator {
       const i = this.cylNodes[c];
       const o = this.nodes[i].slot * SLOT;
       const local = theta - this.offsets[c];
-      const V = this.geom.volume(local);
-      const dV = this.geom.dVdTheta(local);
+      const { V, dV } = this.geo[c];
       const cyc = this.cyc[c];
       const phase = this.phaseOf(c, theta);
       const q = this.heat.heatLoss({
-        bore: this.geom.bore,
+        borePower: this.borePower,
         meanPistonSpeed: this.meanPistonSpeed,
         p: this.p[i],
         T: this.T[i],
@@ -1607,7 +1656,7 @@ export class EngineSimulator {
         phase,
         displaced: this.geom.displaced,
         ivc: cyc.ivc,
-        motoredPressure: cyc.ivc ? cyc.ivc.p * Math.pow(cyc.ivc.V / V, 1.33) : undefined,
+        motoredPressure: cyc.ivc && phase === 'combustion' ? cyc.ivc.p * Math.pow(cyc.ivc.V / V, 1.33) : undefined,
       });
       this.qRate[c] = q;
       dy[o + NS] += -this.p[i] * dV - q * dtdth;
@@ -1708,6 +1757,7 @@ export class EngineSimulator {
     if (crossed(la, lb, CAM_LATCH_ANGLE)) {
       this.camIn[c] = this.camInCmd;
       this.camEx[c] = this.camExCmd;
+      this.geoAt = NaN;
     }
     if (crossed(la, lb, this.evoAngle(c))) {
       const yCO2 = this.y[o + I_CO2] / this.mass[i];
@@ -1778,6 +1828,7 @@ export class EngineSimulator {
       for (let k = 0; k < NS; k++) n += nb[k];
       cyc.emis = { x, n, fuelLeft: nb[I_FUEL], nNO: 0, TbMax: 0, xCOAtMax: x[I_CO] };
       if (e.combustion.model === 'instant') {
+        this.nodesAt = NaN;
         for (let k = 0; k < NS; k++) this.y[o + k] = Math.max(this.y[o + k] + nu[k] * g.molarMass[k] * burnable, 0);
         this.y[this.cylAccBase + c * CYL_ACC + ACC_BURN] += burnable;
         cyc.spark = { start: 0, duration: 1e-6, nFuel, nu, burnedInstantly: true };
@@ -2022,6 +2073,9 @@ export class EngineSimulator {
 
   /** Integrate one full 720-degree cycle starting at the current angle. */
   runCycle(record: boolean): { trace?: CycleTrace; snapshot: Float64Array } {
+    // The mixture, the boost or the cams may have changed since the last cycle.
+    this.nodesAt = NaN;
+    this.geoAt = NaN;
     // reset accumulators and remember what the volumes store, for exact balances
     this.y.fill(0, this.accBase);
     this.stored0 = this.storedTotals(this.y);

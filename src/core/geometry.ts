@@ -37,6 +37,15 @@ export class CylinderGeometry {
     return (this.pistonArea * ds * Math.PI) / 180;
   }
 
+  /** Volume, m^3, and dV/dtheta, m^3 per degree, from one sine and cosine. */
+  volumeAndRate(deg: number, out: { V: number; dV: number }): void {
+    const th = (deg * Math.PI) / 180;
+    const s = Math.sin(th), c = Math.cos(th);
+    const root = Math.sqrt(Math.max(this.rod * this.rod - this.a * this.a * s * s, 1e-12));
+    out.V = this.clearance + this.pistonArea * (this.a + this.rod - (this.a * c + root));
+    out.dV = (this.pistonArea * (this.a * s * (1 + (this.a * c) / root)) * Math.PI) / 180;
+  }
+
   /** Heat transfer area: head + piston crown + exposed liner. */
   wallArea(volume: number): number {
     return 2 * this.pistonArea + (4 * volume) / this.bore;

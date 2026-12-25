@@ -59,6 +59,7 @@ export function runClosedCycle(e: EngineConfig, masses: ArrayLike<number>, U0: n
   const pv: PvCurve = { volume: [], pressure: [] };
   const a = o.wiebeA ?? e.combustion.wiebeA, m = o.wiebeM ?? e.combustion.wiebeM;
 
+  const borePower = Math.pow(geom.bore, -0.2);
   const deriv = (th: number, s: Float64Array, d: Float64Array) => {
     d.fill(0);
     const V = geom.volume(th);
@@ -68,7 +69,7 @@ export function runClosedCycle(e: EngineConfig, masses: ArrayLike<number>, U0: n
     const dV = geom.dVdTheta(th);
     const combusting = th >= o.sparkAngle;
     const q = o.heat.heatLoss({
-      bore: geom.bore, meanPistonSpeed: sp, p, T, wallArea: geom.wallArea(V), wallTemperature: e.heatTransfer.wallTemperature,
+      borePower, meanPistonSpeed: sp, p, T, wallArea: geom.wallArea(V), wallTemperature: e.heatTransfer.wallTemperature,
       phase: combusting ? 'combustion' : 'compression', displaced: geom.displaced, ivc: ivcRef,
       motoredPressure: ivcRef.p * Math.pow(ivcRef.V / V, 1.33),
     });

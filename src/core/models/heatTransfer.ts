@@ -1,6 +1,7 @@
 /** In-cylinder wall heat transfer models (swappable). */
 export interface HeatTransferInput {
-  bore: number;
+  /** Bore, m, to the -0.2. */
+  borePower: number;
   /** Mean piston speed, m/s. */
   meanPistonSpeed: number;
   p: number;
@@ -33,7 +34,7 @@ export function woschni(multiplier = 1): HeatTransferModel {
       if (i.phase === 'combustion' && i.ivc && i.motoredPressure !== undefined) {
         w += 3.24e-3 * ((i.displaced * i.ivc.T) / (i.ivc.p * i.ivc.V)) * Math.max(i.p - i.motoredPressure, 0);
       }
-      const h = 3.26 * Math.pow(i.bore, -0.2) * Math.pow(i.p / 1000, 0.8) * Math.pow(i.T, -0.55) * Math.pow(w, 0.8);
+      const h = 3.26 * i.borePower * Math.pow((i.p / 1000) * w, 0.8) * Math.pow(i.T, -0.55);
       return multiplier * h * i.wallArea * (i.T - i.wallTemperature);
     },
   };

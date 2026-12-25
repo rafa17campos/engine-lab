@@ -72,7 +72,10 @@ export class Valve {
 
   /** Effective flow area (Cd included): curtain area, limited by the port throat. */
   effectiveArea(deg: number): number {
-    const L = this.lift(deg);
+    return this.areaAtLift(this.lift(deg));
+  }
+
+  areaAtLift(L: number): number {
     if (L <= 0) return 0;
     const D = this.spec.diameter;
     const curtain = Math.PI * D * L;

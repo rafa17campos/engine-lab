@@ -128,13 +128,24 @@ struct PipeCell {
     length: f64,
 }
 
+/// What the crank angle alone sets for a cylinder: its volume, the rate of it, and its valves.
+#[derive(Clone, Copy, Default)]
+struct CylinderAt {
+    v: f64,
+    dv: f64,
+    lift_in: f64,
+    lift_ex: f64,
+    area_in: f64,
+    area_ex: f64,
+}
+
 #[derive(Clone, Copy)]
 enum Area {
     Fixed(f64),
     Throttle,
-    /// Valves of a cylinder: its crank offset and its index (for its cam phaser).
-    IntakeValve(f64, usize),
-    ExhaustValve(f64, usize),
+    /// Valves of a cylinder, by its index.
+    IntakeValve(usize),
+    ExhaustValve(usize),
     Turbine,
     Wastegate,
     /// EGR valve: its full-share area, times the share the ECU asks for.
@@ -509,6 +520,20 @@ pub struct EngineSimulator {
     gamma: Vec<f64>,
     hm: Vec<f64>,
     mass: Vec<f64>,
+    /// Density and speed of sound.
+    rho: Vec<f64>,
+    sound: Vec<f64>,
+    /// The temperature a volume's whole energy gives, a runner segment's kinetic share included: where the next solve starts.
+    t_total: Vec<f64>,
+    /// Angle at which the arrays above hold the state `y` (NaN: they hold another one).
+    nodes_at: f64,
+    /// Volume, its rate and the valves of each cylinder at the angle `geo_at`.
+    geo: Vec<CylinderAt>,
+    geo_at: f64,
+    /// Bore, m, to the -0.2, for the wall heat.
+    bore_power: f64,
+    /// Reynolds number where 0.0199 Re^0.8 comes down to the laminar 3.66 in a pipe.
+    laminar_pipe: f64,
     flows: Vec<f64>,
     /// Momentum flux of the gas in each runner segment, N.
     momentum: Vec<f64>,
@@ -559,6 +584,7 @@ impl EngineSimulator {
         let lean_reaction = gas.reaction_per_mole_fuel(f64::INFINITY);
 
         let n_cyl = e.cylinders.count;
+        let bore_power = m::pow(e.cylinders.bore, -0.2);
         let mut sim = EngineSimulator {
             config: e,
             options,
@@ -640,6 +666,14 @@ impl EngineSimulator {
             gamma: Vec::new(),
             hm: Vec::new(),
             mass: Vec::new(),
+            rho: Vec::new(),
+            sound: Vec::new(),
+            t_total: Vec::new(),
+            nodes_at: f64::NAN,
+            geo: vec![CylinderAt::default(); n_cyl],
+            geo_at: f64::NAN,
+            bore_power,
+            laminar_pipe: m::pow(3.66 / 0.0199, 1.25),
             flows: Vec::new(),
             momentum: Vec::new(),
             q_rate: Vec::new(),
@@ -803,7 +837,6 @@ impl EngineSimulator {
         let intake_node = sim.intake_node;
         orifice(&mut sim, airbox, intake_node, Area::Throttle);
         for c in 0..n_cyl {
-            let off = sim.offsets[c];
             let mut up = sim.intake_node;
             for (k, &s) in in_segs[c].iter().enumerate() {
                 let dx = if k == 0 { in_l / INTAKE_SEGMENTS as f64 / 2.0 } else { in_l / INTAKE_SEGMENTS as f64 };
@@ -813,11 +846,11 @@ impl EngineSimulator {
             sim.intake_port_node.push(up);
             sim.intake_port_heated.push(!in_segs[c].is_empty());
             let cyl = sim.cyl_nodes[c];
-            let iv = orifice(&mut sim, up, cyl, Area::IntakeValve(off, c));
+            let iv = orifice(&mut sim, up, cyl, Area::IntakeValve(c));
             sim.intake_conn.push(iv);
             let first = if !ex_segs[c].is_empty() { ex_segs[c][0] } else { collector_of(&sim, c) };
             sim.exhaust_port_node.push(first);
-            let ev = orifice(&mut sim, cyl, first, Area::ExhaustValve(off, c));
+            let ev = orifice(&mut sim, cyl, first, Area::ExhaustValve(c));
             sim.exhaust_conn.push(ev);
             let len = ex_segs[c].len();
             for k in 0..len {
@@ -905,6 +938,9 @@ impl EngineSimulator {
         sim.gamma = vec![0.0; nn];
         sim.hm = vec![0.0; nn];
         sim.mass = vec![0.0; nn];
+        sim.rho = vec![0.0; nn];
+        sim.sound = vec![0.0; nn];
+        sim.t_total = vec![0.0; nn];
         sim.flows = vec![0.0; sim.connections.len()];
         sim.momentum = vec![0.0; sim.nodes.len()];
         sim.q_rate = vec![0.0; n_cyl];
@@ -1012,6 +1048,7 @@ impl EngineSimulator {
             }
             sim.apply_boost();
         }
+        sim.t_total.copy_from_slice(&sim.t);
         Ok(sim)
     }
 
@@ -1205,6 +1242,7 @@ impl EngineSimulator {
         let mut unit = [0.0; NS];
         unit[I_FUEL] = 1.0;
         let h_liquid = self.gas.enthalpy(&unit, FUEL_TEMPERATURE, 0) - self.gas.fuel.latent_heat;
+        self.nodes_at = f64::NAN;
         self.y[o + I_FUEL] += m_fuel;
         self.y[o + NS] += m_fuel * h_liquid;
         self.y[self.inj_acc] += m_fuel;
@@ -1440,8 +1478,30 @@ impl EngineSimulator {
         if n.kind == NodeKind::Cylinder { self.geom.volume(theta - self.offsets[n.cylinder]) } else { n.volume }
     }
 
+    /// What the crank angle alone sets, once per angle: two RK4 stages and the end of the step share it.
+    fn update_geometry(&mut self, theta: f64) {
+        if theta == self.geo_at {
+            return;
+        }
+        self.geo_at = theta;
+        for c in 0..self.geo.len() {
+            let local = theta - self.offsets[c];
+            let (v, dv) = self.geom.volume_and_rate(local);
+            let lift_in = self.intake_valve.lift(local + self.cam_in[c]);
+            let lift_ex = self.exhaust_valve.lift(local - self.cam_ex[c]);
+            let (area_in, area_ex) = (self.intake_valve.area_at_lift(lift_in), self.exhaust_valve.area_at_lift(lift_ex));
+            self.geo[c] = CylinderAt { v, dv, lift_in, lift_ex, area_in, area_ex };
+        }
+    }
+
     /// Fill the per-node scratch arrays from a state vector (`which`: 0 = y, 1 = yt).
     fn evaluate_nodes(&mut self, which: u8, theta: f64) {
+        self.update_geometry(theta);
+        // The end of a step left them ready for the next one, unless an event changed the state.
+        if which == 0 && (theta - self.nodes_at).abs() < 1e-9 {
+            return;
+        }
+        self.nodes_at = if which == 0 { theta } else { f64::NAN };
         let y: &[f64] = if which == 0 { &self.y } else { &self.yt };
         let g = &self.gas;
         for i in 0..self.nodes.len() {
@@ -1468,9 +1528,10 @@ impl EngineSimulator {
                 self.hm[i] = 0.0;
                 continue;
             }
-            let st = g.state_from_energy(y, o, y[o + NS], self.t[i]);
+            let st = g.state_from_energy(y, o, y[o + NS], self.t_total[i]);
             let t = st.t;
-            let v = if n.kind == NodeKind::Cylinder { self.geom.volume(theta - self.offsets[n.cylinder]) } else { n.volume };
+            let v = if n.kind == NodeKind::Cylinder { self.geo[n.cylinder].v } else { n.volume };
+            self.t_total[i] = t;
             self.t[i] = t;
             self.mass[i] = mm;
             self.p[i] = (st.moles * R_UNIVERSAL * t) / v;
@@ -1491,6 +1552,11 @@ impl EngineSimulator {
                 self.hm[i] -= (g1 - 1.0) * ke;
             }
         }
+        for i in 0..self.nodes.len() {
+            let rt = self.r[i] * self.t[i];
+            self.rho[i] = self.p[i] / rt;
+            self.sound[i] = m::sqrt(self.gamma[i] * rt);
+        }
     }
 
     /// Flow out of a runner segment through the valve at its end, kg/s, from the flow `link`
@@ -1499,8 +1565,7 @@ impl EngineSimulator {
     fn valve_flow(&self, i: usize, link: f64, area: f64, cyl: usize) -> f64 {
         let cell = self.nodes[i].pipe.as_ref().unwrap();
         let (g, r, t, p) = (self.gamma[i], self.r[i], self.t[i], self.p[i]);
-        let sound = m::sqrt(g * r * t);
-        let full = ((p / (r * t)) * cell.area) * sound;
+        let full = self.rho[i] * cell.area * self.sound[i];
         let mut own = link;
         for _ in 0..VALVE_PASSES {
             let mach = m::min(m::max((0.5 * (link + own)) / full, 0.0), 1.0);
@@ -1517,7 +1582,7 @@ impl EngineSimulator {
 
     fn phase_of(&self, c: usize, theta: f64) -> Phase {
         let local = theta - self.offsets[c];
-        if self.intake_valve.lift(local + self.cam_in[c]) > 0.0 || self.exhaust_valve.lift(local - self.cam_ex[c]) > 0.0 {
+        if self.geo[c].lift_in > 0.0 || self.geo[c].lift_ex > 0.0 {
             return Phase::Exchange;
         }
         if self.diesel {
@@ -1530,12 +1595,12 @@ impl EngineSimulator {
     }
 
     #[inline]
-    fn area_at(&self, area: Area, theta: f64) -> f64 {
+    fn area_at(&self, area: Area) -> f64 {
         match area {
             Area::Fixed(a) => a,
             Area::Throttle => self.throttle_a * m::exp(-self.egr_throttle),
-            Area::IntakeValve(off, c) => self.intake_valve.effective_area(theta - off + self.cam_in[c]),
-            Area::ExhaustValve(off, c) => self.exhaust_valve.effective_area(theta - off - self.cam_ex[c]),
+            Area::IntakeValve(c) => self.geo[c].area_in,
+            Area::ExhaustValve(c) => self.geo[c].area_ex,
             Area::Turbine => self.vane_opening() * self.turbo.as_ref().unwrap().nozzle_area,
             Area::Wastegate => self.wastegate_opening() * self.turbo.as_ref().unwrap().wastegate_area,
             Area::Egr(a) => a * self.egr_share,
@@ -1555,7 +1620,7 @@ impl EngineSimulator {
                 w += 3.24e-3 * ((self.geom.displaced * ivc.t) / (ivc.p * ivc.v)) * m::max(p - motored, 0.0);
             }
         }
-        let h = 3.26 * m::pow(self.geom.bore, -0.2) * m::pow(p / 1000.0, 0.8) * m::pow(t, -0.55) * m::pow(w, 0.8);
+        let h = 3.26 * self.bore_power * m::pow((p / 1000.0) * w, 0.8) * m::pow(t, -0.55);
         ht.multiplier * h * self.geom.wall_area(v) * (t - self.wall_t)
     }
 
@@ -1583,18 +1648,17 @@ impl EngineSimulator {
             let mut right = y[self.inertial_base + cell.links.1];
             let (l, r) = (&self.connections[cell.ends.0], &self.connections[cell.ends.1]);
             if l.inertia.is_none() {
-                let area = self.area_at(l.area, theta);
+                let area = self.area_at(l.area);
                 left = if area > 0.0 { -self.valve_flow(i, -right, area, l.a) } else { 0.0 };
                 self.flows[cell.ends.0] = left;
             }
             if r.inertia.is_none() {
-                let area = self.area_at(r.area, theta);
+                let area = self.area_at(r.area);
                 right = if area > 0.0 { self.valve_flow(i, left, area, r.b) } else { 0.0 };
                 self.flows[cell.ends.1] = right;
             }
-            let full = (self.p[i] / (self.r[i] * self.t[i])) * cell.area;
-            let sound = m::sqrt(self.gamma[i] * self.r[i] * self.t[i]);
-            let u = m::min((0.5 * (left + right)).abs() / full, sound);
+            let full = self.rho[i] * cell.area;
+            let u = m::min((0.5 * (left + right)).abs() / full, self.sound[i]);
             self.momentum[i] = full * u * u;
         }
 
@@ -1606,8 +1670,7 @@ impl EngineSimulator {
                 let si = self.inertial_base + pi.index;
                 let state = y[si];
                 let donor = if state >= 0.0 { a } else { b };
-                let rho = self.p[donor] / (self.r[donor] * self.t[donor]);
-                let sound = m::sqrt(self.gamma[donor] * self.r[donor] * self.t[donor]);
+                let (rho, sound) = (self.rho[donor], self.sound[donor]);
                 let cap = rho * sound * pi.area;
                 mdot = if state.abs() > cap { m::sign(state) * cap } else { state };
                 let u = mdot / m::max(rho * pi.area, 1e-12);
@@ -1632,12 +1695,11 @@ impl EngineSimulator {
             } else if let Some(law) = &c.porous {
                 let dp = self.p[a] - self.p[b];
                 let donor = if dp >= 0.0 { a } else { b };
-                let rho = self.p[donor] / (self.r[donor] * self.t[donor]);
-                mdot = m::sign(dp) * porous_mass_flow(law, dp.abs(), rho, self.t[donor]);
+                mdot = m::sign(dp) * porous_mass_flow(law, dp.abs(), self.rho[donor], self.t[donor]);
             } else if self.nodes[a].pipe.is_some() || self.nodes[b].pipe.is_some() {
                 mdot = self.flows[j];
             } else {
-                let area = self.area_at(c.area, theta);
+                let area = self.area_at(c.area);
                 if area > 0.0 {
                     if let (Some(v), true) = (c.venturi, self.p[a] >= self.p[b]) {
                         // The throat pressure, from what the diffuser recovers on the way to b.
@@ -1681,33 +1743,43 @@ impl EngineSimulator {
                     dy[self.compressor_acc] += mdot * (1.0 - fuel_share) * ts.work * dtdth;
                 }
             }
-            let acc = self.acc_base + j * CONN_ACC;
-            dy[acc] += mdot * dtdth;
-            dy[acc + 1] += mdot * h_up * dtdth;
-            let up_fixed = up_node.fixed.as_ref();
-            let up_slot = up_node.slot;
-            let y_fuel = match up_fixed {
-                Some(f) => f.y[I_FUEL],
-                None => y[up_slot * SLOT + I_FUEL] / self.mass[up],
-            };
-            dy[acc + 2] += mdot * y_fuel * dtdth;
-            let mut yk = [0.0; NS];
-            for k in 0..NS {
-                yk[k] = match up_fixed {
-                    Some(f) => f.y[k],
-                    None => y[up_slot * SLOT + k] / self.mass[up],
-                };
+            // What it takes from the side upstream, per degree, reaches the other (less the turbine's work).
+            let f = mdot * dtdth;
+            let mut moved = [0.0f64; SLOT];
+            match up_node.fixed.as_ref() {
+                Some(fixed) => {
+                    for k in 0..NS {
+                        moved[k] = fixed.y[k] * f;
+                    }
+                }
+                None => {
+                    let per_mass = f / self.mass[up];
+                    let o = up_node.slot * SLOT;
+                    let from: &[f64; SLOT] = y[o..o + SLOT].try_into().unwrap();
+                    for k in 0..NS {
+                        moved[k] = from[k] * per_mass;
+                    }
+                }
             }
-            for (node, sign) in [(a, -1.0f64), (b, 1.0f64)] {
-                let n = &self.nodes[node];
-                if n.kind == NodeKind::Reservoir {
-                    continue;
+            moved[NS] = h_up * f;
+            let acc = self.acc_base + j * CONN_ACC;
+            dy[acc] += f;
+            dy[acc + 1] += moved[NS];
+            dy[acc + 2] += moved[I_FUEL];
+            if self.nodes[a].kind != NodeKind::Reservoir {
+                let o = self.nodes[a].slot * SLOT;
+                let side: &mut [f64; SLOT] = (&mut dy[o..o + SLOT]).try_into().unwrap();
+                for k in 0..SLOT {
+                    side[k] -= moved[k];
                 }
-                let o = n.slot * SLOT;
-                for k in 0..NS {
-                    dy[o + k] += sign * mdot * yk[k] * dtdth;
+            }
+            if self.nodes[b].kind != NodeKind::Reservoir {
+                let o = self.nodes[b].slot * SLOT;
+                let side: &mut [f64; SLOT] = (&mut dy[o..o + SLOT]).try_into().unwrap();
+                for k in 0..SLOT {
+                    side[k] += moved[k];
                 }
-                dy[o + NS] += sign * mdot * (if sign > 0.0 { h_up - w_turbine } else { h_up }) * dtdth;
+                side[NS] -= w_turbine * f;
             }
             // Behind a restrictor the compressor draws the air it delivers from the duct ahead of it.
             if j == self.inlet_conn && self.restrictor_node != NONE {
@@ -1740,9 +1812,9 @@ impl EngineSimulator {
             let mu = viscosity(t);
             let flow = if w.link2 >= 0 { self.flows[w.link as usize].abs() + self.flows[w.link2 as usize].abs() } else { self.flows[w.link as usize].abs() };
             let re = (4.0 * flow) / (m::PI * w.d * mu);
-            let nu = m::max(0.0199 * m::pow(re, 0.8), 3.66);
-            let k = 0.0263 * m::pow(t / 300.0, 0.8);
-            let q = (w.boost * nu * k) / w.d * w.area * (t - w.tw);
+            // Nusselt number by the conductivity of hot air: one power for both where the flow is turbulent (see the TypeScript).
+            let nu_k = 0.0263 * (if re > self.laminar_pipe { 0.0199 * m::pow(re * (t / 300.0), 0.8) } else { 3.66 * m::pow(t / 300.0, 0.8) });
+            let q = (w.boost * nu_k) / w.d * w.area * (t - w.tw);
             dy[self.nodes[i].slot * SLOT + NS] -= q * dtdth;
             dy[self.exhaust_heat_acc] += q * dtdth;
         }
@@ -1756,7 +1828,7 @@ impl EngineSimulator {
             let (count, d) = (self.config.intake_valve.count, self.config.intake_valve.diameter);
             let t = self.t[i];
             let re = (4.0 * self.flows[self.intake_conn[c]].abs()) / count / (m::PI * d * viscosity(t));
-            let lift = self.intake_valve.lift(theta - self.offsets[c] + self.cam_in[c]);
+            let lift = self.geo[c].lift_in;
             let nu = m::max(0.214 * m::pow(re, 0.68) * (1.0 - (0.765 * lift) / d), 3.66);
             let k = 0.0263 * m::pow(t / 300.0, 0.8);
             let q = ((nu * k) / d) * (count * m::PI * d * INTAKE_PORT_LENGTH) * (t - INTAKE_PORT_WALL_T);
@@ -1770,8 +1842,7 @@ impl EngineSimulator {
             let i = self.cyl_nodes[c];
             let o = self.nodes[i].slot * SLOT;
             let local = theta - self.offsets[c];
-            let v = self.geom.volume(local);
-            let dv = self.geom.dv_dtheta(local);
+            let (v, dv) = (self.geo[c].v, self.geo[c].dv);
             let phase = self.phase_of(c, theta);
             let q = self.heat_loss(c, phase, self.p[i], self.t[i], v);
             self.q_rate[c] = q;
@@ -2064,6 +2135,7 @@ impl EngineSimulator {
         if crossed(la, lb, CAM_LATCH_ANGLE) {
             self.cam_in[c] = self.cam_in_cmd;
             self.cam_ex[c] = self.cam_ex_cmd;
+            self.geo_at = f64::NAN;
         }
         if crossed(la, lb, self.evo_angle(c)) {
             let y_co2 = self.y[o + I_CO2] / self.mass[i];
@@ -2148,6 +2220,7 @@ impl EngineSimulator {
             let spark0 = (self.p[i], self.t[i]);
             let emis = Emis { x, n, fuel_left: nb[I_FUEL], n_no: 0.0, x_co: None, tb_max: 0.0, x_co_at_max: x[I_CO] };
             let spark = if model == CombustionModel::Instant {
+                self.nodes_at = f64::NAN;
                 for k in 0..NS {
                     self.y[o + k] = m::max(self.y[o + k] + nu[k] * self.gas.molar_mass[k] * burnable, 0.0);
                 }
@@ -2455,6 +2528,9 @@ impl EngineSimulator {
 
     /// Integrate one full 720-degree cycle from the current angle; returns the trace if asked.
     fn run_cycle(&mut self, record: bool) -> Option<CycleTrace> {
+        // The mixture, the boost or the cams may have changed since the last cycle.
+        self.nodes_at = f64::NAN;
+        self.geo_at = f64::NAN;
         let acc_base = self.acc_base;
         self.y[acc_base..].iter_mut().for_each(|v| *v = 0.0);
         self.stored0 = self.stored_totals();
