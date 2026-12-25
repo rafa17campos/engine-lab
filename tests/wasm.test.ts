@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig, setCylinderCount } from '../src/core/config';
 import { Layout, setLayout } from '../src/core/layout';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
-import { EngineSimulator } from '../src/core/simulator';
+import { EngineSimulator, SimulationOptions } from '../src/core/simulator';
 import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
 
 initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url)));
@@ -141,6 +141,17 @@ describe('Rust/Wasm simulator', () => {
     expect(rs.h).toBe(0.5);
     rs.free();
   });
+
+  it('ends a run at low rpm on a step short enough for the waves, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.toyota_1kr);
+    e.operating = { rpm: 1500, throttle: 1 };
+    const run = (opts: SimulationOptions) => new WasmEngineSimulator(cloneConfig(e), { trace: false, ...opts }).run();
+    const r = run({});
+    expect(new EngineSimulator(cloneConfig(e), { trace: false }).run()).toEqual(r);
+    const exact = run({ step: 0.05 });
+    expect(Math.abs(r.volumetricEfficiency / exact.volumetricEfficiency - 1)).toBeLessThan(0.002);
+    expect(Math.abs(run({ refine: false }).volumetricEfficiency / exact.volumetricEfficiency - 1)).toBeGreaterThan(0.005);
+  }, 120000);
 
   it('runs to a steady cycle like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.yamaha_sr500);

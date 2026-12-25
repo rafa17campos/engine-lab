@@ -197,6 +197,13 @@ export class KnockControl {
     if (retard > 0) this.step = KNOCK.steadyStep / 2;
   }
 
+  /** Search again around the retard found, finely: the engine changed a little. */
+  refine() {
+    this.settled = false;
+    this.step = KNOCK.minStep;
+    this.dir = 0;
+  }
+
   update(knocked: boolean) {
     if (this.mode === 'transient') {
       this.retard = knocked ? Math.min(this.retard + KNOCK.transientRetard, KNOCK.maxRetard) : Math.max(this.retard - KNOCK.transientRecover, 0);

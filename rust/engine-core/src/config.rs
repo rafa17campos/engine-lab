@@ -337,6 +337,8 @@ pub struct WarmStart {
 #[serde(rename_all = "camelCase")]
 pub struct SimulationOptions {
     pub step: Option<f64>,
+    /// End a run on the accurate step (default).
+    pub refine: Option<bool>,
     pub max_cycles: Option<u32>,
     pub min_cycles: Option<u32>,
     pub tolerance: Option<f64>,

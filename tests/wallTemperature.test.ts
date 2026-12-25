@@ -45,11 +45,13 @@ describe('wall temperature', () => {
     setCylinderCount(e, 3);
     Object.assign(e.cylinders, { bore: 0.0719, stroke: 0.082, rodLength: 0.137, compressionRatio: 10 });
     e.heatTransfer.conductance = WALL_DATA.conductance;
+    // Loosely settled is enough for a temperature within tens of degrees.
+    const quick = () => new WasmEngineSimulator(e, { trace: false, tolerance: 5e-3, refine: false }).run();
     const load = (torque: number) => {
-      let lo = 0.02, hi = 1, r = run(e);
+      let lo = 0.02, hi = 1, r = quick();
       for (let k = 0; k < 8 && Math.abs(r.torque - torque) > 2; k++) {
         e.operating.throttle = (lo + hi) / 2;
-        r = run(e);
+        r = quick();
         if (r.torque > torque) hi = e.operating.throttle; else lo = e.operating.throttle;
       }
       return r.wallTemperature - 273.15;

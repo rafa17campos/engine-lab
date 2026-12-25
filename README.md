@@ -45,14 +45,13 @@ tools used in industry before 1D gas dynamics):
 - **Network of gas volumes**: fixed-state reservoirs, intake/exhaust plenums and
   cylinders, joined by compressible-flow restrictions (throttle, valves,
   tailpipe). Each volume stores species masses and absolute internal energy, and
-  the whole system is integrated with RK4 in crank angle (0.5° step: results match
-  0.1° within 0.05 %). The step is also capped at 60 µs, so it shortens below
-  ~1400 rpm: at 0.5° and 1000 rpm the turbocharged engines diverged. Short runner segments cap it
-  further (√2 times the time a wave takes to cross one, the stability limit of RK4 for a row of
-  them): below ~2800 rpm in the two Cosworths, whose 14 mm segments blew up at 1500. A step check at
-  full load (0.25° against 0.5°) agrees within 0.5 % on every preset tried except the
-  TJ2005 V10 at 4900 rpm, far below its working range, where 0.25° gives 8 % more
-  torque (a strong runner resonance; that point is not step-converged).
+  the whole system is integrated with RK4 in crank angle, in steps of 0.5° at high speed. At low
+  speed a degree lasts longer and the step shortens (0.25° to 0.05°). While a point settles the step only has
+  to be stable: at most 60 µs, and √2 times what a wave takes to cross a runner segment, beyond which it
+  blows up. The last cycles go on one short enough to carry the waves well, 0.4 times that
+  crossing: the filling is then within 0.25 % of that of a 0.1° step, where the stable one alone was up
+  to 6 % short in the turbo engines at 1000 rpm and 10 % in the racing ones at 3000. Transients (the live pedal,
+  turbo response) go on the stable one.
 - **Cylinder layout**: in line, V (any bank angle) or boxer. The firing comes from the
   geometry: a cylinder is at TDC when its crankpin points along its own axis, and the cam
   picks one of every two such passes (the most even choice). With split crankpins the engine

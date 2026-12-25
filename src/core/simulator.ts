@@ -249,15 +249,22 @@ const MAX_STEP_TIME = 60e-6;
  * in the exhaust, the blowdown (about 1900 K).
  */
 const PIPE_STABILITY = Math.SQRT2;
+/**
+ * And for accuracy: how far a wave may travel in a step, in segments. Up to here the filling is
+ * within 0.25 % of that of a 0.1 deg step (all presets, 1000 to 9000 rpm, two pedals; one point in 174 at
+ * 1 %); at 0.6 to 1.1 it was 2 % off on average and up to 6 (the turbo engines below 1500 rpm, the
+ * racing ones below 5000).
+ */
+const PIPE_ACCURACY = 0.4;
 const INTAKE_WAVE_SPEED = 650;
 const EXHAUST_WAVE_SPEED = 850;
 
-/** Longest step in time for this engine, s. */
-function maxStepTime(e: EngineConfig): number {
+/** Longest step in time for this engine, s, with waves crossing `travel` segments in one. */
+function maxStepTime(e: EngineConfig, travel: number): number {
   const inL = e.intake.runnerLength ?? 0, exL = e.exhaust.runnerLength ?? 0;
   let t = MAX_STEP_TIME;
-  if (inL > 0) t = Math.min(t, (PIPE_STABILITY * inL) / INTAKE_SEGMENTS / INTAKE_WAVE_SPEED);
-  if (exL > 0) t = Math.min(t, (PIPE_STABILITY * exL) / EXHAUST_SEGMENTS / EXHAUST_WAVE_SPEED);
+  if (inL > 0) t = Math.min(t, (travel * inL) / INTAKE_SEGMENTS / INTAKE_WAVE_SPEED);
+  if (exL > 0) t = Math.min(t, (travel * exL) / EXHAUST_SEGMENTS / EXHAUST_WAVE_SPEED);
   return t;
 }
 
@@ -265,8 +272,8 @@ function maxStepTime(e: EngineConfig): number {
 function stepFor(omega: number, longest: number): number {
   return STEP_CHOICES.find((h) => h / omega <= longest) ?? STEP_CHOICES[STEP_CHOICES.length - 1];
 }
-/** Knock control's search counts a point as settled at this many times the tolerance. */
-const KNOCK_SEARCH_TOLERANCE = 5;
+/** Knock control's search and the quick step count a point as settled at this many times the tolerance. */
+const LOOSE_TOLERANCE = 5;
 /**
  * EGR loop, integral action once a cycle with the gain scheduled on the valve's own response:
  * the flow through it goes with its opening, so the rate per unit of opening is about
@@ -301,8 +308,16 @@ export function defaultMaxCycles(e: EngineConfig): number {
 }
 
 export interface SimulationOptions {
-  /** Integration step, deg. Must divide 1. Default: 0.5, shorter at low rpm (see maxStepTime). */
+  /**
+   * Integration step, deg. Must divide 1. Default: 0.5, shorter at low rpm (see maxStepTime): long
+   * enough to be quick but stable while a run settles, and accurate from there to the end (`refine`).
+   */
   step?: number;
+  /**
+   * End a run on the accurate step (default). Cycles as they come (`step`) go on the stable one, so
+   * a run that only settles where they start leaves it out, not to begin with a jump.
+   */
+  refine?: boolean;
   maxCycles?: number;
   minCycles?: number;
   tolerance?: number;
@@ -671,7 +686,7 @@ export class EngineSimulator {
     this.meanWallArea = this.geom.meanWallArea();
     // The integrator is explicit: at low rpm a 0.5 deg step lasts long enough for the
     // smallest volumes (turbocharged ones, short runners) to go unstable, so it is capped in time.
-    this.h = options.step ?? stepFor(this.omega, maxStepTime(e));
+    this.h = options.step ?? stepFor(this.omega, maxStepTime(e, PIPE_STABILITY));
 
     const amb = e.ambient;
     this.diesel = !!fuel.compressionIgnition;
@@ -1157,7 +1172,7 @@ export class EngineSimulator {
     e.operating.throttle = pedal;
     this.omega = rpm * 6;
     this.meanPistonSpeed = (2 * e.cylinders.stroke * rpm) / 60;
-    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e));
+    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY));
     this.throttleA = 0.85 * throttleArea(e.intake.throttleDiameter, this.throttlePlate(), this.geom.displaced * e.cylinders.count);
     if (this.turboState) this.turboState.targetP = e.ambient.pressure + e.turbo!.boost * this.boostDemand();
     if (this.diesel) this.updateDieselRequest();
@@ -2106,6 +2121,8 @@ export class EngineSimulator {
     minCycles: number;
     tol: number;
     knockSearch: boolean;
+    /** The accurate step, while the run still settles on a longer one. */
+    fine?: number;
     log: SettleLog;
     /** Per cycle, the furthest any settling criterion is from its tolerance (NaN when not measured). */
     worst: number[];
@@ -2119,6 +2136,8 @@ export class EngineSimulator {
     const log: SettleLog = { imep: [], air: [] };
     if (this.turboState) { log.turboSpeed = []; log.wastegate = []; }
     if (knockSearch) log.knockRetard = [];
+    if (!opt.step) this.h = stepFor(this.omega, maxStepTime(this.config, PIPE_STABILITY));
+    const fine = stepFor(this.omega, maxStepTime(this.config, PIPE_ACCURACY));
     this.runState = {
       n: 1,
       converged: false,
@@ -2127,6 +2146,7 @@ export class EngineSimulator {
       minCycles: opt.minCycles ?? 4,
       tol: opt.tolerance ?? 1e-3,
       knockSearch,
+      fine: !opt.step && !opt.adaptive && (opt.refine ?? true) && fine < this.h ? fine : undefined,
       log,
       worst: [],
     };
@@ -2183,10 +2203,10 @@ export class EngineSimulator {
       const turboError = Math.max(ts ? Math.max(Math.abs(ts.omega - omegaBefore) / ts.omega / 0.3, Math.abs(ts.actuator - actBefore) * 0.1) : 0, Math.abs(this.egrShare - egrBefore) * 0.1, Math.abs(this.egrThrottle - throttleBefore) * 0.1);
       // Knock control acts on the settled engine, like a calibration engineer homing in on
       // the knock limit: listen, move the spark, let it settle again, listen again. While
-      // searching, "settled" is looser; the final point is held to the full tolerance.
+      // searching, "settled" is looser, as on the quick step; the final point is held to the full tolerance.
       const kc = this.ecu && !this.diesel && this.config.ecu?.knockControl ? this.ecu.knock : undefined;
       const searching = !!kc && !kc.settled;
-      const t = searching ? KNOCK_SEARCH_TOLERANCE * st.tol : st.tol;
+      const t = searching || st.fine !== undefined ? LOOSE_TOLERANCE * st.tol : st.tol;
       const prev = st.prev;
       st.n++;
       if (!prev) { st.worst.push(NaN); st.prev = { imep: summary.imepNet, air: summary.air }; continue; }
@@ -2213,6 +2233,16 @@ export class EngineSimulator {
           // Settled to the full tolerance it knocks again: one more step of retard.
           if (kc && this.knockedLastCycle() && kc.retard < KNOCK.maxRetard) {
             kc.update(true);
+            st.prev = undefined;
+            continue;
+          }
+          // Settled on the quick step: on to the accurate one, with as many cycles again to settle.
+          if (st.fine !== undefined) {
+            this.h = st.fine;
+            st.fine = undefined;
+            st.maxCycles += n;
+            st.minCycles += n;
+            kc?.refine();
             st.prev = undefined;
             continue;
           }

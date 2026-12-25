@@ -428,7 +428,7 @@ export function drive(e: EngineConfig, spec: DriveSpec, onCycle?: (s: DriveSampl
   start.operating.rpm = spec.startRpm;
   start.operating.throttle = Math.max(pedalAt(spec.pedal, 0), MIN_THROTTLE);
   // The same simulator goes on into the run, each cylinder carrying on where it is in its cycle.
-  const sim = createSimulator(start, { trace: false });
+  const sim = createSimulator(start, { trace: false, refine: false });
   sim.run();
   sim.beginTransient();
   const setupSeconds = (performance.now() - t0) / 1000;
