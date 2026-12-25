@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { pedalStep } from '../src/core/analysis';
 import { at } from './turboPoint';
 

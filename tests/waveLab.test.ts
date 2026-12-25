@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/core/engines/presets';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { engineFigures, loadWaveLab, PulseSpec, soundSpeed, unfit } from '../src/ui/waves/waveLab';
 
 // The physics is tested in Rust against exact solutions (rust/wave-lab/tests); here, that the

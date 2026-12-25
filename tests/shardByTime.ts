@@ -4,21 +4,21 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
 // here still runs: it only counts as OTHER, so the shards come out less even. To bring them up to
 // date, read the time vitest prints next to each file in the CI log.
 const SECONDS: Record<string, number> = {
-  'diesel.test.ts': 250,
-  'drive.test.ts': 220,
-  'compressor.test.ts': 190,
-  'turbo.test.ts': 190,
+  'wasm.test.ts': 280,
+  'diesel.test.ts': 150,
   'ecu.test.ts': 150,
-  'calibrate.test.ts': 130,
-  'presets.test.ts': 130,
+  'turbo.test.ts': 120,
+  'turboThreshold.test.ts': 110,
   'wallTemperature.test.ts': 110,
-  'cycle.test.ts': 90,
-  'wasm.test.ts': 90,
-  'turboThreshold.test.ts': 70,
-  'waveLab.test.ts': 40,
+  'presets.test.ts': 90,
+  'compressor.test.ts': 80,
+  'calibrate.test.ts': 70,
+  'drive.test.ts': 70,
+  'emissions.test.ts': 60,
+  'cycle.test.ts': 50,
   'runnerWaves.test.ts': 40,
-  'emissions.test.ts': 30,
-  'balance.test.ts': 20,
+  'waveLab.test.ts': 40,
+  'balance.test.ts': 30,
 };
 const OTHER = 10;
 

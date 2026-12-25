@@ -4,7 +4,7 @@ import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
 import { CylinderGeometry } from '../src/core/geometry';
 import { lossLadder, ottoCycle, runClosedCycle } from '../src/core/ideal';
 import { adiabatic } from '../src/core/models/heatTransfer';
-import { simulate } from '../src/core/simulator';
+import { simulate } from '../src/core/backend';
 import { GASOLINE } from '../src/core/thermo/fuels';
 import { GasModel } from '../src/core/thermo/mixture';
 import { NS, R_UNIVERSAL } from '../src/core/thermo/species';

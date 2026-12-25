@@ -1,13 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { simulate } from '../src/core/backend';
 import { cloneConfig, EngineConfig, setCylinderCount, WALL_DATA } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { CylinderGeometry } from '../src/core/geometry';
-import { EngineSimulator, simulate } from '../src/core/simulator';
-import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
+import { EngineSimulator } from '../src/core/simulator';
+import { WasmEngineSimulator } from '../src/core/wasmSim';
 import { mergeConfig } from '../src/ui/savedEngine';
-
-beforeAll(() => initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url))));
 
 const at = (id: string, rpm: number, throttle = 1): EngineConfig => {
   const e = cloneConfig(PRESETS[id]);
