@@ -252,7 +252,7 @@ tools used in industry before 1D gas dynamics):
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
   rpm, which this wheel's map needs about 570 m/s for, past the 530 m/s Garrett allows the
   GT1749V the map was measured on; the real engine's own compressor map is not public (see
-  the limitations). The model's cylinders also fill 6-11 % better than a measured diesel's
+  the limitations). The model's cylinders also fill 6-12 % better than a measured diesel's
   (calibration section), so on a real engine these boosts would give less. While searching, a
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
@@ -355,8 +355,8 @@ tools used in industry before 1D gas dynamics):
 ### Quick and full computing
 
 The app has a switch, Quick (the default) or Full, kept in the browser. Quick settles each
-steady point to 0.5 % instead of 0.1 % (about 1.7 times faster; measured on seven points of
-five presets, within 1 % of torque and fuel) and runs the dyno a point every 250 rpm (500 past
+steady point to 0.5 % instead of 0.1 % (1 to 1.6 times faster on ten points of
+eight presets, within 1.6 % of torque and fuel) and runs the dyno a point every 250 rpm (500 past
 9000 rpm) instead of 100 (250): 2.5 to 6.7 times faster, peak torque and power within 1 %, but
 features narrower than the step (a turbo coming in, an intake resonance) come out smoother,
 up to 16 % between two points on the DW10's boost knee. A quick point or dyno sweep offers
@@ -464,11 +464,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
 - Live pedal: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
   (no shunt). Fuel mixed upstream (port or ideal vapour) is carried from the throttle,
   so a fuel cut is modelled as no combustion rather than as an empty intake.
-- Speed: with the Rust/Wasm core one engine cycle costs about 17 ms (single cylinder),
-  55-65 ms (four cylinders, turbo or not) and 120-180 ms (Formula 1 V8-V12) on one core,
-  whatever the rpm (1440 RK4 steps of 0.5°); the TypeScript simulator takes about four
-  times as long. The live pedal is therefore around real time for the single, up to 3×
-  slower for the four-cylinder cars and 8-20× for the Formula 1 engines.
+- Speed: with the Rust/Wasm core one engine cycle costs about 18 ms (single cylinder),
+  50-70 ms (three or four cylinders, turbo or not) and 130-190 ms (Formula 1 V8-V12) on one core at
+  steps of 0.5° (1440 of RK4), and 2 to 5 times that in the last cycles of a point at low rpm; the TypeScript
+  simulator takes about three times as long. The live pedal is therefore around real time for the single, up to 3×
+  slower for the cars, 7× for the motorcycle and 8-22× for the Formula 1 engines.
   An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
   event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
   against the fixed 0.5°: 1.5-3× faster near the top of each engine's range, but 1.2-2.5×
@@ -489,32 +489,32 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | Preset | Published | Simulated on its ECU |
 |---|---|---|
 | Yamaha SR500, single | 36 N·m @ 5500, 24 kW @ 6500 | 37-40 N·m, 22 kW (−7 %) |
-| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 202 N·m (218 @ 5000), 133 kW |
-| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 89 N·m (96 @ 4500), 48 kW (−7 %) |
-| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 237 N·m @ 1500, 241-257 N·m @ 2000-3500, 110-112 kW @ 4500-6000 |
-| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 245 N·m @ 1500, 251-266 N·m @ 2500-3500, 109-111 kW @ 4500-6000 |
-| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 227 N·m @ 1500, 236-237 N·m @ 2500-3500, 111-112 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 229 N·m @ 1250 (0.70 bar of boost, still spooling), 323-335 N·m @ 1500-2500, 109.3 kW @ 3750 (−1 %, on 1.03 bar of boost) |
+| Mazda SkyActiv-G 2.0 L4 | 205 N·m @ 4000, 135 kW @ 7000 | 203 N·m (218 @ 5000), 133 kW |
+| Toyota 1KR-FE L3 | 94 N·m @ 3600, 52 kW @ 6000 | 89 N·m (96 @ 4500), 48 kW (−8 %) |
+| VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 247 N·m @ 1500, 237-255 N·m @ 2000-3500, 109-111 kW @ 4500-6000 |
+| VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 254 N·m @ 1500, 247-264 N·m @ 2500-3500, 108-110 kW @ 4500-6000 |
+| VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 232 N·m @ 1500, 235 N·m @ 2500-3500, 110 kW @ 5500-6000 |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 232 N·m @ 1250 (0.70 bar of boost, still spooling), 323-336 N·m @ 1500-2500, 109.5 kW @ 3750 (on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−12 %), 81 kW (−8 %) |
-| Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 258 N·m (−11 %), 509 kW (−10 %) |
-| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 587 kW (−14 %) |
+| Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 258 N·m (−11 %), 510 kW (−9 %) |
+| Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 586 kW (−14 %) |
 | Honda RA121E V12 (McLaren MP4/6, 1991) | 541 kW @ 13,500 | 531 kW (−2 %) |
 
-Naturally aspirated road cars land within about ±7 % on their base calibration, cams
+Naturally aspirated road cars land within about 8 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
 goes from 185 to 207 N·m.
 The turbo petrol engines reach their torque plateau at 1500 rpm because of the scavenging in their
 stock cam maps; with the cams parked the two wastegate ones had a third of their boost there and
-made 152 and 159 N·m. The evo2 stays 5-9 % low. The published 250 N·m at 1500 rpm may be generous for steady running, though: the Honda, measured by the
+made 161 and 167 N·m. The evo2 stays 6-7 % low. The published 250 N·m at 1500 rpm may be generous for steady running, though: the Honda, measured by the
 EPA, gave 196 N·m at 1500 rpm (220 published), 232 at 1700. It also shows the price of scavenging: 287 g/kWh at
-1500 rpm and full load, against 237-244 at 2250 rpm and 206-213 N·m; the first eTSI goes from 316 (at a higher
-load) to 252. The 1.4 TSI's boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
+1500 rpm and full load, against 237-244 at 2250 rpm and 206-213 N·m; the first eTSI goes from 310 (at a higher
+load) to 253. The 1.4 TSI's boost taper above 4000 rpm (its ECU map) holds its power at the rated 110 kW, as the
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
 The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
-1250 rpm it is still spooling (0.72 of its 1.2 bar), as the real engine is. The
+1250 rpm it is still spooling (0.70 of its 1.2 bar), as the real engine is. The
 single and the motorcycle are 7-12 % low at their rated points where their unknown pipe geometry and the
 lumped wave model matter most. The two Cosworths are well short, mostly, it appears
 (below), for want of air. Their figures depend on strong intake and exhaust wave tuning the lumped runners only partly
@@ -528,19 +528,19 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
 | | CA2006, 19,250 rpm | TJ2005, 18,750 rpm | RA121E, 13,500 rpm |
 |---|---|---|---|
 | Mean piston speed | 25.5 m/s | 26.4 m/s | 22.3 m/s |
-| Gross indicated power | 689 kW | 815 kW | 697 kW |
-| Pumping | 43 kW (1.11 bar) | 56 kW (1.19 bar) | 42 kW (1.07 bar) |
-| Friction | 137 kW (3.56 bar) | 172 kW (3.68 bar) | 124 kW (3.16 bar) |
-| Brake power | 509 kW | 587 kW | 531 kW |
-| Published less simulated | 54 kW | 93 kW | 10 kW |
-| Cylinder wall heat, share of the fuel | 8.5 % | 8.7 % | 9.8 % |
-| Volumetric efficiency | 1.19 | 1.16 | 1.19 |
-| Brake power gained with adiabatic walls | 65 kW | 72 kW | 73 kW |
+| Gross indicated power | 690 kW | 813 kW | 698 kW |
+| Pumping | 43 kW (1.11 bar) | 54 kW (1.16 bar) | 42 kW (1.08 bar) |
+| Friction | 138 kW (3.58 bar) | 173 kW (3.69 bar) | 125 kW (3.17 bar) |
+| Brake power | 510 kW | 586 kW | 531 kW |
+| Published less simulated | 53 kW | 94 kW | 10 kW |
+| Cylinder wall heat, share of the fuel | 7.9 % | 8.1 % | 9.2 % |
+| Volumetric efficiency | 1.19 | 1.15 | 1.19 |
+| Brake power gained with adiabatic walls | 69 kW | 76 kW | 76 kW |
 
 - **Friction**: the published evidence found does not justify lowering it. Blair's correlation for petrol engines
   with plain bearings (1 bar + 0.105 bar per m/s of piston speed; *Design and Simulation of
   Four-Stroke Engines*, 1999, as [tabulated here](https://hpwizard.com/fmep.html)) gives
-  3.7 / 3.8 / 3.3 bar, 3-6 % above the model. His
+  3.7 / 3.8 / 3.3 bar, 2-5 % above the model. His
   [MotoGP example](http://www.profblairandassociates.com/pdfs/Back_to_basics.pdf) at
   16,100 rpm and 25 m/s has 3.26 bar; the preset constants give 3.4-3.5 there. Lower figures
   exist: [Taylor (SAE 2002-01-3355)](https://www.eng.auburn.edu/~jacksr7/SAE2002013355.pdf)
@@ -552,10 +552,10 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   way: to match the exhaust pressure of its V10, Honda doubled the cylinder heat transfer of
   its 1D model while the intake valves are shut ([F1 Special, 2009](http://f1-forecast.com/pdf/F1-Files/Honda/F1-SP2_11e.pdf),
   Table 1). Between multipliers of 1 and 2 (the presets use 1.4) the three engines move by
-  +15 to +17 and -22 to -25 kW. The ×1.4 has no racing source, nor has the walls' conductance.
-- **Pipe resolution** is not the main limit either. With 8, 16 or 32 segments per runner instead of
-  4 (509, 587 and 531 kW), the CA2006 gives 515 / 518 / 519 kW, the TJ2005 590 / 592 / 594 and the RA121E
-  535 / 536 / 537.
+  +18 to +19 and -29 to -33 kW. The ×1.4 has no racing source, nor has the walls' conductance.
+- **Pipe resolution** is not the main limit either. With 16 or 32 segments in every runner instead of 8 in the
+  intake and 4 in the exhaust (510, 586 and 531 kW), the CA2006 gives 513 / 515 kW, the TJ2005 589 / 591 and the
+  RA121E 533 / 534.
 - **Filling** is. Grand Prix Engines' Note 108 suggests a volumetric efficiency of 1.3 for the CA2006 (an
   estimate from its power, not a measurement). The presets breathed
   like road cars; each step, from published racing data where there is any, at the power peak:
@@ -569,6 +569,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   | racing air filter and air box | 489 kW, 1.17 | 576 kW, 1.11 | 503 kW, 1.13 |
   | the gas in the pipes carries its momentum and kinetic energy | 471 kW, 1.13 | 575 kW, 1.11 | 478 kW, 1.08 |
   | pipe lengths inferred from the rated speed | 509 kW, 1.19 | 587 kW, 1.16 | 531 kW, 1.19 |
+  | walls from a heat balance, finer intake pipes | 510 kW, 1.19 | 586 kW, 1.15 | 531 kW, 1.19 |
 
   - *Valves*: Honda published the intake lift curve and the 19/64° timing of its 2008 V8, the RA808E
     ([Development of Valvetrain for Formula One Engine](https://www.jstage.jst.go.jp/article/hondatechnicalreview/F1/SP/F1_2009_F1_SP_10/_supplement/_download/F1_2009_F1_SP_10_1.pdf), 2009).
@@ -585,7 +586,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   - *Filter and air box*: a road car's cost 4 % of the pressure at this piston speed. Honda kept a filter, since dirt
     could end a race; one from mass-market cars for dusty areas cost its V10 4 kW more than its racing one, some 0.6 % (same
     paper). So most of this step would be the box and ducts, not the filter. The racing ones here take 0.65 % of the
-    pressure, an order of magnitude and not a measurement; with none at all the CA2006 would give 517 kW.
+    pressure, an order of magnitude and not a measurement; with none at all the CA2006 would give 518 kW.
 
   - *Momentum*: a correction of the simulator's pipes, for every engine, not a setting. It takes power off here, at the
     peak, and fills the middle of the range, where these engines had a hole the one-dimensional model lacks (below).
@@ -600,15 +601,15 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
   That the TJ2005 and the 1991 RA121E had the same cam shape, ports, injectors and filter is an assumption; they keep
   their own pipe diameters and valve angles, typical values.
 
-  The remaining 54 kW of the CA2006 (11 % of the torque at 17,000 rpm, 10 % of the power at 19,250) are not explained. Its
-  torque is nearly flat from 15,000 to 18,000 rpm (258-265 N·m) where the published one peaks at 17,000.
+  The remaining 53 kW of the CA2006 (11 % of the torque at 17,000 rpm, 9 % of the power at 19,250) are not explained. Its
+  torque is nearly flat from 15,000 to 18,000 rpm (258-266 N·m) where the published one peaks at 17,000.
   Of everything tried one by one (exhaust valves, timing, collectors, pipe diameters, mixture, spark, compression) only the
   valves' flow weighs that much: 10 % more diameter gives 31 kW, but the diameters are the published ones and the intake flow
   is already that of a measured racing head. An intake pipe that widens towards its mouth, tried in the one-dimensional
   model from 1.15 to 1.5 times the diameter, fills no better than a straight one of the right length.
 - **Consumption** agrees: Cosworth's 2013 CA used 275 g/kWh at full power
   (Race Engine Technology 73, quoted in Grand Prix Engines' Note 108) with 16.6 bar of BMEP at
-  17,250 rpm. The 2006 preset gives 279 there, at 13.5 bar; with its earlier breathing, 309 at 12.1
+  17,250 rpm. The 2006 preset gives 278 there, at 13.6 bar; with its earlier breathing, 309 at 12.1
   (two versions of the engine, so a hint and not a measurement).
 
 ### A measured diesel
@@ -626,7 +627,7 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
   area the model's pressure before the turbine is 0.1-0.4 bar above the measured 2.9-4.0
   bar from 2500 rpm (its flow is higher too, below). At 1500-2000 rpm the model needs less
-  exhaust pressure than the real turbo (1.96 against 2.53 bar at 1500). The compressor's
+  exhaust pressure than the real turbo (1.97 against 2.53 bar at 1500). The compressor's
   efficiency towards low flow was refitted to a measured map since (0.90 of the peak at two
   thirds of the best flow, 0.84 at 0.55), which changes little here: this engine's compressor
   is a guess (its map is not published), and the bench's own figures give it 0.59 at 1500 rpm
@@ -639,23 +640,23 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   0.65 of the presets' Chen-Flynn constants.
 - **Wall heat**: with the presets' Woschni ×1.4 the consumption was 5-12 % high; with plain
   Woschni and the friction above it is within 5 % from 1500 to 4400 rpm (216 / 205 / 218 /
-  224 / 227 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
-  The exhaust is then 40-65 °C hotter than the bench's thermocouple (835 against 785 °C at
-  1500 rpm, 816 against 774 at 3750).
+  225 / 227 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
+  The exhaust is then 40-65 °C hotter than the bench's thermocouple (832 against 785 °C at
+  1500 rpm, 822 against 774 at 3750).
 - **Burn**: with the injector's measured flow (1.5 times the model's nozzle for this
-  cylinder) the 90 % burn point is within 8° of the measured (47 / 39 / 46 / 42 / 26° after
+  cylinder) the 90 % burn point is within 8° of the measured (48 / 40 / 46 / 43 / 26° after
   TDC against 49 / 48 / 41 / 40 / 23) on the mixing constants as they were.
 - **Filling, still wrong**: the model took in 7-14 % more air than the engine did, so its
   torque at the measured boost is that much higher. Heating in the intake ports (added for
   this, above) accounts for one to two points: the model now fills the cylinders to
-  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-11 % more air. Walls at the
+  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-12 % more air. Walls at the
   temperature of a heat balance instead of a fixed 450 K move it by less than a point. At intake
   closing the model's cylinder is at 1.05-1.15 times the manifold pressure and 40-75 °C
   above its temperature; the valve timing is BMW's. What is left has no sourced
   explanation yet (the swirl ports' flow losses and where the bench reads the manifold
   temperature are candidates), and no factor was fitted to hide it.
 - The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
-  pressure (model 3-13 % higher to 4250 rpm, 32 % at 4400) and pumping (model 0.2-1 bar more from 3000 rpm, part of
+  pressure (model 3-13 % higher to 4250 rpm, 33 % at 4400) and pumping (model 0.2-1 bar more from 3000 rpm, part of
   it from the extra air) are not held against the model.
 
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then
@@ -684,10 +685,10 @@ the three at once.
 
 | | measured | model, mean wall |
 |---|---|---|
-| 2.2 four, full load, 1400 / 5000 rpm (chamber) | 130 / 248 °C | 151 / 246 °C |
-| 1.0 turbo three, 1500 rpm, 20 / 80 / 100 N·m (piston) | 171 / 229 / 235 °C | 124 / 156 / 161 °C |
+| 2.2 four, full load, 1400 / 5000 rpm (chamber) | 130 / 248 °C | 151 / 247 °C |
+| 1.0 turbo three, 1500 rpm, 20 / 80 / 100 N·m (piston) | 171 / 229 / 235 °C | 124 / 156 / 160 °C |
 | the same at 3000 rpm, 100 N·m (piston) | 274 °C | 200 °C |
-| with oil jets, 100 N·m, 1500 / 3000 rpm (piston) | 160 / 186 °C | 141 / 169 °C |
+| with oil jets, 100 N·m, 1500 / 3000 rpm (piston) | 160 / 186 °C | 142 / 169 °C |
 
 The piston is the hottest of the three surfaces, so the mean belongs below it. Full load changes little (up to 3 %);
 what moves is the knock limit, below. The SR500 is air-cooled and keeps fixed walls.
@@ -705,10 +706,10 @@ measured loads and compares the angle at which half the fuel has burned (CA50, �
 |---|---|---|---|---|---|---|---|---|---|
 | BMEP, bar | 12.5 | 17 | 20 | 20 | 20 | 20.1 | 20 | 19.4 | 18 |
 | measured | 16 | 23.5 | 24.3 | 22.2 | 21.2 | 20.8 | 22.8 | 24.3 | 20.8 |
-| model | 18.5 | 22.9 | 25.0 | 22.6 | 19.8 | 19.3 | 19.2 | 18.4 | 15.4 |
+| model | 18.6 | 22.0 | 25.1 | 22.7 | 19.8 | 19.3 | 18.1 | 18.4 | 16.3 |
 
 - Up to 3500 rpm it is within 3°, and from 4000 rpm 4-6° early: there the model lets the engine burn sooner than
-  the real one did. With the walls at a fixed 450 K it was 4° late at 1250 rpm and up to 8° early (rms 4.1° against 3.1°).
+  the real one did. With the walls at a fixed 450 K it was 4° late at 1250 rpm and up to 7° early (rms 4.0° against 3.2°).
 - The Douaud-Eyzat delay is known to miss that trend. The authors' own model (GT-Power, the same delay) needed its activation
   energy corrected by speed, by a factor from 0.4 at 1000 rpm to 1 at 5000, and then matched within ±3°. That map
   does not carry over: put into this model it leaves no knock at all up to 2000 rpm.
@@ -819,8 +820,8 @@ at 5500 rpm:
 |---|---|---|
 | 5 cm / 5 cm | 0.84 | 0.87 |
 | 30 cm / 5 cm | 0.98 | 1.04 |
-| 5 cm / 80 cm | 0.88 | 0.93 |
-| 30 cm / 80 cm (the preset) | 1.01 | 1.08 |
+| 5 cm / 80 cm | 0.89 | 0.93 |
+| 30 cm / 80 cm (the preset) | 1.02 | 1.08 |
 
 Almost without pipes the two agree within 4 %; with them the one-dimensional model tunes more
 strongly.
@@ -833,9 +834,9 @@ temperatures are assumed. Nothing was adjusted to fit.
 
 | against the measurements | simulator | one-dimensional |
 |---|---|---|
-| filling by length, 1600 rpm: rms error, correlation | 3.3 %, 0.69 | 3.6 %, 0.75 |
-| filling by length, 1220 rpm | 3.1 %, 0.68 | 4.0 %, 0.60 |
-| pressure swing in the inlet pipe, 1600 rpm (7.0 psi on average) | 1.6 psi, 0.70 | 1.0 psi, 0.96 |
+| filling by length, 1600 rpm: rms error, correlation | 3.4 %, 0.69 | 3.6 %, 0.75 |
+| filling by length, 1220 rpm | 3.2 %, 0.68 | 4.0 %, 0.60 |
+| pressure swing in the inlet pipe, 1600 rpm (7.0 psi on average) | 1.9 psi, 0.70 | 1.0 psi, 0.96 |
 
 The measured mean pressure itself varies by only 3.5 % rms, so neither model predicts filling much
 better than a constant would. The one-dimensional model follows the pressure wave clearly better
@@ -853,17 +854,17 @@ Nothing was adjusted to fit. The simulator was given the same figures, with 100 
 
 | against the measurements | simulator | one-dimensional |
 |---|---|---|
-| mean filling (measured 96.3 %) | 98.3 % | 104.7 % |
-| rms error, points of filling | 4.7 | 8.9 |
-| rms error of the shape (each curve over its mean; a constant would give 8.8 %) | 4.4 % | 3.1 % |
-| correlation | 0.87 | 0.94 |
-| pressure swing in the runner at 3000, 3750, 4750 rpm (measured 0.46, 0.62, 0.79 bar) | 0.46, 0.62, 0.81 | 0.49, 0.62, 0.81 |
+| mean filling (measured 96.3 %) | 99.0 % | 104.7 % |
+| rms error, points of filling | 5.0 | 8.9 |
+| rms error of the shape (each curve over its mean; a constant would give 8.8 %) | 4.5 % | 3.1 % |
+| correlation | 0.86 | 0.94 |
+| pressure swing in the runner at 3000, 3750, 4750 rpm (measured 0.46, 0.62, 0.79 bar) | 0.48, 0.63, 0.82 | 0.49, 0.62, 0.81 |
 
 So the one-dimensional model follows the ups and downs with speed better, and the simulator gets the
 amount of air better: the other reads 9 % too much, and why is not known. Its correlation stays
 between 0.90 and 0.96 with other flow coefficients (0.55, 0.75), friction, wall heat or exhaust
 lengths, and the excess between 6 and 10 %. The pressure wave of the simulator was too weak (0.42, 0.60, 0.68 bar) until its
-pipes carried momentum and kinetic energy. With 16 segments a runner instead of 4 the simulator
+pipes carried momentum and kinetic energy. With 16 segments a runner the simulator
 itself reaches 3.0 % and 0.94 with a mean of 99.0 %. That gain comes from the exhaust, 4.9 m long
 here: 16 segments in the exhaust alone give 2.9 % and 0.95, in the intake alone 4.4 % and 0.87. The presets,
 with exhausts of 0.15 to 0.8 m, are the other way round: 8 segments in the intake take away a third to a half of
@@ -875,23 +876,23 @@ Sound and Vibration 271, 2004) measured the intake port and cylinder pressures o
 Formula 1 engine at full pedal. They give its intake pipe (150 mm by 50 mm, on a 30 L plenum) and valve
 events, not the rest, taken here from the TJ2005; eight combinations of the unknown ones (valve
 timing as given or 20° wider at each end, pipe end correction, exhaust length) were run. At 13,000 rpm and 40° after BDC the cylinder was at 1.57 bar: the
-simulator gives 1.46 and the one-dimensional model 1.53 on average, against 1.06 measured and 1.08 and 1.07
+simulator gives 1.47 and the one-dimensional model 1.53 on average, against 1.06 measured and 1.09 and 1.08
 at 7000. The momentum and kinetic energy the simulator's pipes now carry brought its port pressure closer to the measured one
-(0.144 to 0.118 bar rms during the intake at 13,000 rpm; the one-dimensional model 0.114) and left the cylinder's nearly where it was (1.44).
+(0.144 to 0.113 bar rms during the intake at 13,000 rpm; the one-dimensional model 0.115) and left the cylinder's nearly where it was (1.44).
 
 Filling of the naturally aspirated presets at full pedal, simulator / one-dimensional:
 
 | preset | rpm: simulator / one-dimensional |
 |---|---|
-| Yamaha SR500 | 3000: 0.87 / 0.88, 4500: 0.88 / 0.89, 5500: 0.91 / 0.91, 6500: 0.86 / 0.88 |
-| Mazda SkyActiv-G 2.0 | 2000: 0.87 / 0.84, 4000: 1.02 / 1.00, 6000: 1.11 / 1.10, 7000: 1.02 / 1.01 |
-| Toyota 1KR (EGR shut) | 2000: 0.89 / 0.90, 3600: 0.96 / 0.97, 5000: 1.01 / 1.06, 6000: 0.90 / 0.95 |
-| Honda CBR600RR | 6000: 0.85 / 0.86, 9000: 0.77 / 0.83, 11250: 1.04 / 1.05, 13500: 1.06 / 1.09 |
-| Cosworth CA2006 | 12000: 0.89 / 0.84, 15000: 1.15 / 1.16, 17500: 1.18 / 1.22, 19250: 1.19 / 1.27 |
-| Cosworth TJ2005 | 12000: 0.83 / 0.88, 15000: 1.14 / 1.21, 17000: 1.14 / 1.22, 18750: 1.16 / 1.24 |
-| Honda RA121E | 8000: 0.78 / 0.82, 10000: 1.00 / 1.09, 12000: 1.13 / 1.25, 13500: 1.19 / 1.28 |
+| Yamaha SR500 | 3000: 0.87 / 0.88, 4500: 0.89 / 0.89, 5500: 0.92 / 0.90, 6500: 0.86 / 0.88 |
+| Mazda SkyActiv-G 2.0 | 2000: 0.89 / 0.85, 4000: 1.03 / 0.99, 6000: 1.11 / 1.09, 7000: 1.02 / 1.00 |
+| Toyota 1KR (EGR shut) | 2000: 0.89 / 0.90, 3600: 0.96 / 0.96, 5000: 1.01 / 1.05, 6000: 0.89 / 0.94 |
+| Honda CBR600RR | 6000: 0.85 / 0.86, 9000: 0.77 / 0.82, 11250: 1.03 / 1.04, 13500: 1.05 / 1.08 |
+| Cosworth CA2006 | 12000: 0.90 / 0.85, 15000: 1.15 / 1.16, 17500: 1.17 / 1.20, 19250: 1.19 / 1.26 |
+| Cosworth TJ2005 | 12000: 0.89 / 0.93, 15000: 1.12 / 1.18, 17000: 1.13 / 1.18, 18750: 1.15 / 1.23 |
+| Honda RA121E | 8000: 0.79 / 0.83, 10000: 1.01 / 1.08, 12000: 1.13 / 1.24, 13500: 1.19 / 1.26 |
 
-The road engines agree within 5 %, the CBR600RR within 7 % and the racing ones within 10 %, the simulator mostly on
+The road engines and the CBR600RR agree within 6 %, the racing ones within 9 %, the simulator mostly on
 the low side. Until its pipes carried momentum and kinetic energy, the racing ones, with the lengths they had then, filled up to a
 quarter less than the one-dimensional model in the middle of their range (CA2006 at 12,000 rpm: 0.88 / 1.14; with
 both, and those same lengths, 1.06).
