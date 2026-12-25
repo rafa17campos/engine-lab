@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cloneConfig, setCylinderCount } from '../src/core/config';
+import { cloneConfig, EngineConfig, setCylinderCount } from '../src/core/config';
 import { Layout, setLayout } from '../src/core/layout';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
-import { EngineSimulator, SimulationOptions } from '../src/core/simulator';
+import { EngineSimulator, SimulationOptions, WarmStart } from '../src/core/simulator';
 import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
 
 initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url)));
@@ -93,6 +93,35 @@ describe('Rust/Wasm simulator', () => {
       expect(rs.step(i > 0)).toEqual(r);
     }
     expect(new Set(valves).size).toBeGreaterThan(1);
+    rs.free();
+  });
+
+  it('settles a point on the same EGR whatever the valve did in the run before', () => {
+    // Full pedal without a turbo: the pressure drop over the valve is under what reopens a shut one.
+    const at = (egr: number) => {
+      const e = cloneConfig(PRESETS.toyota_1kr);
+      e.operating = { rpm: 1000, throttle: 1 };
+      e.ecu = { ...e.ecu!, egr: { x: [1000], y: [1], z: [[egr]] } };
+      return e;
+    };
+    const run = (e: EngineConfig, warmStart?: WarmStart) => {
+      const sim = new WasmEngineSimulator(e, { trace: false, warmStart });
+      const r = sim.run();
+      const state = sim.stateSnapshot();
+      sim.free();
+      return { r, state };
+    };
+    const shut = run(at(0));
+    expect(shut.state.ecu!.egrValve).toBe(0);
+    const cold = run(at(0.1)).r, warm = run(at(0.1), shut.state).r;
+    expect(cold.ecu!.egrValve).toBe(1);
+    expect(warm.ecu!.egrValve).toBe(1);
+    expect(cold.torque).toBeLessThan(0.95 * shut.r.torque);
+    expect(Math.abs(warm.torque / cold.torque - 1)).toBeLessThan(0.01);
+    // The first cycle of a warm start is the same on both sides.
+    const opts = { trace: false, warmStart: shut.state };
+    const rs = new WasmEngineSimulator(at(0.1), opts);
+    expect(rs.step()).toEqual(new EngineSimulator(at(0.1), opts).step());
     rs.free();
   });
 
