@@ -83,15 +83,18 @@ export interface SparkPoint {
  * Spark sweep at the current operating point: finds MBT (maximum brake torque
  * timing) and the most advanced timing that does not knock.
  */
-/** Spark sweep over a grid, then `limitRefinements` bisection steps on the knock limit. */
-export function sparkSweep(e: EngineConfig, advances: number[], onPoint?: (p: SparkPoint) => void, limitRefinements = 4) {
+/**
+ * Spark sweep over a grid, then `limitRefinements` bisection steps on the knock limit. Each point
+ * starts from the state the one before settled in, or all of them from `from`.
+ */
+export function sparkSweep(e: EngineConfig, advances: number[], onPoint?: (p: SparkPoint) => void, limitRefinements = 4, from?: WarmStart) {
   const points: SparkPoint[] = [];
-  let warm: WarmStart | undefined;
+  let warm = from;
   for (const advance of advances) {
     const c = fixedSpark(e);
     c.combustion.sparkAdvance = advance;
     const { result, state } = runPoint(c, { trace: false, warmStart: warm });
-    warm = usable(result, state);
+    warm = from ?? usable(result, state);
     const p = { advance, result };
     points.push(p);
     onPoint?.(p);
@@ -108,7 +111,7 @@ export function sparkSweep(e: EngineConfig, advances: number[], onPoint?: (p: Sp
       const c = fixedSpark(e);
       c.combustion.sparkAdvance = advance;
       const { result, state } = runPoint(c, { trace: false, warmStart: warm });
-      warm = usable(result, state);
+      warm = from ?? usable(result, state);
       const p = { advance, result };
       points.push(p);
       if (result.knock.occurs) hi = advance;
