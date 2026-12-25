@@ -101,6 +101,20 @@ export function lookup2D(m: Map2D, x: number, y: number): number {
   return a + (b - a) * fy;
 }
 
+/**
+ * The ECU with its maps cut to one engine speed, by the same interpolation the lookups start with:
+ * all that a run at that speed can read of them. Two ECUs alike here run the engine alike.
+ */
+export function ecuAtSpeed(ecu: EcuConfig, rpm: number): object {
+  const row = (x: number[], z: number[]) => lookup1D({ x, z }, rpm);
+  const cut = (m: unknown) => {
+    if (typeof m !== 'object' || m === null) return m;
+    if ('y' in m) return { y: (m as Map2D).y, z: (m as Map2D).z.map((z) => row((m as Map2D).x, z)) };
+    return row((m as Map1D).x, (m as Map1D).z);
+  };
+  return Object.fromEntries(Object.entries(ecu).map(([name, value]) => [name, cut(value)]));
+}
+
 /** A cam phaser map on an rpm axis, the cam at its cam-card position everywhere. */
 export function flatCamMap(x: number[]): Map2D {
   const y = [0, 0.25, 0.5, 0.75, 1];
