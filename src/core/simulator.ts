@@ -903,7 +903,10 @@ export class EngineSimulator {
     if (e.ecu?.enabled) {
       this.ecu = { knock: new KnockControl(options.transient ? 'transient' : 'steady', ws?.ecu?.retard ?? 0) };
       if (ws?.ecu?.charge !== undefined) this.ecu.charge = ws.ecu.charge;
-      if (ws?.ecu?.egrValve !== undefined) this.egrShare = ws.ecu.egrValve;
+      // A steady run opens a valve its warm start left shut and lets the loop shut it again: the loop
+      // reopens one only with a clear pressure drop, so near full load without a turbo the point
+      // would depend on the one before it.
+      if (ws?.ecu?.egrValve !== undefined && (ws.ecu.egrValve > 0 || options.transient)) this.egrShare = ws.ecu.egrValve;
       if (ws?.ecu?.egrThrottle !== undefined) this.egrThrottle = ws.ecu.egrThrottle;
       // The first cycle already runs on the ECU's settings (boost target and cams included).
       this.applyEcu();

@@ -968,7 +968,10 @@ impl EngineSimulator {
                 sim.ecu.as_mut().unwrap().charge = Some(ch);
             }
             if let Some(v) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_valve) {
-                sim.egr_share = v;
+                // A valve left shut starts open in a steady run (see the TypeScript).
+                if v > 0.0 || sim.options.transient.unwrap_or(false) {
+                    sim.egr_share = v;
+                }
             }
             if let Some(v) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_throttle) {
                 sim.egr_throttle = v;
