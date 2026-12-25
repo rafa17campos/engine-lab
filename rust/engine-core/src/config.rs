@@ -339,6 +339,12 @@ pub struct SimulationOptions {
     pub step: Option<f64>,
     /// End a run on the accurate step (default).
     pub refine: Option<bool>,
+    /// How far a wave may travel in an accurate step, in runner segments (default PIPE_ACCURACY).
+    pub wave_travel: Option<f64>,
+    /// Segments in each intake runner (default INTAKE_SEGMENTS). A warm start needs the same number.
+    pub intake_segments: Option<usize>,
+    /// Share of the turbo rotor's inertia to run with (default 1); for steady points only.
+    pub rotor_inertia: Option<f64>,
     pub max_cycles: Option<u32>,
     pub min_cycles: Option<u32>,
     pub tolerance: Option<f64>,

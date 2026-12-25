@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * How the app computes: 'quick' settles points to 0.5 % and runs the dyno every 250 rpm;
- * 'full' is the model as it is, for checking a result. Kept in the browser. Maps, live pedal,
- * turbo response, routes and the ECU calibration always run full (a quick calibration was
- * tried and lost 7 % of full-load torque and 10 % of part-load fuel for 3-4 times the speed).
+ * How the app computes: 'quick' runs points on `quickOptions` (src/core/backend.ts), each from where
+ * the one before it settled, and the dyno every 250 rpm; 'full' is the model as it is, never from an
+ * earlier result, for checking one. Kept in the browser. Maps, live pedal, turbo response, routes
+ * and the ECU calibration always run full (a quick calibration was tried and lost 7 % of full-load
+ * torque and 10 % of part-load fuel for 3-4 times the speed).
  */
 export type Precision = 'quick' | 'full';
 const STORAGE = 'engine-lab-precision';

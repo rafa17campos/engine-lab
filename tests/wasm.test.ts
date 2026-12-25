@@ -5,6 +5,7 @@ import { Layout, setLayout } from '../src/core/layout';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
 import { EngineSimulator, SimulationOptions, WarmStart } from '../src/core/simulator';
 import { initWasmSync, WasmEngineSimulator } from '../src/core/wasmSim';
+import { quickOptions } from '../src/core/backend';
 
 initWasmSync(readFileSync(new URL('../src/core/wasm/engine_core.wasm', import.meta.url)));
 
@@ -193,6 +194,33 @@ describe('Rust/Wasm simulator', () => {
     expect(rs.stateSnapshot()).toEqual(state);
     const warm = { trace: false, warmStart: state, transient: true };
     expect(new WasmEngineSimulator(cloneConfig(e), warm).step()).toEqual(new EngineSimulator(cloneConfig(e), warm).step());
+  });
+
+  it('runs on the quick options, from cold and from a state, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.yamaha_sr500);
+    e.operating.throttle = 0.6;
+    const opts = { ...quickOptions(e), trace: false };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    expect(rs.run()).toEqual(ts.run());
+    const warmStart = ts.stateSnapshot();
+    expect(rs.stateSnapshot()).toEqual(warmStart);
+    expect(warmStart.gas.length).toBeLessThan(new EngineSimulator(cloneConfig(e)).stateSnapshot().gas.length);
+    e.intake.runnerLength! *= 1.2;
+    const warm = new WasmEngineSimulator(cloneConfig(e), { ...opts, warmStart });
+    expect(warm.run()).toEqual(new EngineSimulator(cloneConfig(e), { ...opts, warmStart }).run());
+    for (const s of [rs, warm]) s.free();
+  });
+
+  it('runs a turbo engine on the quick options like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.vw_14tsi);
+    const opts = { ...quickOptions(e), trace: false, maxCycles: 4 };
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    const r = rs.run();
+    expect(r).toEqual(new EngineSimulator(cloneConfig(e), opts).run());
+    const heavy = new WasmEngineSimulator(cloneConfig(e), { ...opts, rotorInertia: 1 });
+    expect(r.turbo!.speed).not.toBe(heavy.run().turbo!.speed);
+    for (const s of [rs, heavy]) s.free();
   });
 
   it('goes from a settled run into cycles as they come like the TypeScript one', () => {
