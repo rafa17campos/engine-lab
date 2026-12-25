@@ -553,16 +553,22 @@ function alongCharge(cells: CellResult[], charge: number, value: (c: CellResult)
 /** The calibrated ECU: the current one with its maps replaced on their own axes. */
 export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellResult[]): EcuConfig {
   const ecu: EcuConfig = JSON.parse(JSON.stringify(e.ecu));
-  const column = (rpm: number) => cells.filter((c) => c.rpm === rpm);
   if (ecu.boost && boosts.length) ecu.boost = { x: [...ecu.boost.x], z: ecu.boost.x.map((r) => boosts.find((b) => b.rpm === r)?.boost ?? lookup1D(e.ecu!.boost!, r)) };
-  const fill2D = (m: Map2D, value: (c: CellResult) => number, round: (v: number) => number): Map2D => ({
-    x: [...m.x],
-    y: [...m.y],
-    z: m.y.map((y, j) => m.x.map((r, i) => {
-      const col = column(r);
-      return col.length ? round(alongCharge(col, y, value)) : m.z[j][i];
-    })),
-  });
+  // The rows of a map by charge go on, evenly, up to the highest charge the cells reach (more boost, or air
+  // blown through to the exhaust): under it the full-pedal cells would be left out of their own map.
+  const most = Math.max(...cells.map((c) => c.charge));
+  const chargeRows = (y: number[]) => {
+    const rows = [...y], step = y[y.length - 1] - y[y.length - 2];
+    while (step > 0 && rows[rows.length - 1] < most) rows.push(hundredth(rows[rows.length - 1] + step));
+    return rows;
+  };
+  const byCharge = (m: Map2D, among: CellResult[], value: (c: CellResult) => number, round: (v: number) => number): Map2D => {
+    const y = chargeRows(m.y);
+    return { x: [...m.x], y, z: y.map((charge, j) => m.x.map((r, i) => {
+      const col = among.filter((c) => c.rpm === r);
+      return col.length ? round(alongCharge(col, charge, value)) : m.z[Math.min(j, m.z.length - 1)][i];
+    })) };
+  };
   // Cams and EGR: maps by rpm × pedal, rows at the cells' pedals (and the old map's 0 row, idle).
   const byPedal = (m: Map2D, value: (c: CellResult) => number | undefined): Map2D => {
     const pedals = [...new Set([...(m.y[0] === 0 ? [0] : []), ...cells.filter((c) => value(c) !== undefined).map((c) => c.pedal)])].sort((a, b) => a - b);
@@ -583,22 +589,22 @@ export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellR
     }
     if (ecu.smoke) ecu.smoke = { x: [...ecu.smoke.x], z: ecu.smoke.x.map((r, i) => cells.find((c) => c.rpm === r && c.smoke !== undefined)?.smoke ?? ecu.smoke!.z[i]) };
   } else {
-    if (ecu.spark) ecu.spark = fill2D(ecu.spark, (c) => c.spark!, half);
+    if (ecu.spark) ecu.spark = byCharge(ecu.spark, cells, (c) => c.spark!, half);
+    // A turbo with the pedal floored spools through the charges between the next cell down and its own.
+    // The later spark holds on the way there: its heat is what spools it. Blended, the first eTSI's
+    // stage 1 stayed at 244 N·m at 1500 rpm where its cell gives 304. The rows the next cell
+    // reads by more than a quarter keep their blend, so that cell still runs as it was calibrated.
+    if (ecu.spark && e.turbo?.enabled) {
+      const { x, y, z } = ecu.spark;
+      x.forEach((r, i) => {
+        const [top, next] = cells.filter((c) => c.rpm === r).sort((a, b) => b.charge - a.charge);
+        if (next && top.pedal >= 0.999) y.forEach((charge, j) => { if (j > 0 && next.charge <= y[j - 1] + (charge - y[j - 1]) / 4 && charge < top.charge) z[j][i] = Math.min(z[j][i], half(top.spark!)); });
+      });
+    }
     // Mixture: part pedal into the lambda map (by charge), full pedal into the enrichment map
     // (by rpm), so a rich full load does not leak into the part-load rows next to it.
     const full = (c: CellResult) => c.pedal >= 0.999;
-    if (ecu.lambda) {
-      const part = cells.filter((c) => !full(c));
-      const m = ecu.lambda;
-      ecu.lambda = {
-        x: [...m.x],
-        y: [...m.y],
-        z: m.y.map((y, j) => m.x.map((r, i) => {
-          const col = part.filter((c) => c.rpm === r);
-          return col.length ? hundredth(alongCharge(col, y, (c) => c.lambda!)) : m.z[j][i];
-        })),
-      };
-    }
+    if (ecu.lambda) ecu.lambda = byCharge(ecu.lambda, cells.filter((c) => !full(c)), (c) => c.lambda!, hundredth);
     const fullCells = cells.filter(full);
     if (fullCells.length) {
       const x = ecu.lambda?.x ?? ecu.spark?.x ?? fullCells.map((c) => c.rpm);

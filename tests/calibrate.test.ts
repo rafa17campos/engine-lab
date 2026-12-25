@@ -49,6 +49,28 @@ describe('ECU calibration', () => {
     expect(lookup2D(ecu.spark!, 5000, 0.6)).toBe(lookup2D(sr500.ecu!.spark!, 5000, 0.6));
   });
 
+  it('a turbo gets its full-pedal cells whole: rows up to their charge, and their spark on the way there', () => {
+    const tsi = PRESETS.vw_15etsi;
+    const cell = (pedal: number, charge: number, spark: number): CellResult => ({
+      rpm: 1500, pedal, charge, spark, lambda: 1, before: { torque: 1, bsfc: 1, ok: true }, after: { torque: 1, bsfc: 1, ok: true },
+    });
+    const old = tsi.ecu!.spark!, last = old.y[old.y.length - 1];
+    const ecu = assembleEcu(tsi, [], [cell(0.5, 1, 0), cell(0.75, 2.23, -10), cell(1, last + 0.9, -16)]);
+    const spark = ecu.spark!;
+    expect(spark.y[spark.y.length - 1]).toBeGreaterThanOrEqual(last + 0.9);
+    expect(spark.z.every((row) => row.length === spark.x.length)).toBe(true);
+    expect(lookup2D(spark, 1500, last + 0.9)).toBe(-16);
+    // Part pedal blends; from the last part-pedal cell up, what the full-pedal one runs with.
+    expect(lookup2D(spark, 1500, 1.6)).toBe(-5);
+    expect(lookup2D(spark, 1500, 2.4)).toBe(-16);
+    // A next cell half way up to a row reads that row: it keeps its blend, and the cell its spark.
+    const near = assembleEcu(tsi, [], [cell(0.5, 1, 0), cell(0.75, 2.3, -10), cell(1, last + 0.9, -16)]).spark!;
+    expect(Math.abs(lookup2D(near, 1500, 2.3) + 10)).toBeLessThanOrEqual(0.5);
+    expect(lookup2D(near, 1500, 2.6)).toBe(-16);
+    // Speeds without cells go on flat.
+    expect(lookup2D(spark, 4000, last + 0.9)).toBe(lookup2D(old, 4000, last));
+  });
+
   it('a diesel takes the injection start its boost was chosen with at full pedal, until the cell has its own', () => {
     const hdi = PRESETS.psa_dw10cted4;
     const outcome = { torque: 0, bsfc: 0, ok: true };

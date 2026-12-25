@@ -235,7 +235,9 @@ tools used in industry before 1D gas dynamics):
   torque held 2° below the knock limit, lambda (power: best torque; economy: λ 1 with a
   catalyst, least fuel per kWh without), after the cams (a grid up to each phaser's range)
   and the EGR rate target (0, 10, 20, 30 %), chosen first with the rest of the ECU on since they
-  move the charge; diesel start of injection (best torque, which at
+  move the charge (with the pedal floored on a turbo every try starts from the same state, since at low
+  speed the turbo can end up spooled or not by where it starts, and the spark goes later if it does not spool by
+  itself); diesel start of injection (best torque, which at
   the fuel the pedal sets is also least fuel) and smoke limit. Limits for economy and power: no
   damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
   pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below the maximum speed its maker allows
@@ -247,8 +249,8 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip up to the maximum speed its maker allows (damage past it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
-  from 2.17 bar at 2000 to 1.12 at 4800: 394 N·m at 1500, 483 at 2000, 134 kW (182 PS) at
-  4500 (the calibration within stock limits gives 433 N·m and 126 kW, 172 PS), against
+  from 2.17 bar at 2000 to 1.12 at 4800: 408 N·m at 1500, 484 at 2000, 134 kW (182 PS) at
+  4500 (the calibration within stock limits gives 433 N·m and 126 kW, 171 PS), against
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
   rpm, which this wheel's map needs about 570 m/s for, past the 530 m/s Garrett allows the
   GT1749V the map was measured on; the real engine's own compressor map is not public (see
@@ -258,7 +260,9 @@ tools used in industry before 1D gas dynamics):
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
   if it gains more than 0.3 %. The petrol part-pedal cells' charges set the lambda and
-  spark map rows (interpolated, held flat beyond); the full-pedal cells' mixture goes to
+  spark map rows (interpolated, held flat beyond; on a turbo the full-pedal cell's later spark
+  already holds in the rows between the next cell's charge and its own, which is what lets it
+  spool); the full-pedal cells' mixture goes to
   the full-pedal mixture map, so a rich full load does not leak into the part-load rows
   (on an engine without a turbo half pedal fills almost as much as full). Every cell is
   then run again with the assembled maps, so the before/after shown is what applying
@@ -503,7 +507,7 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 Naturally aspirated road cars land within about 8 % on their base calibration, cams
 parked (the 1KR was −10 % while its EGR stayed open at full load; the ECU now shuts it).
 The automatic calibration, with the cam phasers, adds more: the SkyActiv-G at 3000 rpm
-goes from 185 to 207 N·m.
+goes from 181 to 208 N·m.
 The turbo petrol engines reach their torque plateau at 1500 rpm because of the scavenging in their
 stock cam maps; with the cams parked the two wastegate ones had a third of their boost there and
 made 161 and 167 N·m. The evo2 stays 6-7 % low. The published 250 N·m at 1500 rpm may be generous for steady running, though: the Honda, measured by the
