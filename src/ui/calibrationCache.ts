@@ -19,6 +19,8 @@ export interface ShippedCalibration {
   ecu: EcuConfig;
   /** Time it took, s: its share of the batch, where the goals run together. */
   seconds: number;
+  /** Searched in quick mode: only to compare, never served. */
+  quick?: true;
 }
 
 export function calibrationHash(key: string, goal: CalibrationGoal): string {
@@ -38,7 +40,7 @@ export async function loadCalibration(key: string, goal: CalibrationGoal): Promi
     const res = await fetch(`calibrations/${hash}.json`);
     if (!res.ok) return null;
     const c = (await res.json()) as ShippedCalibration;
-    return c.key === key && c.goal === goal ? c : null;
+    return c.key === key && c.goal === goal && !c.quick ? c : null;
   } catch {
     return null;
   }

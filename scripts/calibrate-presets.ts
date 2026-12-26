@@ -8,7 +8,7 @@
  * goes to .cache/quick-calibrations/ and is compared with the one shipped, cell by cell.
  * (With JOB set it runs one job and prints it; the parent runs them in parallel.)
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { availableParallelism, constants, setPriority, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { sharingRuns } from '../src/core/analysis';
 import { withQuick } from '../src/core/backend';
 import { cloneConfig, EngineConfig } from '../src/core/config';
-import { assembleEcu, BoostResult, calibrateBoost, calibrationGoals, calibrateCell, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, checkCell } from '../src/core/calibrate';
+import { assembleEcu, BoostResult, calibrateBoost, calibrationGoals, calibrateCell, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, checkCell, hasBoostPhase } from '../src/core/calibrate';
 import { initWasmSync } from '../src/core/wasmSim';
 import { calibrationHash, ShippedCalibration } from '../src/ui/calibrationCache';
 import { mapKey } from '../src/core/engineMap';
@@ -31,6 +31,11 @@ try {
 
 initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
 const SHIPPED = 'public/calibrations/';
+const unknown = process.argv.slice(2).filter((a) => a.startsWith('-') && a !== '--quick');
+if (unknown.length) {
+  console.error(`No such option: ${unknown.join(' ')}`);
+  process.exit(1);
+}
 const quick = process.argv.includes('--quick') || process.env.QUICK === '1';
 const OUT = quick ? '.cache/quick-calibrations/' : SHIPPED;
 
@@ -50,6 +55,11 @@ function compare(q: ShippedCalibration) {
   const out = (k: ShippedCalibration) => k.cells.filter((c) => !c.after.ok).length;
   const mean = cells.reduce((t, x) => t + x.loss, 0) / cells.length;
   console.log(`    loss: mean ${mean.toFixed(2)} %, median ${at(0.5)} %, 9 in 10 under ${at(0.9)} %, worst ${at(1)} %; peak torque ${peak(f).toFixed(1)} -> ${peak(q).toFixed(1)} N·m, power ${power(f).toFixed(1)} -> ${power(q).toFixed(1)} kW; past the limits ${out(f)} -> ${out(q)} cells`);
+  if (q.goal === 'economy') {
+    // The goal there is fuel per kWh; the torque the same pedal gives can go either way.
+    const torque = cells.filter(({ c }) => c.pedal < 0.999).map(({ c, s }) => 100 * (c.after.torque / s.after.torque - 1));
+    console.log(`    torque at the same part pedal: ${Math.min(...torque).toFixed(1)} to +${Math.max(...torque).toFixed(1)} %`);
+  }
   for (const { c, s, loss } of cells.slice(-4).reverse()) console.log(`      ${c.rpm}/${c.pedal}: ${loss.toFixed(1)} %, ${s.after.torque.toFixed(1)} -> ${c.after.torque.toFixed(1)} N·m, bsfc ${s.after.bsfc.toFixed(0)} -> ${c.after.bsfc.toFixed(0)}`);
 }
 
@@ -64,11 +74,14 @@ if (process.env.JOB) {
   })));
   process.stdout.write(JSON.stringify(out));
 } else {
-  const [presets, wanted] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+  const [presets, wanted] = process.argv.slice(2).filter((a) => a !== '--quick');
   const ids = presets ? presets.split(',') : Object.keys(PRESETS);
   const asked = wanted ? (wanted.split(',') as CalibrationGoal[]) : undefined;
   const parallel = Number(process.env.JOBS ?? availableParallelism() - 1);
   mkdirSync(OUT, { recursive: true });
+  // The engines the jobs read: a folder of its own, so two batches at once do not mix them.
+  const engineFiles = mkdtempSync(join(tmpdir(), 'calibrate-'));
+  process.on('exit', () => rmSync(engineFiles, { recursive: true, force: true }));
   /** The results by job, each with one per goal. */
   const runAll = <T>(jobs: Job[]): Promise<T[][]> =>
     new Promise((resolve, reject) => {
@@ -99,7 +112,7 @@ if (process.env.JOB) {
     /** Run a step at these points, each goal with its engine; the results by goal. */
     const step = async <T>(kind: Job['kind'], at: { rpm: number; pedal: number }[], engines: EngineConfig[]): Promise<T[][]> => {
       const files = goals.map((goal, g) => {
-        const configFile = join(tmpdir(), `calibrate-${id}-${goal}-${kind}.json`);
+        const configFile = join(engineFiles, `${id}-${goal}-${kind}.json`);
         writeFileSync(configFile, JSON.stringify(engines[g]));
         return { goal, configFile };
       });
@@ -107,7 +120,7 @@ if (process.env.JOB) {
       return goals.map((_, g) => byPoint.map((r) => r[g]));
     };
     const stock = goals.map(() => e);
-    const turbo = !!(e.turbo?.enabled && e.ecu?.boost);
+    const turbo = hasBoostPhase(e);
     const boosts = turbo ? await step<BoostResult>('boost', rpms.map((rpm) => ({ rpm, pedal: 1 })), stock) : goals.map((): BoostResult[] => []);
     const boosted = goals.map((_, g) => (turbo ? { ...e, ecu: assembleEcu(e, boosts[g], []) } : e));
     const cells = await step<CellResult>('cell', points, boosted);
@@ -119,7 +132,7 @@ if (process.env.JOB) {
     goals.forEach((goal, g) => {
       const key = mapKey(e);
       const done = cells[g].map((c, i) => ({ ...c, before: before ? before[g][i] : c.before, after: after[g][i] }));
-      const shipped: ShippedCalibration = { key, goal, presetId: id, boosts: boosts[g], cells: done, ecu: ecus[g], seconds };
+      const shipped: ShippedCalibration = { key, goal, presetId: id, boosts: boosts[g], cells: done, ecu: ecus[g], seconds, ...(quick ? { quick: true as const } : {}) };
       writeFileSync(`${OUT}${calibrationHash(key, goal)}.json`, JSON.stringify(shipped));
       console.log(`${id} ${goal}: ${seconds.toFixed(0)} s, ${done.length} cells`);
       if (quick) compare(shipped);
