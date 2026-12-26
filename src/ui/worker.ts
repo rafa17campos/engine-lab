@@ -17,8 +17,8 @@ import { SHIFT_STRATEGIES, simulateRoad } from '../core/roadSim';
 
 /**
  * Every request may say quick (the app's quick mode) or not; maps, drive, lag, road and the ECU
- * calibration always run full. `from`: in the quick mode, the state of an earlier result to start
- * from (a sweep's, by speed); the full model never starts from one.
+ * calibration always run full. `from`: the state of an earlier quick result to start from (a sweep's,
+ * by speed); `SettledStates` gives none to the full model.
  */
 export type WorkerRequest = WorkerJob & { quick?: boolean };
 type WorkerJob =
@@ -62,7 +62,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       const sim = withQuick(req.quick, () => createSimulator(req.config, {
         trace: true,
         maxCycles: POINT_MAX_CYCLES,
-        warmStart: req.quick ? req.from : undefined,
+        warmStart: req.from,
         onCycle: (log) => {
           const now = performance.now();
           if (now - sent < 300) return;
@@ -95,15 +95,14 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     } else if (req.kind === 'calCheck') {
       post({ id: req.id, kind: 'calCheck', outcome: checkCell(req.config, req.rpm, req.pedal, req.goal) });
     } else if (req.kind === 'result') {
-      const warmStart = req.quick ? req.from : undefined;
-      post({ id: req.id, kind: 'result', result: withQuick(req.quick, () => runPoint(req.config, { trace: false, warmStart })).result });
+      post({ id: req.id, kind: 'result', result: withQuick(req.quick, () => runPoint(req.config, { trace: false, warmStart: req.from })).result });
     } else if (req.kind === 'sweep') {
       const results = withQuick(req.quick, () => dynoSweep(
         req.config,
         req.rpms,
         (r, i, state) => post({ id: req.id, kind: 'progress', done: i + 1, point: { ...r, trace: undefined }, sound: soundPoint(r), state: req.quick ? state : undefined }),
         true,
-        req.quick ? req.from : undefined,
+        req.from,
       ));
       post({ id: req.id, kind: 'sweep', results: results.map((r) => ({ ...r, trace: undefined })) });
     } else if (req.kind === 'drive') {

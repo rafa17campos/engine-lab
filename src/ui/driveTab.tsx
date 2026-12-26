@@ -89,7 +89,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
       d.preparing = { done: 0, total: rpms.length };
       setData({ ...d });
       sim.prep.run(
-        rpms.map((rpm) => ({ kind: 'fullLoad' as const, config, rpm })),
+        rpms.map((rpm) => ({ kind: 'fullLoad' as const, config, rpm, quick: false })),
         (i, m) => { torques[i] = m.torque; d.preparing = { done: d.preparing!.done + 1, total: rpms.length }; setData({ ...d }); },
         () => { spec.shift!.fullLoad = rpms.map((rpm, i) => ({ rpm, torque: torques[i] })); d.preparing = undefined; start(d); },
         () => setData({ ...d, preparing: undefined, done: true }),

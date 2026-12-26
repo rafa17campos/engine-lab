@@ -464,6 +464,11 @@ export const DIRECT_INJECTION_ANGLE = 420;
 /** Temperature of the liquid fuel reaching the injector, K. */
 export const FUEL_TEMPERATURE = 320;
 
+/** Top of the speed range: the rev limit, or a mean piston speed of 20 m/s without an ECU. */
+export function topRpm(e: EngineConfig): number {
+  return e.ecu?.enabled ? e.ecu.revLimit : (20 * 60) / (2 * e.cylinders.stroke);
+}
+
 /** Crank angle of each cylinder's firing TDC (see layout.ts). */
 export const firingOffsets = layoutFiringOffsets;
 

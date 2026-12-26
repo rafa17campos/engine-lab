@@ -349,9 +349,11 @@ tools used in industry before 1D gas dynamics):
   control still searching. The point shown in the app is not held to the usual cycle limit:
   it runs a cycle at a time (`beginRun`/`advanceRun`/`finishRun`, the same sequence as `run`
   bit for bit) and keeps going until it settles or the user stops it, and then shows the point
-  as it is, with the same notes in its diagnosis (a backstop stops it at 5000 cycles). A warm start from the previous point was tried for speed and left out
-  (`scripts/warm-survey.ts`): up to 2.5 % off on the presets, slower when the pedal comes up,
-  and a different solution on engines with two steady states.
+  as it is, with the same notes in its diagnosis (a backstop stops it at 5000 cycles).
+  With the full model it always starts from cold: a warm start from the previous point
+  (`scripts/warm-survey.ts`) was up to 2.5 % off on the presets, slower when the pedal comes up,
+  and could end in a different solution on engines with two steady states. The quick mode does start
+  from the previous point, within the margins given in its section.
 - **Textbook-to-reality ladder** (`src/core/ideal.ts`): the same trapped charge
   through an air-standard Otto (or, for diesel, Diesel) cycle, a fuel-air cycle, then incomplete
   combustion, finite burn, heat loss, gas exchange and friction.
@@ -361,28 +363,39 @@ tools used in industry before 1D gas dynamics):
 The app has a switch, Quick (the default) or Full, kept in the browser. Quick
 (`quickOptions` in `src/core/backend.ts`) settles each steady point to 0.5 % instead of 0.1 %,
 ends it on a step half as long again, halves the segments of the intake runners (except on engines
-that rev past 9000 rpm, which need them all) and runs the turbo's rotor at 60 % of its inertia,
-which changes how soon it settles and not where. Each point also starts from the state the one
-before it settled in. Against the full model, `scripts/quick-check.ts` gives:
+that rev past 9000 rpm, which need them all) and runs the turbo's rotor at 60 % of its inertia.
+The inertia is not part of the balance a point settles in, only of how soon it gets there; it can
+tip which of two steady states a turbo engine at low speed ends in, and with a much lighter rotor
+the boost control of a variable turbine hunts. Each point also starts from the state the one
+before it settled in, if the engine still has the same volumes (turning the turbo or the EGR on or
+off starts from cold). Against the full model, `scripts/quick-check.ts` gives:
 
 | Quick mode, eleven presets | Faster | Torque off: median | 9 in 10 under | Worst |
 |---|---|---|---|---|
-| A preset from cold, 66 points | 1.5–3.0× (2.2) | 0.5 % | 1.2 % | 2.2 % |
-| After a change to it, 572 points | 1.9–7.5× (3.5) | 0.3 % | 1.1 % | 3.1 % |
-| Dyno sweep, 294 points | 1.3–3.6× (2.0) | 0.2 % | 1.1 % | 7.2 % |
+| A preset from cold, 66 points | 1.5–3.0× (2.1) | 0.5 % | 1.2 % | 2.2 % |
+| After a change to it, 705 points | 1.8–5.6× (3.3) | 0.3 % | 1.2 % | 3.1 % |
+| Dyno sweep, 294 points | 1.5–2.6× (1.9) | 0.2 % | 1.1 % | 7.2 % |
 
-The points more than 3.1 % off are all Formula 1 engines at 2500 rpm or less, far below where they run.
+Faster is the range between engines and, in brackets, all the points together; the changes include
+flooring the pedal from light load and closing the EGR. The points more than 3.1 % off are all
+Formula 1 engines at 2500 rpm or less, far below where they run. Outside this set, the 1.5 TSI evo2
+is 4 % off at 5750 rpm just past half pedal, where the turbo barely starts to blow.
 As a point starts from the one before it, the same settings reached another way can differ within
 these margins. A turbo engine at low speed can settle spooled or not: a turbo that has not spooled
-hands on its gas but not its rotor speed, so that which one it is does not depend on the point before.
+hands on its gas but not its rotor speed, so that one that failed to spool does not hold back the next.
+Neither does the idling rotor of a point where the pedal asked for no boost, once the next asks for some.
+Dyno and spark sweeps do the first in Full too.
 
 The quick dyno runs a point every 250 rpm (500 past 9000 rpm) instead of 100 (250), and a second
 sweep starts each speed from the first one's state. In the app, on eight cores and seven presets,
 the first sweep is 2.6 to 6.4 times faster than the full one, with peak torque within 3 % and peak
-power within 2 %; the second takes from the same time to a third less. Features narrower than the
+power within 2 %. After a change the second takes from a third less to the same time, except on the
+1.5 TSI evo2: half as long again (25 s against 17), as the changed engine settles slowly at 1250 rpm
+and below (23 s from cold); repeating that sweep takes 11 s. Features narrower than the
 step (a turbo coming in, an intake resonance) come out smoother, up to 16 % between two points on
 the DW10's boost knee. A quick point or dyno sweep offers to run again with the full model, which
-never starts from an earlier result. Live pedal, turbo response, the learned maps, the routes and
+never starts from an earlier run (within one dyno sweep, each speed does start from the one before).
+Live pedal, turbo response, the learned maps, the routes and
 the ECU calibration always run full. Tried and left out: predicting the knock limit instead of
 searching for it (up to 11 % off), leaving out the accurate step (10 %), a dyno read off the learned map
 (instant, but up to 27-31 % off between map rows on the CBR600RR's resonances and the turbo
