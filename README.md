@@ -398,22 +398,28 @@ never starts from an earlier run (within one dyno sweep, each speed does start f
 Live pedal, turbo response, the learned maps and the routes always run full.
 
 The ECU calibration tries the same values in Quick, but only the cells below full pedal are searched
-on its options. The boost and the full-pedal cells run full, and so does, a second time, a cell where
-a limit ruled out a better value: against a limit, being 1 % off picks a boost a step or two lower
-(searched all in quick, the turbo presets lost 5 to 10 % of torque at some speeds). The maps are
-checked in full. Against the calibrations made in full, cell by cell (torque, or fuel per kWh at part
-pedal for economy):
+on its options. The boost and the full-pedal cells run full, and so does, a second time, whatever a
+limit decides: a cell where one ruled out a better value, and the spark where knock holds it back.
+Against a limit, being 1 % off picks a boost a step or two lower (searched all in quick, the turbo
+presets lost 5 to 10 % of torque at some speeds), and the quick options find knock 1-2° of spark
+earlier. The maps are checked in full. Against the calibrations made in full, cell by cell (torque, or
+fuel per kWh at part pedal for economy):
 
 | Calibration in quick | Faster | Loss: mean | Worst cell |
 |---|---|---|---|
-| 1.5 eTSI, power | 2.3× | 0.05 % | 3.5 % |
-| 1.5 TSI evo2, economy | 1.8× | 0.04 % | 1.3 % |
-| SkyActiv-G, power | 2.0× | none | 0.4 % |
-| DW10, power | 1.15× | 0.03 % | 1.1 % |
-| DW10, stage 1 | 1.3× | 0.01 % | 1.6 % |
+| 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
+| 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
+| SkyActiv-G, power | 1.6× | none | 0.4 % |
+| DW10, power | 1.4× | 0.03 % | 1.1 % |
+| DW10, stage 1 | 1.4× | 0.01 % | 1.6 % |
+| SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
+| SR500, power | not timed | 0.02 % | 0.7 % |
 
-No more cells end past the limits than in full. `scripts/calibrate-presets.ts --quick` gives the
-losses; the times add up those of every step, on the same machine.
+No more cells end past the limits than in full. For economy the loss is in fuel: with other cams, the
+same part pedal can give another torque for the same g/kWh (from 14 % less to 10 % more on the evo2).
+The CBR600RR, 1.4 TSI, 1KR and Formula 1 engines have not been measured. Asking for a larger gain
+before a value changes (0.5 % instead of 0.3) lost no less. `scripts/calibrate-presets.ts --quick`
+gives the losses; the times add up those of every step, on the same machine.
 
 Tried and left out: predicting the knock limit instead of
 searching for it (up to 11 % off), leaving out the accurate step (10 %), a dyno read off the learned map
