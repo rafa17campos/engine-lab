@@ -169,15 +169,15 @@ export function App() {
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
   const sameAsReference = JSON.stringify(referenceNow) === JSON.stringify(config);
   useEffect(() => {
-    if (sameAsReference || sim.references[JSON.stringify(referenceNow)]) return;
+    if (sameAsReference || sim.referenceFor(referenceNow)) return;
     const h = setTimeout(() => sim.runReference(referenceNow), 250);
     return () => clearTimeout(h);
-  }, [referenceNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [referenceNow, precision]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare only results for the same operating point as the one shown.
-  const shownRefKey = out ? JSON.stringify(referenceAt(reference, out.config)) : '';
-  const shownIsReference = !!out && shownRefKey === JSON.stringify(out.config);
-  const prev = !out || shownIsReference ? null : sim.references[shownRefKey] ?? null;
-  const comparing = !sameAsReference && !sim.references[JSON.stringify(referenceNow)];
+  const shownReference = out && referenceAt(reference, out.config);
+  const shownIsReference = !!out && JSON.stringify(shownReference) === JSON.stringify(out.config);
+  const prev = !shownReference || shownIsReference ? null : sim.referenceFor(shownReference) ?? null;
+  const comparing = !sameAsReference && !sim.referenceFor(referenceNow);
 
   // ---- animation
   const [playing, setPlaying] = useState(true);
