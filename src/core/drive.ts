@@ -51,7 +51,7 @@
  *
  *   (m + J_e G² η / r²) dv/dt = T_e G η / r − J_e (dG/dt) v G η / r² − F_road
  */
-import { cloneConfig, EngineConfig } from './config';
+import { cloneConfig, EngineConfig, topRpm } from './config';
 import { CycleResult } from './simulator';
 import { createSimulator } from './backend';
 import { runPoint, soundState } from './analysis';
@@ -323,11 +323,6 @@ function torqueToCar(torque: number, eta: number): number {
 function inertia(v: Vehicle, gear = v.gear): number {
   if (v.mode !== 'car') return v.engineInertia;
   return v.engineInertia + carInertia(v, gear);
-}
-
-/** Top of the speed range: the rev limit, or a mean piston speed of 20 m/s without an ECU. */
-function topRpm(e: EngineConfig): number {
-  return e.ecu?.enabled ? e.ecu.revLimit : (20 * 60) / (2 * e.cylinders.stroke);
 }
 
 /** Speeds of the full-pedal sweep the 'optimal' change points come from. */

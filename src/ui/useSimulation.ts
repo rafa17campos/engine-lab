@@ -3,6 +3,7 @@ import { getPrecision, isQuick, usePrecision } from './precision';
 import { EngineConfig } from '../core/config';
 import { LadderStep } from '../core/ideal';
 import { CycleResult, SettleLog } from '../core/simulator';
+import { SettledStates } from './settledStates';
 import type { SoundPoint } from './sound';
 import type { WorkerRequest } from './worker';
 
@@ -84,6 +85,8 @@ export const CALIBRATION_POOL_SIZE = Math.max(1, Math.min(8, (navigator.hardware
  */
 function useSweepPool() {
   const workers = useRef<Worker[]>([]);
+  /** Where each speed settled in the last quick sweeps of an engine: the next one starts there. */
+  const settled = useRef(new SettledStates<number>()).current;
   const [busy, setBusy] = useState(false);
 
   const cancel = useCallback(() => {
@@ -119,7 +122,8 @@ function useSweepPool() {
           return;
         }
         running++;
-        w.postMessage({ id: next, kind: 'sweep', config, rpms: chunks[next++], quick });
+        const chunk = chunks[next];
+        w.postMessage({ id: next++, kind: 'sweep', config, rpms: chunk, quick, from: chunk.map((rpm) => settled.from(config, rpm, quick)) });
       };
       pool.forEach((w) => {
         w.onmessage = (ev) => {
@@ -128,6 +132,7 @@ function useSweepPool() {
           if (m.kind === 'backend') return;
           if (m.kind === 'progress') {
             results.push(m.point);
+            settled.keep(config, m.point.rpm, quick, m.state);
             onPoint(m.point, m.sound);
           } else if (m.kind === 'error') {
             cancel();
@@ -250,13 +255,17 @@ export function useSimulation() {
   /** The point being computed, cycle by cycle, while it takes a while. */
   const [live, setLive] = useState<LivePoint | null>(null);
 
+  /** Where the last quick point settled: the next one, and the reference engine, start there. */
+  const settled = useRef(new SettledStates<'point'>()).current;
+
   const runPoint = useCallback(
     /** `quick` false: this one with the full model whatever the app's mode (to check a quick result). */
     (config: EngineConfig, quick = isQuick()) => {
       setLive(null);
-      point.run({ kind: 'point', config, quick }, (m) => {
+      point.run({ kind: 'point', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'progress') { setLive({ config, settling: m.settling, seconds: m.seconds }); return; }
         setLive(null);
+        settled.keep(config, 'point', quick, m.state);
         if (m.kind === 'error') setError(m.message);
         else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
       });
@@ -271,8 +280,9 @@ export function useSimulation() {
   const runReference = useCallback(
     (config: EngineConfig) => {
       const mode = getPrecision();
+      const quick = mode === 'quick';
       const key = `${mode} ${JSON.stringify(config)}`;
-      reference.run({ kind: 'result', config, quick: mode === 'quick' }, (m) => {
+      reference.run({ kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
       });
     },

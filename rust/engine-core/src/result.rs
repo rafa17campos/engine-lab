@@ -300,6 +300,7 @@ pub struct CycleResult {
 /// Gas state of a converged point, to start a nearby one from it.
 #[derive(Clone, Debug, Serialize)]
 pub struct WarmStartOut {
+    pub layout: String,
     pub gas: Nums,
     pub temperatures: Nums,
     #[serde(skip_serializing_if = "Option::is_none")]

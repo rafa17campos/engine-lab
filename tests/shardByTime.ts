@@ -7,6 +7,7 @@ const SECONDS: Record<string, number> = {
   'wasm.test.ts': 280,
   'diesel.test.ts': 150,
   'ecu.test.ts': 150,
+  'quick.test.ts': 140,
   'turbo.test.ts': 120,
   'turboThreshold.test.ts': 110,
   'wallTemperature.test.ts': 110,

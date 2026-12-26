@@ -262,10 +262,10 @@ const INTAKE_WAVE_SPEED = 650;
 const EXHAUST_WAVE_SPEED = 850;
 
 /** Longest step in time for this engine, s, with waves crossing `travel` segments in one. */
-function maxStepTime(e: EngineConfig, travel: number): number {
+function maxStepTime(e: EngineConfig, travel: number, intakeSegments: number): number {
   const inL = e.intake.runnerLength ?? 0, exL = e.exhaust.runnerLength ?? 0;
   let t = MAX_STEP_TIME;
-  if (inL > 0) t = Math.min(t, (travel * inL) / INTAKE_SEGMENTS / INTAKE_WAVE_SPEED);
+  if (inL > 0) t = Math.min(t, (travel * inL) / intakeSegments / INTAKE_WAVE_SPEED);
   if (exL > 0) t = Math.min(t, (travel * exL) / EXHAUST_SEGMENTS / EXHAUST_WAVE_SPEED);
   return t;
 }
@@ -320,6 +320,18 @@ export interface SimulationOptions {
    * a run that only settles where they start leaves it out, not to begin with a jump.
    */
   refine?: boolean;
+  /** How far a wave may travel in an accurate step, in runner segments (default PIPE_ACCURACY). */
+  waveTravel?: number;
+  /** Segments in each intake runner (default INTAKE_SEGMENTS). A warm start needs the same number. */
+  intakeSegments?: number;
+  /**
+   * Share of the turbo rotor's inertia to run with (default 1). For steady points only: a light rotor
+   * gets to its speed in fewer cycles, and where it settles is the balance of the turbine's work and
+   * the compressor's, which the inertia is not part of (it only sets how the speed ripples in a cycle).
+   * It can tip which of two steady states an engine at low speed ends in, and too light a rotor
+   * makes the boost control hunt.
+   */
+  rotorInertia?: number;
   maxCycles?: number;
   minCycles?: number;
   tolerance?: number;
@@ -353,7 +365,16 @@ export interface SettleLog {
   knockRetard?: number[];
 }
 
+/** Share of the target boost the pedal asks for (0 in the first half of a petrol engine's pedal). */
+export function boostDemand(e: EngineConfig): number {
+  const pedal = e.operating.throttle;
+  if (FUELS[e.fuel.id].compressionIgnition) return Math.min(Math.max(pedal, 0), 1);
+  return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
+}
+
 export interface WarmStart {
+  /** The volumes the state is of, in order (see `layout`): only an engine with the same ones starts from it. */
+  layout: string;
   gas: number[];
   temperatures: number[];
   /** Turbocharger state: compressor pressure ratio and wastegate opening. */
@@ -685,8 +706,18 @@ export class EngineSimulator {
   private readonly mix: MixtureState = { T: 0, moles: 0, mass: 0, cp: 0, H: 0 };
   private readonly moved = new Float64Array(SLOT);
 
+  private readonly intakeSegments: number;
+  /**
+   * What volumes the engine has besides the fixed ones, in the order they are added: cylinders,
+   * segments per intake and exhaust runner, then 1 or 0 for catalyst, filter, turbine outlet, EGR
+   * cooler, bank collectors and restrictor. Each of those adds a volume, so a count alone could
+   * take one for another.
+   */
+  private readonly layout: string;
+
   constructor(config: EngineConfig, readonly options: SimulationOptions = {}) {
     this.config = cloneConfig(config);
+    this.intakeSegments = options.intakeSegments ?? INTAKE_SEGMENTS;
     const e = this.config;
     const fuel = FUELS[e.fuel.id];
     this.gas = new GasModel(fuel);
@@ -703,7 +734,7 @@ export class EngineSimulator {
     this.meanWallArea = this.geom.meanWallArea();
     // The integrator is explicit: at low rpm a 0.5 deg step lasts long enough for the
     // smallest volumes (turbocharged ones, short runners) to go unstable, so it is capped in time.
-    this.h = options.step ?? stepFor(this.omega, maxStepTime(e, PIPE_STABILITY));
+    this.h = options.step ?? stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments));
 
     const amb = e.ambient;
     this.diesel = !!fuel.compressionIgnition;
@@ -742,12 +773,12 @@ export class EngineSimulator {
     for (let c = 0; c < e.cylinders.count; c++) this.cylNodes.push(add({ kind: 'cylinder', name: `cyl${c + 1}`, cylinder: c }));
 
     // Runners: small volumes in a row joined by inertial links.
-    const inL = e.intake.runnerLength ?? 0, inD = e.intake.runnerDiameter ?? 0.04;
+    const inL = e.intake.runnerLength ?? 0, inD = e.intake.runnerDiameter ?? 0.04, nIn = this.intakeSegments;
     const exL = e.exhaust.runnerLength ?? 0, exD = e.exhaust.runnerDiameter ?? 0.035;
     const inSegs: number[][] = [], exSegs: number[][] = [];
     for (let c = 0; c < e.cylinders.count; c++) {
       const si: number[] = [], se: number[] = [];
-      if (inL > 0) for (let k = 0; k < INTAKE_SEGMENTS; k++) si.push(add({ kind: 'plenum', name: `intake-runner`, volume: (Math.PI / 4) * inD * inD * (inL / INTAKE_SEGMENTS) }));
+      if (inL > 0) for (let k = 0; k < nIn; k++) si.push(add({ kind: 'plenum', name: `intake-runner`, volume: (Math.PI / 4) * inD * inD * (inL / nIn) }));
       if (exL > 0) for (let k = 0; k < EXHAUST_SEGMENTS; k++) se.push(add({ kind: 'plenum', name: `exhaust-runner`, volume: (Math.PI / 4) * exD * exD * (exL / EXHAUST_SEGMENTS) }));
       inSegs.push(si);
       exSegs.push(se);
@@ -770,7 +801,7 @@ export class EngineSimulator {
       const comp = compressorOf(e.turbo!);
       this.turboState = {
         vgt, targetP: amb.pressure + e.turbo!.boost * this.boostDemand(), nozzleArea: 0, wastegateArea: 0,
-        J: TURBO_DATA.inertia45 * (D / 0.045) ** 5, kb: comp.bearing * TURBO_DATA.bearingLoss45 * (D / 0.045) ** 2, rc: D / 2, rt: (TURBO_DATA.turbineWheelRatio * D) / 2,
+        J: TURBO_DATA.inertia45 * (D / 0.045) ** 5 * (options.rotorInertia ?? 1), kb: comp.bearing * TURBO_DATA.bearingLoss45 * (D / 0.045) ** 2, rc: D / 2, rt: (TURBO_DATA.turbineWheelRatio * D) / 2,
         omega: 0, actuator: 0, integral: 0, U: 0, T2: amb.temperature, T3: amb.temperature, eT: 0, eC: 0, flow: 0, eta: comp.efficiency, work: 0, comp, p1: amb.pressure,
       };
     }
@@ -785,6 +816,7 @@ export class EngineSimulator {
       ambientNode = add({ kind: 'reservoir', name: 'ambient', fixed: { p: amb.pressure, T: amb.temperature, Y: air } });
       this.restrictorNode = add({ kind: 'plenum', name: 'restrictor', volume: RESTRICTOR_VOLUME_RATIO * this.geom.displaced * e.cylinders.count });
     }
+    this.layout = [e.cylinders.count, inL > 0 ? nIn : 0, exL > 0 ? EXHAUST_SEGMENTS : 0, ...[catV > 0, filterV > 0, turboOn, egrOn, banked, restrictor > 0].map(Number)].join(' ');
     this.nSlots = slot;
 
     let nInertial = 0;
@@ -805,7 +837,7 @@ export class EngineSimulator {
       // intake: plenum -> seg0 -> ... -> segN-1 -> valve -> cylinder
       let up = this.intakeNode;
       inSegs[c].forEach((s, k) => {
-        pipe(`ir${c + 1}.${k}`, up, s, inD, k === 0 ? inL / INTAKE_SEGMENTS / 2 : inL / INTAKE_SEGMENTS, k === 0 ? INTAKE_RUNNER_ENTRY : undefined);
+        pipe(`ir${c + 1}.${k}`, up, s, inD, k === 0 ? inL / nIn / 2 : inL / nIn, k === 0 ? INTAKE_RUNNER_ENTRY : undefined);
         up = s;
       });
       this.intakePortNode.push(up);
@@ -912,8 +944,9 @@ export class EngineSimulator {
       const T = hot ? 700 : n.name === 'airbox' ? inletT : n.name === 'restrictor' ? amb.temperature : amb.temperature + 20;
       this.fillNode(i, Y, amb.pressure, T, V);
     }
-    const ws = options.warmStart;
-    if (ws && ws.gas.length === this.accBase) {
+    // A state of an engine with other volumes says nothing of this one: not its gas, nor what its ECU held.
+    const ws = options.warmStart?.layout === this.layout ? options.warmStart : undefined;
+    if (ws) {
       this.y.set(ws.gas);
       this.T.set(ws.temperatures);
       if (ws.turbo && this.turboState) Object.assign(this.turboState, ws.turbo);
@@ -936,7 +969,7 @@ export class EngineSimulator {
     // pressure where the throttle passes what the engine draws, not at ambient: from ambient
     // the first cycles run near full load, and with a turbo that kick spins the rotor far
     // above where it settles, to coast down for hundreds of cycles. Same steady state.
-    if (!(ws && ws.gas.length === this.accBase) && !this.diesel && this.throttlePlate() < 1) {
+    if (!ws && !this.diesel && this.throttlePlate() < 1) {
       const pIm = this.initialIntakePressure();
       for (const [i, n] of this.nodes.entries()) {
         if (n.name !== 'intake' && n.name !== 'intake-runner' && n.kind !== 'cylinder') continue;
@@ -948,8 +981,7 @@ export class EngineSimulator {
       // Without a warm start the rotor starts at the speed that gives the boost asked for,
       // like a dyno run that begins with the turbo spooled; from there it settles by itself.
       const ts = this.turboState;
-      // The rotor speed comes from the warm start only when its state was taken (same layout).
-      if (!(ws && ws.gas.length === this.accBase && ws.turbo)) {
+      if (!ws?.turbo) {
         const k = 0.4 / 1.4;
         const pr = ts.targetP / amb.pressure;
         const work = (1005 * amb.temperature * (Math.pow(pr, k) - 1)) / ts.comp.efficiency;
@@ -984,11 +1016,8 @@ export class EngineSimulator {
     return this.config.turbo?.enabled ? Math.min(1, pedal / TURBO_DATA.pedalSplit) : pedal;
   }
 
-  /** Share of the target boost the pedal asks for (0 in the first half of the pedal). */
   private boostDemand(): number {
-    const pedal = this.config.operating.throttle;
-    if (FUELS[this.config.fuel.id].compressionIgnition) return Math.min(Math.max(pedal, 0), 1);
-    return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
+    return boostDemand(this.config);
   }
 
   /** Share of the turbine nozzle the vanes leave open (1 without variable geometry). */
@@ -1153,6 +1182,7 @@ export class EngineSimulator {
   /** Snapshot of the gas state, usable as `warmStart` for another operating point. */
   stateSnapshot(): WarmStart {
     return {
+      layout: this.layout,
       gas: Array.from(this.y.subarray(0, this.accBase)),
       temperatures: Array.from(this.T),
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
@@ -1196,7 +1226,7 @@ export class EngineSimulator {
     e.operating.throttle = pedal;
     this.omega = rpm * 6;
     this.meanPistonSpeed = (2 * e.cylinders.stroke * rpm) / 60;
-    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY));
+    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments));
     this.throttleA = 0.85 * throttleArea(e.intake.throttleDiameter, this.throttlePlate(), this.geom.displaced * e.cylinders.count);
     if (this.turboState) this.turboState.targetP = e.ambient.pressure + e.turbo!.boost * this.boostDemand();
     if (this.diesel) this.updateDieselRequest();
@@ -1248,8 +1278,10 @@ export class EngineSimulator {
     if (cmd.spark !== undefined && this.sparkRetard !== 0) cmd.spark -= this.sparkRetard;
     this.ecu.last = cmd;
     if (cmd.spark !== undefined) e.combustion.sparkAdvance = cmd.spark;
-    // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it.
-    if (cmd.egr !== undefined && cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
+    // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it. With
+    // no map there is no loop: what a warm start's loop held is let go.
+    if (cmd.egr === undefined) { this.egrShare = 1; this.egrThrottle = 0; }
+    else if (cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
     if (cmd.camIntake !== undefined) this.camInCmd = cmd.camIntake;
     if (cmd.camExhaust !== undefined) this.camExCmd = cmd.camExhaust;
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };
@@ -2193,8 +2225,8 @@ export class EngineSimulator {
     const log: SettleLog = { imep: [], air: [] };
     if (this.turboState) { log.turboSpeed = []; log.wastegate = []; }
     if (knockSearch) log.knockRetard = [];
-    if (!opt.step) this.h = stepFor(this.omega, maxStepTime(this.config, PIPE_STABILITY));
-    const fine = stepFor(this.omega, maxStepTime(this.config, PIPE_ACCURACY));
+    if (!opt.step) this.h = stepFor(this.omega, maxStepTime(this.config, PIPE_STABILITY, this.intakeSegments));
+    const fine = stepFor(this.omega, maxStepTime(this.config, opt.waveTravel ?? PIPE_ACCURACY, this.intakeSegments));
     this.runState = {
       n: 1,
       converged: false,
