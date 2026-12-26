@@ -5,6 +5,7 @@ import { BaseSequencer, type TestSpecification } from 'vitest/node';
 // date, read the time vitest prints next to each file in the CI log.
 const SECONDS: Record<string, number> = {
   'wasm.test.ts': 280,
+  'quickCalibration.test.ts': 180,
   'diesel.test.ts': 150,
   'ecu.test.ts': 150,
   'quick.test.ts': 140,

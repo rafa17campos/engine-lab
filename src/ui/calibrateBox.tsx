@@ -2,62 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { EcuConfig } from '../core/ecu';
-import { assembleEcu, BoostResult, calibrationGoals, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, isDieselConfig } from '../core/calibrate';
+import { assembleEcu, calibrationGoals, calibrationPedals, calibrationRpms, CalibrationGoal, hasBoostPhase, isDieselConfig } from '../core/calibrate';
 import { num } from './format';
 import { clock, LearnProgress, timeLeft } from './progress';
 import { mapKey } from '../core/engineMap';
 import { loadCalibration } from './calibrationCache';
+import { CalibrationRun, forgetRun, restoreRun, saveRun, workDone } from './calibrationRun';
+import { isQuick, usePrecision } from './precision';
 import { CALIBRATION_POOL_SIZE, type useSimulation } from './useSimulation';
 
-export interface CalibrationRun {
-  config: EngineConfig;
-  goal: CalibrationGoal;
-  /** 'before': with a turbo, the cells once more on the engine as it was. */
-  phase: 'boost' | 'cells' | 'check' | 'before' | 'done';
-  boosts: BoostResult[];
-  cells: CellResult[];
-  /** Cells (by index) already run in the check or before phase. */
-  checked: number[];
-  done: number;
-  total: number;
-  /** performance.now() when it started, moved back by the time spent before a reload. */
-  startedAt: number;
-  /** performance.now() when the last step finished: the pace is measured up to it. */
-  lastAt?: number;
-  ecu?: EcuConfig;
-  error?: string;
-  /** Calibrated ahead of time and shipped with the site (stock engines), with how long it took. */
-  shipped?: number;
-}
-
-/** A run saved cell by cell, so a reload or a tab the browser threw away can pick it up where it was. */
-interface SavedRun extends Omit<CalibrationRun, 'startedAt' | 'lastAt'> {
-  version: 1;
-  /** Seconds of work so far. */
-  elapsed: number;
-}
-
-const STORE = 'engine-lab-calibration';
 const LOCK = 'engine-lab-calibration';
-
-function save(r: CalibrationRun) {
-  if (r.shipped !== undefined) return;
-  const { startedAt, lastAt: _l, ...rest } = r;
-  const saved: SavedRun = { ...rest, version: 1, elapsed: (performance.now() - startedAt) / 1000 };
-  try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* full or blocked: the run goes on, unsaved */ }
-}
-
-function restore(): CalibrationRun | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(STORE) ?? 'null') as SavedRun | null;
-    if (!s || s.version !== 1 || !s.config) return null;
-    const { elapsed, version: _v, ...rest } = s;
-    const now = performance.now();
-    return { ...rest, checked: rest.checked ?? [], startedAt: now - elapsed * 1000, lastAt: now };
-  } catch { return null; }
-}
-
-const forget = () => { try { localStorage.removeItem(STORE); } catch { /* nothing to do */ } };
 
 /**
  * The steps in an order that mixes engine speeds (a golden-ratio stride): low speeds cost about twice
@@ -69,44 +23,25 @@ function spread<T>(items: T[]): T[] {
   return items.map((x, i) => [x, (i * phi) % 1] as const).sort((a, b) => a[1] - b[1]).map(([x]) => x);
 }
 
-const hasTurbo = (config: EngineConfig) => !!config.turbo?.enabled && !!config.ecu?.boost;
-
-/**
- * What each kind of step costs, relative to finding the values of one cell (measured on the presets):
- * a check runs the cell once, a boost search tries several pressures. Steps do not cost the same, so
- * the pace is measured in work, not in steps: otherwise the cheap checks at the end would make the
- * first estimates far too long.
- */
-const CHECK_COST = 1 / 12; // 1/10 to 1/18
-const boostCost = (config: EngineConfig) => (isDieselConfig(config) ? 1.2 : 0.45); // the diesel tries injection timings too
-
 /** Fraction of the work done, and whether the pace can be trusted yet: every core has finished a step. */
-export function calibrationProgress(run: CalibrationRun): { work: number; ready: boolean } {
-  const checks = run.done - run.boosts.length - run.cells.length;
-  const turbo = hasTurbo(run.config);
-  const n = calibrationRpms(run.config).length * calibrationPedals(run.config).length;
-  const boost = boostCost(run.config);
-  const total = (turbo ? calibrationRpms(run.config).length * boost : 0) + n + (turbo ? 2 : 1) * n * CHECK_COST;
-  const done = run.boosts.length * boost + run.cells.length + checks * CHECK_COST;
-  return { work: total > 0 ? Math.min(1, done / total) : 0, ready: run.done >= Math.min(CALIBRATION_POOL_SIZE, run.total) };
-}
+const calibrationProgress = (run: CalibrationRun) => ({ work: workDone(run), ready: run.done >= Math.min(CALIBRATION_POOL_SIZE, run.total) });
 
 /** The calibration lives in the app, so it survives switching tabs; it is saved as it goes, so it survives a reload. */
 export function useCalibration(sim: ReturnType<typeof useSimulation>) {
   const { t } = useTranslation();
-  const [run, setRunState] = useState<CalibrationRun | null>(restore);
+  const [run, setRunState] = useState<CalibrationRun | null>(restoreRun);
   const [goal, setGoal] = useState<CalibrationGoal>(() => run?.goal ?? 'economy');
   const setRun = (r: CalibrationRun | null) => {
     setRunState(r);
-    if (!r) forget(); else save(r);
+    if (!r) forgetRun(); else saveRun(r);
   };
 
   /** Runs what is left of the run from the phase it is in. */
   const drive = (r: CalibrationRun) => {
-    const { config, goal } = r;
+    const { config, goal, quick } = r;
     const rpms = calibrationRpms(config);
     const pedals = calibrationPedals(config);
-    const turbo = hasTurbo(config);
+    const turbo = hasBoostPhase(config);
     const update = () => { r.lastAt = performance.now(); setRun({ ...r }); };
     const fail = (msg: string) => setRun({ ...r, error: msg });
     const next = (phase: CalibrationRun['phase']) => { r.phase = phase; r.checked = []; update(); drive(r); };
@@ -123,7 +58,7 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
     } else if (r.phase === 'cells') {
       const todo = spread(rpms.flatMap((rpm) => pedals.filter((pedal) => !r.cells.some((c) => c.rpm === rpm && c.pedal === pedal)).map((pedal) => ({ rpm, pedal }))));
       sim.calibrate.run(
-        todo.map(({ rpm, pedal }) => ({ kind: 'calCell' as const, config: boosted, rpm, pedal, goal })),
+        todo.map(({ rpm, pedal }) => ({ kind: 'calCell' as const, config: boosted, rpm, pedal, goal, quick })),
         (_i, m) => { r.cells = [...r.cells, m.cell]; r.done++; update(); },
         () => { r.ecu = assembleEcu(boosted, r.boosts, r.cells); next('check'); },
         fail,
@@ -152,10 +87,10 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
   const start = (config: EngineConfig) => {
     const rpms = calibrationRpms(config);
     const pedals = calibrationPedals(config);
-    const turbo = hasTurbo(config);
+    const turbo = hasBoostPhase(config);
     // Turbo: boost by rpm first, and the cells once more at the end on the original engine (their "before").
     const total = (turbo ? rpms.length : 0) + (turbo ? 3 : 2) * rpms.length * pedals.length;
-    const r: CalibrationRun = { config, goal, phase: turbo ? 'boost' : 'cells', boosts: [], cells: [], checked: [], done: 0, total, startedAt: performance.now() };
+    const r: CalibrationRun = { config, goal, quick: isQuick(), phase: turbo ? 'boost' : 'cells', boosts: [], cells: [], checked: [], done: 0, total, startedAt: performance.now() };
     // Asked on the click that starts it, the only moment a browser lets a page ask.
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
     setRun(r);
@@ -211,7 +146,7 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
       if (!live) return;
       if (!c) { setRunState((r) => (r?.shipped ? null : r)); return; }
       const n = c.cells.length + c.boosts.length;
-      setRunState({ config, goal, phase: 'done', boosts: c.boosts, cells: c.cells, checked: [], done: n, total: n, startedAt: 0, ecu: c.ecu, shipped: c.seconds });
+      setRunState({ config, goal, quick: false, phase: 'done', boosts: c.boosts, cells: c.cells, checked: [], done: n, total: n, startedAt: 0, ecu: c.ecu, shipped: c.seconds });
     });
     return () => { live = false; };
   };
@@ -222,6 +157,9 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
 export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeof useCalibration>; config: EngineConfig; onApply: (ecu: EcuConfig) => void }) {
   const { t } = useTranslation();
   const run = cal.run;
+  const [precision] = usePrecision();
+  // Half done, it goes on in the mode it started in, whatever the app is in now.
+  const quick = run && run.phase !== 'done' ? run.quick : precision === 'quick';
   const stale = !!run && mapKey(run.config) !== mapKey(config);
   // Tick the clock while it runs.
   const [, tick] = useState(0);
@@ -252,6 +190,7 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
       </div>
       <p className="hint">{t(`calibrate.goalHelp.${goal === 'power' && diesel ? 'powerDiesel' : goal}`)}</p>
       <p className="hint">{t(goal === 'stage1' ? 'calibrate.limitsStage1' : 'calibrate.limits')}</p>
+      {quick && <p className="hint">{t('calibrate.quick')}</p>}
       <p className="hint">{t('calibrate.background')}</p>
       <div className="calibrate-actions">
         {cal.busy
@@ -267,6 +206,7 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
             elapsed: clock(((run.lastAt ?? performance.now()) - run.startedAt) / 1000),
             engine: t(`presets.${run.config.name}`, { defaultValue: run.config.name }).split(' · ')[0],
             goal: t(`calibrate.goals.${run.goal}`),
+            mode: t(`precision.${run.quick ? 'quick' : 'full'}`),
           })}</p>
           <div className="calibrate-actions">
             <button className="primary" onClick={cal.resume}>▶ {t('calibrate.resume')}</button>
@@ -276,6 +216,7 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
       )}
       {run?.error && <p className="warn-text">⚠ {run.error}</p>}
       {run?.shipped !== undefined && run.phase === 'done' && <p className="hint">{t('calibrate.shipped', { minutes: num(run.shipped / 60, 0) })}</p>}
+      {run?.phase === 'done' && run.quick && <p className="hint">{t('calibrate.madeQuick')}</p>}
       {run?.phase === 'done' && run.ecu && <CalibrationResult run={run} stale={stale} onApply={() => { onApply(run.ecu!); cal.discard(); }} onDiscard={cal.discard} />}
     </section>
   );

@@ -16,6 +16,12 @@
  * thresholds). A diesel's fuel is set by the pedal, so its economy and power maps come out
  * nearly the same: diesels get power and stage 1 only.
  *
+ * In quick mode only the cells below full pedal are searched on its options, and what they chose runs
+ * in full. The boost and the full-pedal cells always run full: they work against the limits, where
+ * being 1 % off picks a boost a step or two lower (up to 10 % of torque on the eTSI). For the same
+ * reason a cell where a limit ruled out a better value is searched again in full, and so is the
+ * spark where knock holds it back.
+ *
  * Jobs are independent (a worker pool runs them): first the boost by rpm, then the cells
  * with that boost. `assembleEcu` turns the results into maps on the ECU's own axes.
  */
@@ -23,6 +29,7 @@ import { cloneConfig, compressorOf, DEFAULT_DIESEL_INJECTION, EngineConfig } fro
 import { diagnoseResult, isNote, LOAD_WARN, surgeMargin } from './diagnostics';
 import { ecuCommand, EcuConfig, lookup1D, lookup2D, Map2D } from './ecu';
 import { runPoint, soundState, sparkSweep } from './analysis';
+import { runsQuick, withQuick } from './backend';
 import { FUELS } from './thermo/fuels';
 import type { CycleResult, WarmStart } from './simulator';
 
@@ -183,6 +190,9 @@ export interface CellOutcome {
 
 const outcome = (e: EngineConfig, r: CycleResult, limits: Limits): CellOutcome => ({ torque: r.torque, bsfc: r.bsfc, ok: withinLimits(e, r, false, limits) });
 
+/** A run with the full model from cold, whatever the search runs on: what the values chosen really give. */
+const inFull = (e: EngineConfig): CycleResult => withQuick(false, () => runPoint(e, { trace: false }).result);
+
 function at(e: EngineConfig, rpm: number, pedal: number): EngineConfig {
   const c = cloneConfig(e);
   c.operating = { rpm, throttle: pedal };
@@ -208,6 +218,12 @@ function runner(from?: WarmStart) {
  */
 export const holds = (now: number, best: number) => Number.isFinite(now) && best - now <= CALIBRATION.worthIt * Math.abs(now);
 
+/** What a search keeps to. `onLimit`: called when a limit rules out a better candidate. */
+interface Search {
+  limits: Limits;
+  onLimit?: () => void;
+}
+
 /** Pick the candidate the goal wants among those within the limits; else the one closest to them (the safest). */
 type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
 /**
@@ -218,14 +234,16 @@ type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
  * it must not hand the cell to a much worse value that clears it. The boost itself, which
  * sets how hard the cells work, keeps the margin for every value (`strict`).
  */
-function pick<T>(limits: Limits, cands: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
+function pick<T>({ limits, onLimit }: Search, cands: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
   const ok = cands.filter((c) => withinLimits(c.e, c.r, strict || c !== current, limits));
-  if (ok.length) {
-    const best = ok.reduce((a, b) => (score(b) > score(a) ? b : a));
-    if (current && ok.includes(current) && holds(score(current), score(best))) return current;
-    return best;
+  if (!ok.length) {
+    onLimit?.();
+    return cands.reduce((a, b) => (safest(b.value, a.value) ? b : a));
   }
-  return cands.reduce((a, b) => (safest(b.value, a.value) ? b : a));
+  const best = ok.reduce((a, b) => (score(b) > score(a) ? b : a));
+  if (cands.some((c) => score(c) > score(best))) onLimit?.();
+  if (current && ok.includes(current) && holds(score(current), score(best))) return current;
+  return best;
 }
 
 // ------------------------------------------------------------------ boost (turbo)
@@ -240,9 +258,14 @@ export interface BoostResult {
   after: CellOutcome;
 }
 
-/** Full-pedal boost at one speed. Knock control stays on, so each boost is tried with the spark it would get. */
+/** Full-pedal boost at one speed, always with the full model. Knock control stays on, so each boost is tried with the spark it would get. */
 export function calibrateBoost(e: EngineConfig, rpm: number, goal: CalibrationGoal): BoostResult {
+  return withQuick(false, () => searchBoost(e, rpm, goal));
+}
+
+function searchBoost(e: EngineConfig, rpm: number, goal: CalibrationGoal): BoostResult {
   const limits = limitsFor(goal);
+  const search: Search = { limits };
   const run = runner();
   const base = at(e, rpm, 1);
   const before = run(base).r;
@@ -268,11 +291,11 @@ export function calibrateBoost(e: EngineConfig, rpm: number, goal: CalibrationGo
       t.diesel = { ...(t.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: Math.round((soi0 + d) * 2) / 2 };
       return { value: d, e: t, ...run(t) };
     });
-    const best = pick(limits, tries, (t) => t.r.torque, (x, y) => x < y, undefined, true);
+    const best = pick(search, tries, (t) => t.r.torque, (x, y) => x < y, undefined, true);
     return { value: b, e: best.e, r: best.r };
   };
   const cands = values.map(tryBoost);
-  let best = pick(limits, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, current), true);
+  let best = pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, current), true);
   // Held back by a limit one step up: halve the gap to it, keeping what stays within.
   const up = cands.filter((c) => c.value > best.value).sort((a, b) => a.value - b.value)[0];
   if (up && withinLimits(best.e, best.r, true, limits) && !withinLimits(up.e, up.r, true, limits)) {
@@ -317,8 +340,28 @@ export interface CellResult {
 
 /** One cell: rpm × pedal, with the ECU's other maps as they are (boost already calibrated). */
 export function calibrateCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellResult {
-  return isDieselConfig(e) ? dieselCell(e, rpm, pedal, goal) : petrolCell(e, rpm, pedal, goal);
+  const cell = isDieselConfig(e) ? dieselCell : petrolCell;
+  const limits = limitsFor(goal);
+  if (runsQuick() && pedal < 0.999) {
+    try {
+      const found = cell(e, rpm, pedal, goal, { limits, onLimit: () => { throw LIMIT_DECIDED; } });
+      if (found.after.ok) return found;
+    } catch (err) {
+      if (err !== LIMIT_DECIDED) throw err;
+    }
+  }
+  return withQuick(false, () => cell(e, rpm, pedal, goal, { limits }));
 }
+
+/** Ends a quick search where a limit decided: what is left of it would be thrown away. */
+const LIMIT_DECIDED = Symbol('limit decided');
+
+/** Whether the boost is calibrated first; the cells' "before" is then run again on the engine as it came. */
+export const hasBoostPhase = (e: EngineConfig) => !!(e.turbo?.enabled && e.ecu?.boost);
+
+/** What the cell gave as it was. A quick search runs it in full, unless it is run again anyway. */
+const outcomeBefore = (e: EngineConfig, start: EngineConfig, before: CycleResult, limits: Limits): CellOutcome =>
+  outcome(start, runsQuick() && !hasBoostPhase(e) ? inFull(start) : before, limits);
 
 /** Cam phaser positions and EGR opening of one cell. */
 interface Breathing { camIntake?: number; camExhaust?: number; egr?: number }
@@ -339,7 +382,8 @@ function withBreathing(c0: EngineConfig, rpm: number, pedal: number, b: Breathin
  * cams on a grid, then the EGR, each with the rest of the ECU as it is (knock control on, so
  * each try gets the spark it would). Power: best torque; economy: least fuel per kWh.
  */
-function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleResult, rpm: number, pedal: number, power: boolean, limits: Limits, from?: WarmStart): { chosen: Breathing; base: EngineConfig; result: CycleResult; state?: WarmStart } {
+function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleResult, rpm: number, pedal: number, power: boolean, search: Search, from?: WarmStart): { chosen: Breathing; base: EngineConfig; result: CycleResult; state?: WarmStart } {
+  const { limits } = search;
   const now = ecuCommand(e, e.ecu!, rpm, pedal, before.ecu?.charge ?? 1, 0);
   const chosen: Breathing = {};
   let base = start;
@@ -367,7 +411,7 @@ function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleR
     // The combination nearest the maps' current one stays unless another pays; the safest is the cams parked.
     const dist = (b: Breathing) => Math.abs((b.camIntake ?? 0) - (now.camIntake ?? 0)) + Math.abs((b.camExhaust ?? 0) - (now.camExhaust ?? 0));
     const current = cands.reduce((a, b) => (dist(combos[b.value]) < dist(combos[a.value]) ? b : a));
-    const best = pick(limits, cands, score, (a, b) => a < b, current);
+    const best = pick(search, cands, score, (a, b) => a < b, current);
     Object.assign(chosen, combos[best.value]);
     base = best.e;
     result = best.r;
@@ -379,7 +423,7 @@ function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleR
       const c = withBreathing(base, rpm, pedal, { egr: v });
       return { value: v, e: c, ...run(c) };
     });
-    const best = pick(limits, cands, score, (a, b) => a < b, nearest(cands, now.egr));
+    const best = pick(search, cands, score, (a, b) => a < b, nearest(cands, now.egr));
     chosen.egr = best.value;
     base = best.e;
     result = best.r;
@@ -397,8 +441,8 @@ function fixed(base: EngineConfig, spark: number, lambda: number): EngineConfig 
   return c;
 }
 
-function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellResult {
-  const limits = limitsFor(goal);
+function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal, search: Search): CellResult {
+  const { limits } = search;
   const start = at(e, rpm, pedal);
   const first = runPoint(start, { trace: false });
   const before = first.result;
@@ -407,7 +451,7 @@ function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   // a fixed spark, the search changed state on the way (the evo2 at 1500 rpm chose its cams at 270 N·m
   // and its spark at 141).
   const floored = pedal >= 0.999 && !!e.turbo?.enabled;
-  const breathing = calibrateBreathing(e, start, before, rpm, pedal, forPower(goal, pedal), limits, floored ? soundState(before, first.state) : undefined);
+  const breathing = calibrateBreathing(e, start, before, rpm, pedal, forPower(goal, pedal), search, floored ? soundState(before, first.state) : undefined);
   const base = breathing.base;
   const from = floored ? breathing.state : undefined;
   const charge0 = breathing.result.ecu?.charge ?? 1;
@@ -419,7 +463,8 @@ function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   const power = forPower(goal, pedal);
   const catalyst = !!e.aftertreatment?.catalyst;
 
-  const sparkFor = (lambda: number) => {
+  /** The spark for a mixture, and whether knock holds it back. */
+  const sparkFor = (lambda: number): { spark: number; knocks: boolean } => {
     const c = fixed(base, spark0, lambda);
     const first = sparkSweep(c, CALIBRATION.sparkOffsets.map((d) => spark0 + d), undefined, 3, from);
     let { mbt, knockLimit } = first;
@@ -438,16 +483,16 @@ function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
       const later = sparkSweep(c, [4, 8, 12, 16, 20].map((d) => lo - d), undefined, 3, from);
       tried.push(...later.points);
       knockLimit = later.knockLimit;
-      if (!knockLimit) return Math.round((lo - 20) * 2) / 2; // still knocks: as late as tried, the limits will say so
+      if (!knockLimit) return { spark: Math.round((lo - 20) * 2) / 2, knocks: true }; // still knocks: as late as tried, the limits will say so
     }
     // The margin is kept from a knock limit actually found (a knocking advance above it);
     // the most advanced point tried, with nothing knocking, is no limit at all.
     const limitFound = tried.some((p) => p.result.knock.occurs && p.advance > knockLimit!.advance);
     const limit = limitFound ? knockLimit.advance - CALIBRATION.knockMargin : Infinity;
-    return Math.round(Math.min(mbt.advance, limit) * 2) / 2;
+    return { spark: Math.round(Math.min(mbt.advance, limit) * 2) / 2, knocks: limit < mbt.advance };
   };
 
-  let spark = sparkFor(lambda0);
+  let { spark, knocks } = sparkFor(lambda0);
   const run = runner(from);
   const lambdas = power ? CALIBRATION.lambdaRich : catalyst ? [1, ...CALIBRATION.lambdaRich.slice(1)] : CALIBRATION.lambdaLean;
   const cands = lambdas.map((l) => {
@@ -458,22 +503,25 @@ function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   // (the leanest that fits).
   // Economy without one: least fuel per kWh. The safest when nothing fits: the richest (coolest).
   const score = (c: Cand<number>) => (power ? c.r.torque : catalyst ? c.value : -c.r.bsfc);
-  const best = pick(limits, cands, score, (a, b) => a < b, power || !catalyst ? nearest(cands, lambda0) : undefined);
+  const best = pick(search, cands, score, (a, b) => a < b, power || !catalyst ? nearest(cands, lambda0) : undefined);
   const lambda = best.value;
   // A different mixture moves the best spark: once more with it.
-  if (Math.abs(lambda - lambda0) > 0.04) spark = sparkFor(lambda);
+  const again = Math.abs(lambda - lambda0) > 0.04;
+  if (again) ({ spark, knocks } = sparkFor(lambda));
+  // Knock is a limit too: a degree off in quick is a degree less of spark.
+  if (knocks && runsQuick()) ({ spark } = withQuick(false, () => sparkFor(again ? lambda : lambda0)));
   let finalE = fixed(base, spark, lambda);
-  let after = runPoint(finalE, { trace: false }).result;
+  let after = inFull(finalE);
   // And it has to spool by itself: later, for the heat, until it does.
   for (let k = 0; from && after.torque < 0.9 * best.r.torque && k < CALIBRATION.spoolRetards; k++) {
     finalE = fixed(base, --spark, lambda);
-    after = runPoint(finalE, { trace: false }).result;
+    after = inFull(finalE);
   }
-  return { rpm, pedal, charge: after.ecu?.charge ?? charge0, spark, lambda, ...breathing.chosen, before: outcome(start, before, limits), after: outcome(finalE, after, limits) };
+  return { rpm, pedal, charge: after.ecu?.charge ?? charge0, spark, lambda, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(finalE, after, limits) };
 }
 
-function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellResult {
-  const limits = limitsFor(goal);
+function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal, search: Search): CellResult {
+  const { limits } = search;
   const start = at(e, rpm, pedal);
   const before = runPoint(start, { trace: false }).result;
   const ecu = e.ecu!;
@@ -499,7 +547,7 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
       const c = withSoi(base, soiAt(d, from));
       return { value: soiAt(d, from), e: c, ...run(c) };
     });
-    return pick(limits, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
+    return pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
   };
   // Fuel and timing first, then the EGR with them (unlike petrol, the diesel maps go by pedal,
   // not by the charge the EGR moves). Taken the other way, the EGR was chosen on the map's
@@ -522,17 +570,17 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
     const dist = (v: { l: number; soi: number }) => Math.abs(v.l - smoke0) + Math.abs(v.soi - soi0) / 100;
     const current = cands.reduce((a, b) => (dist(b.value) < dist(a.value) ? b : a));
     // Safest: the leanest limit, then the latest start.
-    const chosen = pick(limits, cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
+    const chosen = pick(search, cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
     smoke = chosen.value.l;
     best = { value: chosen.value.soi, e: chosen.e, r: chosen.r };
   } else {
     best = timing(start, soi0);
   }
-  const breathing = calibrateBreathing(e, best.e, best.r, rpm, pedal, power, limits);
+  const breathing = calibrateBreathing(e, best.e, best.r, rpm, pedal, power, search);
   // With the EGR chosen (it moves the charge), the timing once more around the one found.
   best = timing(breathing.base, best.value);
-  const after = runPoint(best.e, { trace: false }).result;
-  return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcome(start, before, limits), after: outcome(best.e, after, limits) };
+  const after = inFull(best.e);
+  return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
 }
 
 /** The lambda the ECU's maps give (petrol): lambda map by charge, enrichment near full pedal. */
@@ -628,5 +676,5 @@ export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellR
  */
 export function checkCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellOutcome {
   const c = at(e, rpm, pedal);
-  return outcome(c, runPoint(c, { trace: false }).result, limitsFor(goal));
+  return outcome(c, inFull(c), limitsFor(goal));
 }

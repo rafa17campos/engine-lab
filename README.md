@@ -395,12 +395,37 @@ and below (23 s from cold); repeating that sweep takes 11 s. Features narrower t
 step (a turbo coming in, an intake resonance) come out smoother, up to 16 % between two points on
 the DW10's boost knee. A quick point or dyno sweep offers to run again with the full model, which
 never starts from an earlier run (within one dyno sweep, each speed does start from the one before).
-Live pedal, turbo response, the learned maps, the routes and
-the ECU calibration always run full. Tried and left out: predicting the knock limit instead of
+Live pedal, turbo response, the learned maps and the routes always run full.
+
+The ECU calibration tries the same values in Quick, but only the cells below full pedal are searched
+on its options. The boost and the full-pedal cells run full, and so does, a second time, whatever a
+limit decides: a cell where one ruled out a better value, and the spark where knock holds it back.
+Against a limit, being 1 % off picks a boost a step or two lower (searched all in quick, the turbo
+presets lost 5 to 10 % of torque at some speeds), and the quick options find knock 1-2° of spark
+earlier. The maps are checked in full. Against the calibrations made in full, cell by cell (torque, or
+fuel per kWh at part pedal for economy):
+
+| Calibration in quick | Faster | Loss: mean | Worst cell |
+|---|---|---|---|
+| 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
+| 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
+| SkyActiv-G, power | 1.6× | none | 0.4 % |
+| DW10, power | 1.4× | 0.03 % | 1.1 % |
+| DW10, stage 1 | 1.4× | 0.01 % | 1.6 % |
+| SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
+| SR500, power | not timed | 0.02 % | 0.7 % |
+
+No more cells end past the limits than in full. For economy the loss is in fuel: with other cams, the
+same part pedal can give another torque for the same g/kWh (from 14 % less to 10 % more on the evo2).
+The CBR600RR, 1.4 TSI, 1KR and Formula 1 engines have not been measured. Asking for a larger gain
+before a value changes (0.5 % instead of 0.3) lost no less. `scripts/calibrate-presets.ts --quick`
+gives the losses; the times add up those of every step, on the same machine.
+
+Tried and left out: predicting the knock limit instead of
 searching for it (up to 11 % off), leaving out the accurate step (10 %), a dyno read off the learned map
 (instant, but up to 27-31 % off between map rows on the CBR600RR's resonances and the turbo
 engines' low-speed boost rise), a 1° integration step (diverges at low speed), the adaptive
-step (slower on the turbo engines) and a quick ECU calibration (every other rpm column and
+step (slower on the turbo engines) and an ECU calibration of fewer cells (every other rpm column and
 fewer pedals interpolated, fewer candidates: 3-4 times faster but 7 % less full-load torque
 and 10 % more part-load fuel than the full one on the 1.5 eTSI).
 

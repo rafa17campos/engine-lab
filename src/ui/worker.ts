@@ -16,8 +16,8 @@ import { buildRoute, RouteSpec } from '../core/routes';
 import { SHIFT_STRATEGIES, simulateRoad } from '../core/roadSim';
 
 /**
- * Every request may say quick (the app's quick mode) or not; maps, drive, lag, road and the ECU
- * calibration always run full. `from`: the state of an earlier quick result to start from (a sweep's,
+ * Every request may say quick (the app's quick mode) or not; maps, drive, lag and road always run
+ * full, and a quick ECU calibration only searches in quick. `from`: the state of an earlier quick result to start from (a sweep's,
  * by speed); `SettledStates` gives none to the full model.
  */
 export type WorkerRequest = WorkerJob & { quick?: boolean };
@@ -91,7 +91,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     } else if (req.kind === 'calBoost') {
       post({ id: req.id, kind: 'calBoost', boost: calibrateBoost(req.config, req.rpm, req.goal) });
     } else if (req.kind === 'calCell') {
-      post({ id: req.id, kind: 'calCell', cell: calibrateCell(req.config, req.rpm, req.pedal, req.goal) });
+      post({ id: req.id, kind: 'calCell', cell: withQuick(req.quick, () => calibrateCell(req.config, req.rpm, req.pedal, req.goal)) });
     } else if (req.kind === 'calCheck') {
       post({ id: req.id, kind: 'calCheck', outcome: checkCell(req.config, req.rpm, req.pedal, req.goal) });
     } else if (req.kind === 'result') {
