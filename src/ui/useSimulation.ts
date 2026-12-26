@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isQuick, usePrecision } from './precision';
+import { getPrecision, isQuick, usePrecision } from './precision';
 import { EngineConfig } from '../core/config';
 import { LadderStep } from '../core/ideal';
 import { CycleResult, SettleLog } from '../core/simulator';
@@ -264,20 +264,20 @@ export function useSimulation() {
     [point.run],
   );
 
-  // The reference engine at the current operating point, cached by config.
+  // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
-  // The reference results go with the mode they were computed in.
   const [precision] = usePrecision();
-  useEffect(() => setReferences({}), [precision]);
+  const referenceFor = (config: EngineConfig): CycleResult | undefined => references[`${precision} ${JSON.stringify(config)}`];
   const runReference = useCallback(
     (config: EngineConfig) => {
-      const key = JSON.stringify(config);
-      reference.run({ kind: 'result', config }, (m) => {
+      const mode = getPrecision();
+      const key = `${mode} ${JSON.stringify(config)}`;
+      reference.run({ kind: 'result', config, quick: mode === 'quick' }, (m) => {
         if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
       });
     },
     [reference.run],
   );
 
-  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, references, runReference, referenceBusy: reference.busy };
+  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, referenceFor, runReference, referenceBusy: reference.busy };
 }
