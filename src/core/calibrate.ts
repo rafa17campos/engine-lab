@@ -200,6 +200,14 @@ function runner(from?: WarmStart) {
   };
 }
 
+/**
+ * Whether the value the map has now stays: nothing beats it by more than `CALIBRATION.worthIt`.
+ * One that gives no work (engine braking: infinite fuel per kWh, so a score of -Infinity) never
+ * stays: any that does give work beats it and, if none does, the first of the range is taken
+ * (cams parked, EGR shut).
+ */
+export const holds = (now: number, best: number) => Number.isFinite(now) && best - now <= CALIBRATION.worthIt * Math.abs(now);
+
 /** Pick the candidate the goal wants among those within the limits; else the one closest to them (the safest). */
 type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
 /**
@@ -214,7 +222,7 @@ function pick<T>(limits: Limits, cands: Cand<T>[], score: (c: Cand<T>) => number
   const ok = cands.filter((c) => withinLimits(c.e, c.r, strict || c !== current, limits));
   if (ok.length) {
     const best = ok.reduce((a, b) => (score(b) > score(a) ? b : a));
-    if (current && ok.includes(current) && score(best) - score(current) <= CALIBRATION.worthIt * Math.abs(score(current))) return current;
+    if (current && ok.includes(current) && holds(score(current), score(best))) return current;
     return best;
   }
   return cands.reduce((a, b) => (safest(b.value, a.value) ? b : a));
