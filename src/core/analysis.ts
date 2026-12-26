@@ -1,6 +1,6 @@
 import { cloneConfig, EngineConfig } from './config';
-import { CycleResult, SimulationOptions, WarmStart } from './simulator';
-import { createSimulator } from './backend';
+import { boostDemand, CycleResult, SimulationOptions, WarmStart } from './simulator';
+import { createSimulator, runsQuick } from './backend';
 import { ecuAtSpeed } from './ecu';
 
 type PointRun = { result: CycleResult; state: WarmStart };
@@ -25,7 +25,7 @@ export function sharingRuns<T>(work: () => T): T {
 
 /** Simulate one operating point, optionally starting from a nearby converged state. */
 export function runPoint(e: EngineConfig, opts: SimulationOptions = {}): PointRun {
-  const key = shared && !opts.onCycle && JSON.stringify([e.ecu ? { ...e, ecu: ecuAtSpeed(e.ecu, e.operating.rpm) } : e, opts]);
+  const key = shared && !opts.onCycle && JSON.stringify([e.ecu ? { ...e, ecu: ecuAtSpeed(e.ecu, e.operating.rpm) } : e, opts, runsQuick()]);
   const known = key && shared!.get(key);
   if (known) return known;
   const sim = createSimulator(e, opts);
@@ -62,11 +62,20 @@ const SPOOLED = 0.85;
 /**
  * The state a settled point hands on to the next one. A turbo that has not spooled hands on its gas
  * but not its rotor, which starts at its target as in a run from cold: a turbo engine at low speed
- * can settle spooled or not, and which one must not depend on the point before.
+ * can settle spooled or not, and one that failed to spool must not hold back the next.
  */
 export function handOn(r: CycleResult, state: WarmStart): WarmStart | undefined {
   const s = usable(r, state);
   return s && r.turbo && r.turbo.target > 0 && r.turbo.boost < SPOOLED * r.turbo.target ? { ...s, turbo: undefined } : s;
+}
+
+/**
+ * The state for `e` to start from, out of what `before` handed on. Where the pedal asked for no boost
+ * the rotor idles: a point that asks for some starts it at its target instead, or it can pass for
+ * settled while the boost still creeps up (4 % of torque short with the quick mode's tolerance).
+ */
+export function startFrom(e: EngineConfig, before: EngineConfig, state: WarmStart | undefined): WarmStart | undefined {
+  return state && boostDemand(before) === 0 && boostDemand(e) > 0 ? { ...state, turbo: undefined } : state;
 }
 
 /**
@@ -108,7 +117,7 @@ export function sparkSweep(e: EngineConfig, advances: number[], onPoint?: (p: Sp
     const c = fixedSpark(e);
     c.combustion.sparkAdvance = advance;
     const { result, state } = runPoint(c, { trace: false, warmStart: warm });
-    warm = from ?? usable(result, state);
+    warm = from ?? handOn(result, state);
     const p = { advance, result };
     points.push(p);
     onPoint?.(p);
@@ -125,7 +134,7 @@ export function sparkSweep(e: EngineConfig, advances: number[], onPoint?: (p: Sp
       const c = fixedSpark(e);
       c.combustion.sparkAdvance = advance;
       const { result, state } = runPoint(c, { trace: false, warmStart: warm });
-      warm = from ?? usable(result, state);
+      warm = from ?? handOn(result, state);
       const p = { advance, result };
       points.push(p);
       if (result.knock.occurs) hi = advance;

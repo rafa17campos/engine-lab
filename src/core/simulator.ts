@@ -328,6 +328,8 @@ export interface SimulationOptions {
    * Share of the turbo rotor's inertia to run with (default 1). For steady points only: a light rotor
    * gets to its speed in fewer cycles, and where it settles is the balance of the turbine's work and
    * the compressor's, which the inertia is not part of (it only sets how the speed ripples in a cycle).
+   * It can tip which of two steady states an engine at low speed ends in, and too light a rotor
+   * makes the boost control hunt.
    */
   rotorInertia?: number;
   maxCycles?: number;
@@ -363,7 +365,16 @@ export interface SettleLog {
   knockRetard?: number[];
 }
 
+/** Share of the target boost the pedal asks for (0 in the first half of a petrol engine's pedal). */
+export function boostDemand(e: EngineConfig): number {
+  const pedal = e.operating.throttle;
+  if (FUELS[e.fuel.id].compressionIgnition) return Math.min(Math.max(pedal, 0), 1);
+  return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
+}
+
 export interface WarmStart {
+  /** The volumes the state is of, in order (see `layout`): only an engine with the same ones starts from it. */
+  layout: string;
   gas: number[];
   temperatures: number[];
   /** Turbocharger state: compressor pressure ratio and wastegate opening. */
@@ -696,6 +707,13 @@ export class EngineSimulator {
   private readonly moved = new Float64Array(SLOT);
 
   private readonly intakeSegments: number;
+  /**
+   * What volumes the engine has besides the fixed ones, in the order they are added: cylinders,
+   * segments per intake and exhaust runner, then 1 or 0 for catalyst, filter, turbine outlet, EGR
+   * cooler, bank collectors and restrictor. Each of those adds a volume, so a count alone could
+   * take one for another.
+   */
+  private readonly layout: string;
 
   constructor(config: EngineConfig, readonly options: SimulationOptions = {}) {
     this.config = cloneConfig(config);
@@ -798,6 +816,7 @@ export class EngineSimulator {
       ambientNode = add({ kind: 'reservoir', name: 'ambient', fixed: { p: amb.pressure, T: amb.temperature, Y: air } });
       this.restrictorNode = add({ kind: 'plenum', name: 'restrictor', volume: RESTRICTOR_VOLUME_RATIO * this.geom.displaced * e.cylinders.count });
     }
+    this.layout = [e.cylinders.count, inL > 0 ? nIn : 0, exL > 0 ? EXHAUST_SEGMENTS : 0, ...[catV > 0, filterV > 0, turboOn, egrOn, banked, restrictor > 0].map(Number)].join(' ');
     this.nSlots = slot;
 
     let nInertial = 0;
@@ -925,8 +944,9 @@ export class EngineSimulator {
       const T = hot ? 700 : n.name === 'airbox' ? inletT : n.name === 'restrictor' ? amb.temperature : amb.temperature + 20;
       this.fillNode(i, Y, amb.pressure, T, V);
     }
-    const ws = options.warmStart;
-    if (ws && ws.gas.length === this.accBase) {
+    // A state of an engine with other volumes says nothing of this one: not its gas, nor what its ECU held.
+    const ws = options.warmStart?.layout === this.layout ? options.warmStart : undefined;
+    if (ws) {
       this.y.set(ws.gas);
       this.T.set(ws.temperatures);
       if (ws.turbo && this.turboState) Object.assign(this.turboState, ws.turbo);
@@ -949,7 +969,7 @@ export class EngineSimulator {
     // pressure where the throttle passes what the engine draws, not at ambient: from ambient
     // the first cycles run near full load, and with a turbo that kick spins the rotor far
     // above where it settles, to coast down for hundreds of cycles. Same steady state.
-    if (!(ws && ws.gas.length === this.accBase) && !this.diesel && this.throttlePlate() < 1) {
+    if (!ws && !this.diesel && this.throttlePlate() < 1) {
       const pIm = this.initialIntakePressure();
       for (const [i, n] of this.nodes.entries()) {
         if (n.name !== 'intake' && n.name !== 'intake-runner' && n.kind !== 'cylinder') continue;
@@ -961,8 +981,7 @@ export class EngineSimulator {
       // Without a warm start the rotor starts at the speed that gives the boost asked for,
       // like a dyno run that begins with the turbo spooled; from there it settles by itself.
       const ts = this.turboState;
-      // The rotor speed comes from the warm start only when its state was taken (same layout).
-      if (!(ws && ws.gas.length === this.accBase && ws.turbo)) {
+      if (!ws?.turbo) {
         const k = 0.4 / 1.4;
         const pr = ts.targetP / amb.pressure;
         const work = (1005 * amb.temperature * (Math.pow(pr, k) - 1)) / ts.comp.efficiency;
@@ -997,11 +1016,8 @@ export class EngineSimulator {
     return this.config.turbo?.enabled ? Math.min(1, pedal / TURBO_DATA.pedalSplit) : pedal;
   }
 
-  /** Share of the target boost the pedal asks for (0 in the first half of the pedal). */
   private boostDemand(): number {
-    const pedal = this.config.operating.throttle;
-    if (FUELS[this.config.fuel.id].compressionIgnition) return Math.min(Math.max(pedal, 0), 1);
-    return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
+    return boostDemand(this.config);
   }
 
   /** Share of the turbine nozzle the vanes leave open (1 without variable geometry). */
@@ -1166,6 +1182,7 @@ export class EngineSimulator {
   /** Snapshot of the gas state, usable as `warmStart` for another operating point. */
   stateSnapshot(): WarmStart {
     return {
+      layout: this.layout,
       gas: Array.from(this.y.subarray(0, this.accBase)),
       temperatures: Array.from(this.T),
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
@@ -1261,8 +1278,10 @@ export class EngineSimulator {
     if (cmd.spark !== undefined && this.sparkRetard !== 0) cmd.spark -= this.sparkRetard;
     this.ecu.last = cmd;
     if (cmd.spark !== undefined) e.combustion.sparkAdvance = cmd.spark;
-    // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it.
-    if (cmd.egr !== undefined && cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
+    // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it. With
+    // no map there is no loop: what a warm start's loop held is let go.
+    if (cmd.egr === undefined) { this.egrShare = 1; this.egrThrottle = 0; }
+    else if (cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
     if (cmd.camIntake !== undefined) this.camInCmd = cmd.camIntake;
     if (cmd.camExhaust !== undefined) this.camExCmd = cmd.camExhaust;
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };

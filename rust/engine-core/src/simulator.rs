@@ -429,6 +429,8 @@ impl RunState {
 
 pub struct EngineSimulator {
     intake_segments: usize,
+    /// What volumes the engine has (see the TypeScript twin): a warm start needs the same ones.
+    layout: String,
     pub config: EngineConfig,
     options: SimulationOptions,
     run_state: Option<RunState>,
@@ -589,6 +591,7 @@ impl EngineSimulator {
         let bore_power = m::pow(e.cylinders.bore, -0.2);
         let mut sim = EngineSimulator {
             intake_segments,
+            layout: String::new(),
             config: e,
             options,
             run_state: None,
@@ -810,6 +813,8 @@ impl EngineSimulator {
             let v = RESTRICTOR_VOLUME_RATIO * sim.geom.displaced * n_cyl as f64;
             sim.restrictor_node = add(&mut sim, NodeKind::Plenum, NodeName::Restrictor, v, 0, None, None);
         }
+        let flags = [cat_v > 0.0, filter_v > 0.0, turbo_on, egr_on, banked, restrictor > 0.0].map(|f| if f { " 1" } else { " 0" }).concat();
+        sim.layout = format!("{} {} {}{}", n_cyl, if in_l > 0.0 { intake_segments } else { 0 }, if ex_l > 0.0 { EXHAUST_SEGMENTS } else { 0 }, flags);
         sim.n_slots = slot;
 
         let mut n_inertial = 0usize;
@@ -983,21 +988,19 @@ impl EngineSimulator {
             let t = if hot { 700.0 } else if matches!(name, NodeName::Airbox) { inlet_t } else if duct { amb.temperature } else { amb.temperature + 20.0 };
             sim.fill_node(i, &yy, amb.pressure, t, v);
         }
-        let ws = sim.options.warm_start.clone();
+        // A state of an engine with other volumes says nothing of this one: not its gas, nor what its ECU held.
+        let ws = sim.options.warm_start.clone().filter(|w| w.layout == sim.layout);
         if let Some(ws) = &ws {
-            if ws.gas.len() == sim.acc_base {
-                sim.y[..sim.acc_base].copy_from_slice(&ws.gas);
-                let n = ws.temperatures.len().min(nn);
-                sim.t[..n].copy_from_slice(&ws.temperatures[..n]);
-                if let (Some(wt), Some(ts)) = (&ws.turbo, sim.turbo.as_mut()) {
-                    ts.omega = wt.omega;
-                    ts.actuator = wt.actuator;
-                    ts.integral = wt.integral;
-                    ts.flow = wt.flow;
-                }
-                if let (Some(t), true) = (ws.wall_t.filter(|t| t.is_finite()), sim.conductance() != 0.0) {
-                    sim.wall_t = t;
-                }
+            sim.y[..sim.acc_base].copy_from_slice(&ws.gas);
+            sim.t.copy_from_slice(&ws.temperatures);
+            if let (Some(wt), Some(ts)) = (&ws.turbo, sim.turbo.as_mut()) {
+                ts.omega = wt.omega;
+                ts.actuator = wt.actuator;
+                ts.integral = wt.integral;
+                ts.flow = wt.flow;
+            }
+            if let (Some(t), true) = (ws.wall_t.filter(|t| t.is_finite()), sim.conductance() != 0.0) {
+                sim.wall_t = t;
             }
         }
         if sim.config.ecu.as_ref().map_or(false, |x| x.enabled) {
@@ -1022,8 +1025,7 @@ impl EngineSimulator {
         }
         // Without a warm start and with the throttle part-shut, the intake side starts at the
         // pressure where the throttle passes what the engine draws (see the TypeScript).
-        let warm_gas = ws.as_ref().map_or(false, |w| w.gas.len() == sim.acc_base);
-        if !warm_gas && !sim.diesel && sim.throttle_plate() < 1.0 {
+        if ws.is_none() && !sim.diesel && sim.throttle_plate() < 1.0 {
             let p_im = sim.initial_intake_pressure();
             // In the TypeScript `fresh` is the inlet's own array, which the ECU's first mixture
             // has just overwritten: the refill takes that mixture, not the configured one.
@@ -1041,8 +1043,7 @@ impl EngineSimulator {
             }
         }
         if sim.turbo.is_some() {
-            let warm_turbo = warm_gas && ws.as_ref().map_or(false, |w| w.turbo.is_some());
-            if !warm_turbo {
+            if ws.as_ref().map_or(true, |w| w.turbo.is_none()) {
                 let ts = sim.turbo.as_mut().unwrap();
                 let k = 0.4 / 1.4;
                 let pr = ts.target_p / amb.pressure;
@@ -1254,6 +1255,7 @@ impl EngineSimulator {
 
     pub fn state_snapshot(&self) -> WarmStartOut {
         WarmStartOut {
+            layout: self.layout.clone(),
             gas: Nums(self.y[..self.acc_base].to_vec()),
             temperatures: Nums(self.t.clone()),
             turbo: self.turbo.as_ref().map(|ts| WarmTurboOut { omega: Num(ts.omega), actuator: Num(ts.actuator), integral: Num(ts.integral), flow: Num(ts.flow) }),
@@ -1363,12 +1365,18 @@ impl EngineSimulator {
         if let Some(s) = cmd.spark {
             self.config.combustion.spark_advance = s;
         }
-        // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it.
-        if let Some(s) = cmd.egr {
-            if s <= 0.0 {
+        // EGR: a target of none shuts the valve; otherwise the valve stays where the loop has it. With
+        // no map there is no loop: what a warm start's loop held is let go.
+        match cmd.egr {
+            None => {
+                self.egr_share = 1.0;
+                self.egr_throttle = 0.0;
+            }
+            Some(s) if s <= 0.0 => {
                 self.egr_share = 0.0;
                 self.egr_throttle = 0.0;
             }
+            Some(_) => {}
         }
         if let Some(v) = cmd.cam_intake {
             self.cam_in_cmd = v;

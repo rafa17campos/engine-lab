@@ -212,6 +212,44 @@ describe('Rust/Wasm simulator', () => {
     for (const s of [rs, warm]) s.free();
   });
 
+  it('takes the accurate step the wave travel asks for like the TypeScript one', () => {
+    // A short runner at low speed: 0.5 deg while it settles, then 0.25 with 0.6 and 0.125 with 0.4.
+    const e = cloneConfig(PRESETS.yamaha_sr500);
+    e.operating.rpm = 1500;
+    e.intake.runnerLength = 0.14;
+    const run = (waveTravel: number) => {
+      const opts = { ...quickOptions(e), trace: false, waveTravel };
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      const r = rs.run();
+      rs.free();
+      expect(r).toEqual(new EngineSimulator(cloneConfig(e), opts).run());
+      return r.torque;
+    };
+    expect(run(0.6)).not.toBe(run(0.4));
+  }, 120000);
+
+  it('drops what the EGR loop held, and a state of other volumes, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.psa_dw10cted4);
+    e.operating = { rpm: 2500, throttle: 0.35 };
+    const opts = { trace: false, maxCycles: 3 };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    ts.run();
+    const warmStart = ts.stateSnapshot();
+    warmStart.ecu!.egrThrottle = 2;
+    warmStart.ecu!.egrValve = 0.4;
+    const noMap = cloneConfig(e), shut = cloneConfig(e);
+    noMap.ecu!.egr = undefined;
+    shut.egr!.opening = 0;
+    for (const c of [noMap, shut]) {
+      const a = new EngineSimulator(cloneConfig(c), { ...opts, warmStart });
+      const b = new WasmEngineSimulator(cloneConfig(c), { ...opts, warmStart });
+      expect(b.run()).toEqual(a.run());
+      expect(b.stateSnapshot()).toEqual(a.stateSnapshot());
+      expect(a.stateSnapshot().ecu!.egrThrottle).toBe(0);
+      b.free();
+    }
+  }, 120000);
+
   it('runs a turbo engine on the quick options like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.vw_14tsi);
     const opts = { ...quickOptions(e), trace: false, maxCycles: 4 };

@@ -323,6 +323,9 @@ pub struct WarmEcu {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct WarmStart {
+    /// The volumes the state is of (see the simulator's `layout`).
+    #[serde(default)]
+    pub layout: String,
     #[serde(deserialize_with = "de_f64s")]
     pub gas: Vec<f64>,
     #[serde(deserialize_with = "de_f64s")]
