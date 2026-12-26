@@ -3,7 +3,7 @@ import { cloneConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { assembleEcu, calibrateCell, CellResult, withinLimits } from '../src/core/calibrate';
 import { lookup1D, lookup2D } from '../src/core/ecu';
-import { simulate } from '../src/core/backend';
+import { simulate, withQuick } from '../src/core/backend';
 import { runPoint, sharingRuns } from '../src/core/analysis';
 
 const sr500 = PRESETS.yamaha_sr500;
@@ -118,4 +118,31 @@ describe('ECU calibration', () => {
     expect(r.knock.occurs).toBe(true);
     expect(withinLimits(e, r)).toBe(false);
   });
+});
+
+describe('quick ECU calibration', () => {
+  it('leaves the full-pedal cells to the full model', () => {
+    const quick = withQuick(true, () => calibrateCell(sr500, 6000, 1, 'power'));
+    expect(quick).toEqual(calibrateCell(sr500, 6000, 1, 'power'));
+  }, 300000);
+
+  it('gives what the cells it searched in quick do in full, close to the full search', () => {
+    const quick = withQuick(true, () => calibrateCell(sr500, 4000, 0.35, 'power'));
+    const full = calibrateCell(sr500, 4000, 0.35, 'power');
+    const before = cloneConfig(sr500);
+    before.operating = { rpm: 4000, throttle: 0.35 };
+    expect(quick.before.torque).toBe(runPoint(before, { trace: false }).result.torque);
+    expect(Math.abs(quick.after.torque / full.after.torque - 1)).toBeLessThan(0.01);
+  }, 300000);
+
+  it('searches a cell a limit decided again in full', () => {
+    // Stage 1 boost at 3/4 pedal, against the peak pressure: in quick, the EGR valve shut looked out of bounds
+    // and it opened it, for 290 N·m.
+    const hdi = cloneConfig(PRESETS.psa_dw10cted4);
+    hdi.ecu!.boost = { x: [2000], z: [2.17e5] };
+    const c = withQuick(true, () => calibrateCell(hdi, 2000, 0.75, 'stage1'));
+    expect(c.egr).toBe(0);
+    expect(c.after.ok).toBe(true);
+    expect(c.after.torque).toBeGreaterThan(310);
+  }, 600000);
 });
