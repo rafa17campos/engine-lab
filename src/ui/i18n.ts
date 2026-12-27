@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { readStored } from './storage';
 
 const en = {
   app: {
@@ -2635,7 +2636,7 @@ const es: typeof en = {
   },
 };
 
-const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('engine-sim.lang') : null;
+const saved = readStored('engine-sim.lang');
 const browser = typeof navigator !== 'undefined' && navigator.language.startsWith('es') ? 'es' : 'en';
 
 // The page says which language it is in: screen readers and the browser's translator go by it.

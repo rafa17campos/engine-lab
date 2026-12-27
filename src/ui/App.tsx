@@ -12,6 +12,7 @@ import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { mergeConfig, mergeDefaults } from './savedEngine';
+import { readStored, store } from './storage';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
@@ -124,7 +125,7 @@ export function App() {
   const [designOpen, setDesignOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   // First steps: a one-line bar until opened; "Hide" removes it (the header button brings it back).
-  const [guideShown, setGuideShown] = useState(() => localStorage.getItem(GUIDE_STORAGE) !== '1');
+  const [guideShown, setGuideShown] = useState(() => readStored(GUIDE_STORAGE) !== '1');
   const [guideOpen, setGuideOpen] = useState(false);
   const sim = useSimulation();
   const config = useMemo(() => effectiveConfig(ui), [ui]);
@@ -135,7 +136,7 @@ export function App() {
   const [precision, setPrecision] = usePrecision();
   // Persist and re-simulate (debounced) on every change.
   useEffect(() => {
-    localStorage.setItem(STORAGE, JSON.stringify(ui));
+    store(STORAGE, JSON.stringify(ui));
     const h = setTimeout(() => sim.runPoint(config), 200);
     return () => clearTimeout(h);
   }, [ui, precision]); // eslint-disable-line react-hooks/exhaustive-deps
