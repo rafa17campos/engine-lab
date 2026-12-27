@@ -51,7 +51,7 @@
  *
  *   (m + J_e G² η / r²) dv/dt = T_e G η / r − J_e (dG/dt) v G η / r² − F_road
  */
-import { cloneConfig, EngineConfig, topRpm } from './config';
+import { cloneConfig, EngineConfig, rangeEnd } from './config';
 import { CycleResult } from './simulator';
 import { createSimulator } from './backend';
 import { runPoint, soundState } from './analysis';
@@ -327,7 +327,7 @@ function inertia(v: Vehicle, gear = v.gear): number {
 
 /** Speeds of the full-pedal sweep the 'optimal' change points come from. */
 export function fullLoadRpms(e: EngineConfig): number[] {
-  const top = topRpm(e);
+  const top = rangeEnd(e);
   const lo = Math.max(DRIVE.idleRpm + 400, 0.2 * top);
   const n = DRIVE.sweepPoints;
   return Array.from({ length: n }, (_, i) => lo + ((top - lo) * i) / (n - 1));
@@ -358,7 +358,7 @@ export function shiftPlanFrom(e: EngineConfig, v: Vehicle, fullLoad: { rpm: numb
     }
     return fullLoad[fullLoad.length - 1].torque;
   };
-  const last = topRpm(e) - DRIVE.limiterHysteresis;
+  const last = rangeEnd(e) - DRIVE.limiterHysteresis;
   const up = v.gears.slice(0, -1).map((g, i) => {
     const next = v.gears[i + 1];
     let shift = last;
