@@ -258,7 +258,10 @@ tools used in industry before 1D gas dynamics):
   fuel (0 to 6 mg per litre of cylinder) and then its dwell (300 to 1500 µs), up to nine more runs a cell. On
   an engine with a pilot the combustion noise is a limit too, the diagnosis's 15 bar per degree of
   pressure rise; where no setting tried is that quiet, the rest of the limits decide and the
-  pilot is the quietest one. Limits for economy and power: no
+  pilot is the quietest one. On the DW10 with a pilot that is so only at 800 rpm from a quarter pedal up
+  (17-19 bar/° left, from 21-28 on the stock maps); at 1000 rpm full pedal goes from 20 to 13.
+  From 1500 rpm up it is quiet enough on its own and the pilot costs a little torque, so the calibration mostly
+  leaves it out: of the nine cells tried there, only 1500 rpm at three quarters of pedal and more kept it. Limits for economy and power: no
   damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
   pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below the maximum speed its maker allows
   (510 m/s on the road wheels, 561 on the racing one; the 20 m/s are about what holding the
@@ -497,9 +500,10 @@ and that a stock engine lands in the range of real naturally aspirated engines
   compressor wheel bursts at, so the model has none, and counts running past the maximum as
   damage. The presets' smaller wheels (40-42 mm) take the same tip speed, an assumption. The diesel's mixing rate is a calibration: against the heat release measured on a
   BMW N57 (see the calibration section) the burn ends within 8° of the measured at 1500-4400
-  rpm, later than it up to 2000 rpm, where the real engine splits its injection and the model
-  injects in one shot; with no pilot injection the pressure also rises harshly at full load
-  below 3000 rpm. The
+  rpm, later than it up to 2000 rpm. The DW10 preset injects in one shot, and at full load around
+  1000 rpm its pressure rises at 25 bar/°, past the 15 the diagnosis calls harsh (14 at 1500 rpm, 11 at
+  2000, 7-8 from 3000); a pilot injection softens that less here than in a real engine (see the
+  diesel point below). The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an
@@ -541,7 +545,14 @@ and that a stock engine lands in the range of real naturally aspirated engines
 - Diesel: one injection or a pilot and a main one (no second pilot, split or post injection). The
   cylinder is one zone, so a pilot warms the main spray only as much as it warms the whole charge;
   in the real engine a close pilot leaves a hot pocket by the nozzle that can halve the main
-  delay without showing in the mean temperature (22PFL-0474, OSTI 2002191). One
+  delay without showing in the mean temperature (22PFL-0474, OSTI 2002191). Here the main delay
+  shortens by 13 % at most, so a pilot softens the burn less than it should: 1.5 mg, 800 µs before the
+  main injection, takes 20 % off the DW10's steepest pressure rise at 1000 rpm and full load
+  (25 to 20 bar/°), 3-7 % at full load from 1500 to 4000 rpm and 12-18 % at 30 % pedal. NOx goes up
+  by 8-14 % at full load and up to 30 % at 30 % pedal. Soot goes up by 0-2 %, not enough to show why ECUs drop the
+  pilot at high speed and load. The corner where the default map drops it (speed over rev limit times pedal
+  above 0.6) is therefore an assumption, with no published figure behind it: there the pilot is worth
+  3-4 % of the pressure rise. No factor was added to make it work better. One
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
@@ -706,7 +717,7 @@ ratio, valves and timing as BMW publishes them), imposes the measured boost, λ,
 pressure and charge temperature at each full-load speed, times the injection for the
 measured 50 % burn point and prints one measured and one modelled line (`ENERGY=1` adds
 the energy balance, `TRACE=1` where the pumping work goes, `TWEAK='{"pilot":1.5,"dwell":1000}'`
-a pilot injection, which the published data say nothing about). What it showed:
+a pilot injection, `STEP` the integration step). What it showed:
 
 - **Turbine**: the bench's flow, pressures and temperature give an effective nozzle area
   of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
@@ -740,6 +751,22 @@ a pilot injection, which the published data say nothing about). What it showed:
   above its temperature; the valve timing is BMW's. What is left has no sourced
   explanation yet (the swirl ports' flow losses and where the bench reads the manifold
   temperature are candidates), and no factor was fitted to hide it.
+- **Pilot injection**: the published data do not say what pilots the engine ran, so this compares the model with
+  itself: one injection against 1.5 mg 1000 µs before the main one, at full load, with the same fuel and 50 % burn point.
+
+  | rpm | 1500 | 2000 | 2500 | 3000 | 3750 | 4400 |
+  |---|---|---|---|---|---|---|
+  | steepest pressure rise, bar/° | 9.3 → 8.7 | 7.6 → 6.9 | 7.2 → 6.2 | 7.1 → 6.4 | 7.7 → 7.0 | 9.9 → 9.7 |
+  | main ignition delay, ms | 0.19 → 0.19 | 0.17 → 0.18 | 0.17 → 0.15 | 0.16 → 0.16 | 0.15 → 0.15 | 0.17 → 0.16 |
+  | torque, N·m | 630 → 629 | 608 → 607 | 611 → 609 | 603 → 601 | 510 → 507 | 412 → 408 |
+  | consumption, g/kWh | 216 → 216 | 205 → 205 | 208 → 209 | 218 → 219 | 225 → 226 | 227 → 229 |
+  | engine-out NOx, g/kWh | 10.3 → 11.0 | 9.3 → 10.0 | 9.5 → 10.4 | 9.9 → 10.9 | 11.7 → 13.2 | 19.4 → 22.2 |
+  | engine-out soot, g/kWh | 0.41 → 0.41 | 0.14 → 0.15 | 0.12 → 0.12 | 0.13 → 0.13 | 0.11 → 0.11 | 0.08 → 0.08 |
+  | peak pressure, bar | 164 → 163 | 159 → 159 | 164 → 164 | 168 → 168 | 171 → 172 | 206 → 210 |
+
+  It softens the burn by 6-14 % up to 3750 rpm and hardly at 4400. With a gap of 300 µs it does nothing and with 100 µs the
+  burn is harsher (10.7 bar/° at 1500 rpm), as published tests find for pilots too close to the main injection; from 600 µs on
+  the gap matters little. It does not touch the filling, above.
 - The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
   pressure (model 3-13 % higher to 4250 rpm, 33 % at 4400) and pumping (model 0.2-1 bar more from 3000 rpm, part of
   it from the extra air) are not held against the model.

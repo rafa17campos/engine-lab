@@ -408,8 +408,8 @@ export interface DieselInjection {
 /**
  * Pilot injection. quantity: its fuel, mg per injection, taken out of the cycle's (the total, and
  * with it the smoke limit and the pedal, stays). dwell: time between the end of the pilot and
- * the start of the main injection, µs, as ECUs and injection studies give it; hydraulic (fuel
- * flowing), where an ECU counts from the electrical signals: some 0.1-0.3 ms apart.
+ * the start of the main injection, µs, as injection studies give it: hydraulic (fuel flowing),
+ * where an ECU counts from the electrical signals the injector follows with a delay.
  */
 export interface PilotInjection {
   quantity: number;

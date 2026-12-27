@@ -61,10 +61,10 @@ describe('pilot injection: the model', () => {
   });
 
   it('starts no sooner than the intake closes, holding the main injection up', () => {
-    // 6000 us at 4500 rpm are 162 deg.
+    // 6000 us at 4500 rpm are 162 deg. Events fall on steps, here of 0.5 deg.
     const e = hdi(4500, 0.5, { quantity: 1.5, dwell: 6000 });
     const d = cycles(e).diesel!;
-    expect(d.pilot!.injectionStart).toBeGreaterThanOrEqual(-180 + e.intakeValve.close);
+    expect(d.pilot!.injectionStart).toBeGreaterThanOrEqual(-180 + e.intakeValve.close - 0.5);
     expect(d.injectionStart).toBeGreaterThanOrEqual(d.pilot!.injectionEnd);
     expect(d.pilot!.fuel * 1e6).toBeCloseTo(1.5, 9);
   });
