@@ -100,7 +100,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
         </div>
       </header>
       {running.length ? <div className="simple-intro simple-jobs" role="status">{running}</div> : <p className="simple-intro">{t('simple.intro')}</p>}
-      <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} kept={simple.kept} removed={simple.removed}
+      <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} unsaved={simple.unsaved} removed={simple.removed}
         onPick={simple.pickEngine} onPickOwn={simple.pickOwn} onRemove={simple.removeOwn} onUndo={simple.undoRemove} />
       <main className="simple-main">
         <div className="simple-look">

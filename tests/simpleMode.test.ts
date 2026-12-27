@@ -11,7 +11,7 @@ import { controlRange, FLAT_OUT, SIMPLE_ENGINES } from '../src/ui/simple/engines
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, runExperiment, type SimpleState, startsSimple, sync, toComplete, track, undoExperiment, undoRemove, whileComplete, written } from '../src/ui/simple/simpleState';
+import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, notSaved, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, runExperiment, type SimpleState, startsSimple, sync, toComplete, track, undoExperiment, undoRemove, whileComplete, written } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
@@ -437,6 +437,20 @@ describe('reading what was saved of the simple mode', () => {
     // Whatever is done meanwhile.
     expect(parseSimple(written(removeOwn(track(s, engine('vw_15etsi', (e) => { e.cylinders.bore = 0.08; })), 2)!.state)).unread).toEqual([unknown(7)]);
     expect(parseSimple(JSON.stringify({ own: Array.from({ length: 50 }, (_, i) => unknown(i + 1)) })).unread).toHaveLength(20);
+  });
+
+  it('knows which engines are not in what was last saved', () => {
+    const changed = { ...good(1), rev: 11 }, text = written({ ...EMPTY, own: [good(1), good(2)] });
+    expect(notSaved({ ...EMPTY, own: [good(2), good(1)] }, text)).toEqual([]);
+    // A new one, and one edited since: the rest are safe.
+    expect(notSaved({ ...EMPTY, own: [good(3), changed, good(2)] }, text)).toEqual([3, 1]);
+    // Only moved, it is the same engine.
+    const moved = { ...good(2), engine: { ...mine, config: { ...mine.config, operating: { rpm: 1234, throttle: 0.5 } } } };
+    expect(notSaved({ ...EMPTY, own: [moved] }, text)).toEqual([]);
+    for (const nothing of [null, '{']) expect(notSaved({ ...EMPTY, own: [good(2)] }, nothing)).toEqual([2]);
+    // From before they had a revision or a number.
+    const old = JSON.stringify({ own: [mine, engine('vw_15etsi')], open: 0 });
+    expect(notSaved(parseSimple(old), old)).toEqual([]);
   });
 
   it('reads the notes that counted the engines from one', () => {

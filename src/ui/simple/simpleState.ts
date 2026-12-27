@@ -284,6 +284,12 @@ export function sync(known: Known, text: string | null, on: boolean, state: Simp
   return { known: { text: write ?? text, state: now, seen: new Set([...known.seen, ...now.own.map((o) => o.rev)]) }, state: now, write, renumbered: m?.renumbered ?? new Map() };
 }
 
+/** The ids of the visitor's engines that are not in the notes as they are saved, or not as they are now: they last as long as the page. */
+export function notSaved(state: SimpleState, text: string | null): number[] {
+  const saved = parseSimple(text).own;
+  return state.own.filter((o) => !saved.some((s) => s.id === o.id && s.rev === o.rev)).map((o) => o.id);
+}
+
 /**
  * Changes to the engine that only count while the complete mode is on: what it left going (a guide, the
  * chat, a file being read) can finish with the simple one on screen.
