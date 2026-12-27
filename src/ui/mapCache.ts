@@ -4,7 +4,8 @@
  * The file name is a hash of the map key; the key itself is checked on load, so a map
  * of another engine (or of older physics) is never used by mistake.
  */
-import type { EngineMap, MapPoint } from '../core/engineMap';
+import type { EngineConfig } from '../core/config';
+import { type EngineMap, mapFits, mapKey, type MapPoint } from '../core/engineMap';
 
 const PREFIX = 'engine-sim.map.';
 const INDEX = 'engine-sim.maps';
@@ -65,6 +66,19 @@ export async function loadMap(key: string): Promise<EngineMap | null> {
   } catch { /* not shipped */ }
   return null;
 }
+
+/** The map kept or shipped for this very engine, if it covers its whole range (one learned before may not). */
+export async function mapFor(e: EngineConfig): Promise<EngineMap | null> {
+  const m = await loadMap(mapKey(e));
+  return m && mapFits(e, m) ? m : null;
+}
+
+/**
+ * Which map stays in hand when one has been learned: the new one, unless another engine (`key`) is on
+ * screen by then with its own in hand. The one learned is kept anyway, for when its engine is back.
+ */
+export const mapInHand = (now: EngineMap | null, learned: EngineMap, key: string): EngineMap =>
+  (now?.key === key && learned.key !== key ? now : learned);
 
 export function saveMap(m: EngineMap): void {
   const hash = mapHash(m.key);

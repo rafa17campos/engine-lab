@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { defaultVehicle, Vehicle } from '../core/drive';
-import { assembleMap, EngineMap, jobWeight, lookup, mapFits, mapJobs, mapKey, MapJobResult } from '../core/engineMap';
+import { assembleMap, EngineMap, jobWeight, lookup, mapJobs, mapKey, MapJobResult } from '../core/engineMap';
 import { CircuitSegment, DEFAULT_ROUTE, lapLength, RouteId, RouteSpec } from '../core/routes';
 import { RoadResult, RoadSample, SHIFT_STRATEGIES, ShiftStrategy } from '../core/roadSim';
 import { performanceSheet, PerformanceSheet } from '../core/performance';
@@ -16,7 +16,7 @@ const lapTime = (sec: number) => { const m = Math.floor(sec / 60); const r = sec
 const bestLap = (r: RoadResult) => { const laps = r.phases.length > 1 ? r.phases.slice(1) : r.phases; return Math.min(...laps.map((p) => p.time)); };
 /** A duration as m:ss. */
 const minSec = (sec: number) => { const r = Math.round(sec); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
-import { loadMap, saveMap } from './mapCache';
+import { mapFor, mapInHand, saveMap } from './mapCache';
 import { RoadSound } from './roadSound';
 import { EngineSound, SoundPoint } from './sound';
 import { keptSoundPoints, makeSoundPoints } from './live/soundPoints';
@@ -57,9 +57,9 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   useEffect(() => {
     if (use === 'nothing' || map?.key === key) return;
     let live = true;
-    loadMap(key).then((m) => {
+    mapFor(config).then((m) => {
       if (!live) return;
-      if (m && mapFits(config, m)) setMap(m);
+      if (m) setMap(m);
       setChecked(key);
     });
     return () => { live = false; };
@@ -89,8 +89,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
       () => {
         const m = assembleMap(c, results, (performance.now() - startedAt) / 1000);
         saveMap(m);
-        // The one in hand stays if another engine is on screen by now; this one is kept for when it is back.
-        setMap((now) => (now?.key === keyNow.current && m.key !== now.key ? now : m));
+        setMap((now) => mapInHand(now, m, keyNow.current));
         setProgress(null);
       },
       (msg) => { setLearnError(msg); setProgress(null); },
