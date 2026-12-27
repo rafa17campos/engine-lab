@@ -5,11 +5,13 @@
  * is (`evidence`).
  */
 import { readFileSync } from 'node:fs';
+import { createSimulator } from '../src/core/backend';
 import { cloneConfig, type EngineConfig } from '../src/core/config';
 import { defaultVehicle, drive, DRIVE, type DriveSpec, pedalAt, type PedalPoint } from '../src/core/drive';
 import { type EngineMap, mapKey } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
 import { LIVE, liveModel, type LiveModel, type LiveState, startLive, stepLive } from '../src/core/liveDrive';
+import type { CycleResult } from '../src/core/simulator';
 import { type Measured, MOVES, type MoveName, worstFuel } from '../src/ui/live/precision';
 import { mapHash, mapSums, sameSums } from '../src/ui/mapCache';
 
@@ -74,14 +76,15 @@ export function both(id: string, e: EngineConfig, map: EngineMap, mv: Move): Bot
 
 const short = (xs: number[]) => xs.map((x) => Number(x.toPrecision(9)));
 
-/** What the full model was asked for, less what the map gives and the tyres, which neither half has. */
-function movesHash(id: string, e: EngineConfig, map: EngineMap): string {
-  const asked = MOVES.map((name) => {
-    const { vehicle, shift, ...rest } = both(id, e, map, moves(pace(id))[name]).spec;
+/** What the full model is asked for in every manoeuvre. */
+export const asked = (id: string, e: EngineConfig, map: EngineMap): DriveSpec[] => MOVES.map((name) => both(id, e, map, moves(pace(id))[name]).spec);
+
+/** The same in short, less what the map gives and the tyres, which neither half has. */
+export function movesHash(specs: DriveSpec[]): string {
+  return mapHash(JSON.stringify(specs.map(({ vehicle, shift, ...rest }) => {
     const { traction: _t, grip: _g, downforceArea: _d, ...car } = vehicle;
     return { ...rest, vehicle: car, shift: shift && { ...shift, fullLoad: undefined } };
-  });
-  return mapHash(JSON.stringify(asked));
+  })));
 }
 
 /** The live half of every manoeuvre: metres, grams, engine speed at the end and rms torque. */
@@ -96,25 +99,65 @@ export function liveHalf(id: string, e: EngineConfig, map: EngineMap): number[] 
   }));
 }
 
+/** Computed once, however many presets ask for it. */
+const once = new Map<string, number[]>();
+const kept = (key: string, make: () => number[]): number[] => { let x = once.get(key); if (!x) once.set(key, (x = short(make()))); return x; };
+
 /**
- * The other half would take minutes, so a sample stands for it: the engine cheapest to compute (one
- * cylinder) through a gear change at full pedal and the pedal lifted. It shows a change of how
- * drive.ts drives, but not one of its turbo or its diesel alone. Needs the wasm core started.
+ * The other half would take minutes, so two samples stand for it. The first is of how drive.ts
+ * drives: the engine cheapest to compute (one cylinder) through a gear change at full pedal and the
+ * pedal lifted. Speed, grams, engine speed, rms torque and gear. Needs the wasm core started.
  */
-export function fullSample(): number[] {
+export const driveSample = (): number[] => kept('drive', () => {
   const id = 'yamaha_sr500';
   const e = cloneConfig(PRESETS[id]);
   const { spec } = both(id, e, shippedMap(id), { gear: 0, from: 0.92, seconds: 1.5, pedal: [{ t: 0, pedal: 1 }, { t: 1.2, pedal: 1 }, { t: 1.25, pedal: 0 }], changes: true });
   const cycles = drive(e, spec).samples;
   const last = cycles[cycles.length - 1];
   const time = last.t + last.dt;
-  return short([last.speed, 1e3 * cycles.reduce((a, c) => a + c.fuelPerCycle, 0), last.rpm, Math.sqrt(cycles.reduce((a, c) => a + c.torque ** 2 * c.dt, 0) / time), last.gear]);
-}
+  return [last.speed, 1e3 * cycles.reduce((a, c) => a + c.fuelPerCycle, 0), last.rpm, Math.sqrt(cycles.reduce((a, c) => a + c.torque ** 2 * c.dt, 0) / time), last.gear];
+});
+
+/** Cycles, engine speed from and to (share of the rev limit) and pedal; with no pedal the fuel is cut. */
+const OWN_CYCLES: [number, number, number, number][] = [
+  [2, 0.55, 0.55, 0.3], // a light pedal
+  [5, 0.6, 0.9, 1], // floored
+  [2, 0.89, 0.87, 0], // the change up, with the fuel cut
+  [3, 0.5, 0.51, 1], // the next gear
+  [2, 0.51, 0.5, 0], // the pedal lifted
+  [2, 0.5, 0.5, 0.5], // and back
+];
+
+/**
+ * The second is of the simulator between steady points, for the engines with a turbo, the diesel among
+ * them: some cycles of each at the engine speeds and pedals of a gear change and of the pedal lifted.
+ * They are given and not driven, and it starts before the engine has settled, which with a turbo is
+ * what takes long: here it only has to come out the same. Grams, rms torque and mean boost.
+ */
+export const cycleSample = (id: string): number[] => (!PRESETS[id].turbo?.enabled ? [] : kept(id, () => {
+  const e = cloneConfig(PRESETS[id]);
+  const limit = e.ecu!.revLimit;
+  e.operating = { ...e.operating, rpm: OWN_CYCLES[0][1] * limit, throttle: OWN_CYCLES[0][3] };
+  const sim = createSimulator(e, { trace: false, refine: false, maxCycles: 3 });
+  try {
+    sim.run();
+    sim.beginTransient();
+    const cycles = OWN_CYCLES.flatMap(([n, from, to, pedal]) => Array.from({ length: n }, (_, i) => {
+      sim.fuelCut = pedal === 0;
+      sim.setOperating(limit * (from + ((to - from) * i) / (n - 1)), Math.max(pedal, 0.005)); // shut: what drive.ts leaves open
+      return sim.step(false);
+    }));
+    const mean = (f: (c: CycleResult) => number) => cycles.reduce((a, c) => a + f(c), 0) / cycles.length;
+    return [1e3 * cycles.length * mean((c) => c.fuelPerCycle), Math.sqrt(mean((c) => c.torque ** 2)), mean((c) => c.turbo!.boost)];
+  } finally {
+    sim.free?.();
+  }
+}));
 
 /** What a preset's figures were measured on. If any of it changes, they have to be measured again. */
 export type Evidence = Pick<Measured, 'map' | 'moves' | 'live' | 'full'>;
-export const evidence = (id: string, e: EngineConfig, map: EngineMap, full: number[]): Evidence =>
-  ({ map: mapSums(map), moves: movesHash(id, e, map), live: liveHalf(id, e, map), full });
+export const evidence = (id: string, e: EngineConfig, map: EngineMap): Evidence =>
+  ({ map: mapSums(map), moves: movesHash(asked(id, e, map)), live: liveHalf(id, e, map), full: [...driveSample(), ...cycleSample(id)] });
 
 /** Not every machine's last digits agree, and the full model carries them through every cycle. */
 const alike = (a: number[], b: number[], share: number): boolean => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= share * Math.abs(x) + 1e-6);

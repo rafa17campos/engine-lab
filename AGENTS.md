@@ -32,9 +32,13 @@ failure.
   `precision.json` there, made by `scripts/live-check.ts` against the full model. If the maps,
   `liveDrive.ts`, the default vehicles or the manoeuvres change, `tests/livePrecision.test.ts` fails,
   names the presets whose figures no longer hold and gives the command to measure them again;
-  the rows it prints go in the README's table. Of `drive.ts` it only drives a short run of a one-cylinder
-  engine: after changing how it treats the turbo or the diesel, or how `live-check.ts` works its
-  figures out, measure again without waiting for the test: `npx tsx scripts/live-check.ts all src/ui/live/precision.json`).
+  the rows it prints go in the README's table. A change of the full model shows there in
+  the maps and in two samples: a second of `drive.ts` on a one-cylinder engine, and some cycles of `simulator.ts`
+  (its Rust port) on each engine with a turbo, the diesel among them, through a gear change's speeds and pedals. What they do
+  not cover leaves old figures and a passing test: what `drive.ts` does only for a turbo or a diesel, and what
+  the simulator does between steady points only with several cylinders and no turbo. After a change of those, or of
+  how `live-check.ts` works its figures out, measure again without waiting for the test:
+  `npx tsx scripts/live-check.ts all src/ui/live/precision.json`).
 - `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
 - `rust/wave-lab/`: the one-dimensional pipes behind the Pipe waves tab and the Cycle tab's 1D check (`src/ui/waves/`). Rust only.
 - `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
