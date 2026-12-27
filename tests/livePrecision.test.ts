@@ -1,44 +1,87 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { liveProbe, sameProbe } from '../scripts/live-probe';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { changed, evidence, type Evidence, fullSample, moves, pace, shippedMap, TABLE_HEAD, tableCells } from '../scripts/live-moves';
 import { cloneConfig } from '../src/core/config';
-import { EngineMap, mapKey } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
 import { LIVE } from '../src/core/liveDrive';
-import { mapHash } from '../src/ui/mapCache';
-import measured from '../src/ui/live/precision.json';
-
-const AGAIN = 'measure it again: npx tsx scripts/live-check.ts all src/ui/live/precision.json, and put its table in the README';
+import { ROAD } from '../src/core/roadSim';
+import { initWasmSync } from '../src/core/wasmSim';
+import { MEASURED, MOVES } from '../src/ui/live/precision';
+import { mapSums, sameSums } from '../src/ui/mapCache';
 
 /** The panel says how far real time is from the full model: those figures must be of what it drives on. */
 describe('the measured precision of real-time driving', () => {
-  const presets = measured.presets as Record<string, { map: string; probe: number[]; manoeuvres: object } | undefined>;
+  let full: number[] = [];
+  beforeAll(() => {
+    initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
+    full = fullSample();
+  });
+  const now = (id: string, map = shippedMap(id)): Evidence => evidence(id, cloneConfig(PRESETS[id]), map, full);
 
   it('is there for every engine, and for no other', () => {
-    expect(Object.keys(presets).sort()).toEqual(Object.keys(PRESETS).sort());
-    for (const p of Object.values(presets)) expect(Object.keys(p!.manoeuvres).sort()).toEqual(['floor', 'gears', 'neutral', 'part', 'tip']);
+    expect(Object.keys(MEASURED).sort()).toEqual(Object.keys(PRESETS).sort());
+    for (const p of Object.values(MEASURED)) expect(Object.keys(p!.manoeuvres)).toEqual([...MOVES]);
   });
 
-  it('was measured on the maps shipped now, with the live model and the vehicles there are now', () => {
-    for (const id of Object.keys(PRESETS)) {
-      const e = cloneConfig(PRESETS[id]);
-      const map = JSON.parse(new TextDecoder().decode(readFileSync(`public/maps/${mapHash(mapKey(e))}.json`))) as EngineMap;
-      expect(map.key, id).toBe(mapKey(e));
-      expect(presets[id]?.map, `${id} has another map: ${AGAIN}`).toBe(mapHash(JSON.stringify(map)));
-      const probe = liveProbe(id, e, map);
-      expect(sameProbe(probe, presets[id]!.probe), `${id} drives differently, ${probe} instead of ${presets[id]!.probe}: ${AGAIN}`).toBe(true);
-    }
+  it('was measured on the maps, the models, the vehicles and the manoeuvres there are now', () => {
+    const stale = Object.keys(PRESETS).flatMap((id) => { const why = MEASURED[id] ? changed(MEASURED[id], now(id)) : ['not measured']; return why.length ? [{ id, why }] : []; });
+    expect(stale, `measure these again, and put their rows of the table it prints in the README:\n  npx tsx scripts/live-check.ts ${stale.map((x) => x.id).join(',')} src/ui/live/precision.json\n`).toEqual([]);
   });
 
-  it('the probe notices a small change of the map or the model', () => {
-    const e = cloneConfig(PRESETS.vw_15etsi);
-    const map = JSON.parse(new TextDecoder().decode(readFileSync(`public/maps/${mapHash(mapKey(e))}.json`))) as EngineMap;
-    const was = liveProbe('vw_15etsi', e, map);
-    expect(sameProbe(was, liveProbe('vw_15etsi', e, map))).toBe(true);
-    const bite = LIVE.bite;
-    LIVE.bite += 1;
-    try { expect(sameProbe(was, liveProbe('vw_15etsi', e, map))).toBe(false); } finally { LIVE.bite = bite; }
+  it('is what the README says', () => {
+    const lines = new TextDecoder().decode(readFileSync('README.md')).split('\n');
+    const cells = (line: string) => line.split('|').slice(1, -1).map((x) => x.trim());
+    const head = lines.findIndex((line) => line.startsWith('|') && cells(line).join() === TABLE_HEAD.join());
+    expect(head, `a table with the columns ${TABLE_HEAD.join(', ')}`).toBeGreaterThan(0);
+    const rows = lines.slice(head + 2, lines.findIndex((line, i) => i > head && !line.startsWith('|'))).map((line) => cells(line).slice(1));
+    // In the order of the presets; the names there are for people.
+    expect(rows).toEqual(Object.keys(PRESETS).map((id) => tableCells(MEASURED[id]!)));
+  });
+
+  const id = 'vw_15etsi';
+  /** Run something with a number changed for the time it takes. */
+  const having = <T extends object, K extends keyof T>(where: T, key: K, value: T[K], then: () => void) => {
+    const was = where[key];
+    where[key] = value;
+    try { then(); } finally { where[key] = was; }
+  };
+
+  it('is out of date if the map, the engine side of the live model, a manoeuvre or the full model changes', () => {
+    const was = now(id);
+    expect(changed(was, now(id))).toEqual([]);
+    const map = shippedMap(id);
     for (const row of map.points) row[row.length - 1].torque *= 1.0005;
-    expect(sameProbe(was, liveProbe('vw_15etsi', e, map))).toBe(false);
+    expect(changed(was, now(id, map))).toEqual(['another map', 'the live model drives differently']);
+    having(LIVE, 'workDelay', { spark: 380, diesel: 90 }, () => expect(changed(was, now(id))).toEqual(['the live model drives differently']));
+    expect(changed(was, { ...was, moves: '' })).toEqual(['other manoeuvres or vehicle']);
+    expect(changed(was, { ...was, full: full.map((x, i) => (i === 1 ? x * 1.0005 : x)) })).toEqual(['the full model drives differently']);
+    // What the full model drives there: the change of gear and the overrun.
+    expect(full[4]).toBe(2);
+    expect(moves(pace(id)).gears.changes).toBe(true);
+  });
+
+  it('stays good if what those manoeuvres do not use changes: the launch, the box at part pedal, the wheels', () => {
+    const was = now(id);
+    const same = () => expect(changed(was, now(id))).toEqual([]);
+    having(LIVE, 'bite', LIVE.bite + 50, same);
+    having(LIVE, 'autoPedal', [0.3, 0.8], same);
+    having(LIVE, 'autoShare', 0.3, same);
+    having(LIVE, 'autoDwell', 1, same);
+    having(ROAD, 'rotatingMass', 0.1, same);
+  });
+
+  it('a map learned again is the same map, however long it took and whatever its last digits', () => {
+    for (const id of Object.keys(PRESETS)) {
+      const map = shippedMap(id);
+      const again = shippedMap(id);
+      again.computeSeconds = 3 * map.computeSeconds + 1;
+      again.points.forEach((row, i) => row.forEach((p, k) => { const x = 1 + ((i + k) % 2 ? 1e-6 : -1e-6); p.torque *= x; p.fuel *= x; p.air *= x; p.exhaustT *= x; p.boost *= x; }));
+      expect(sameSums(mapSums(map), mapSums(again)), id).toBe(true);
+      for (const key of ['torque', 'fuel', 'exhaustT'] as const) {
+        const other = shippedMap(id);
+        other.points[5][9][key] *= 1.01;
+        expect(sameSums(mapSums(map), mapSums(other)), `${id} ${key}`).toBe(false);
+      }
+    }
   });
 });

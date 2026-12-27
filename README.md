@@ -858,8 +858,10 @@ passed, so the result does not depend on the screen's frame rate.
   Without the ECU there is no limiter, as in the road test, and the box changes up as late as a mean piston
   speed of 20 m/s. The map may end before that: past its last speed the torque stays as it is there, and at
   the end of both the fuel is cut, because nothing is known of the engine beyond. The changes come at the
-  same engine speeds as in the full model (the 1.4 TSI, flat out from first, changes at 2.33 and 6.79 s, against 2.32 and
-  7.01), but an engine that fades past its map does not fade here: the diesel is at 130 km/h after 12 s, against 114.
+  same engine speeds as in the full model (the 1.4 TSI, flat out from first, changes at 2.29 and 6.76 s, against 2.30 and
+  6.96), but an engine that fades past its map does not fade here: the diesel, whose map ends at 4800 rpm and which changes near 6700,
+  gets there in 3.08 s against 4.42 and is at 128 km/h after 12 s against 112
+  (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
   passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
   performance figures. Engine and car are two bodies while it slips, one when it has locked.
@@ -894,30 +896,46 @@ part pedal, over all the manoeuvres in gear (flooring it, half pedal in and out,
 pedal through the gears) and with blips in neutral. Both models run here as the road test does, with no limit to what the
 tyres pass, no inertia of the wheels and one idle speed for all the engines; the panel has all three. The rest is full model / real time: speed at the end
 of the run through the gears, time to 80 % of the gain, and time from flooring the pedal to 90 % of the
-pull. Fuel is the total of all of them. The Formula 1 engines and the CBR do shorter runs.
+pull. Fuel is the total of all of them, and the run it comes out worst in: `floor` (flooring it in one gear), `tip`
+(half pedal in and out), `part` (a steady quarter pedal), `gears` (full pedal through them) or `neutral`. The Formula 1 engines and the CBR do shorter runs.
 
-| Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel |
-|---|---|---|---|---|---|---|---|
-| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.32 | 0.04 / 0.04 | -0.5 % |
-| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.46 | 0.12 / 0.02 | +1.2 % |
-| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.87 | 0.13 / 0.01 | -2.0 % |
-| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % |
-| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % |
-| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % |
-| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.55 | 1.21 / 0.95 | +2.2 % |
-| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % |
-| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % |
-| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % |
-| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.62 | 0.06 / 0.06 | -1.3 % |
+| Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel, all | Fuel, worst run |
+|---|---|---|---|---|---|---|---|---|
+| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.32 | 0.04 / 0.04 | -0.5 % | +5.7 %, neutral |
+| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.46 | 0.12 / 0.02 | +1.2 % | +10.5 %, neutral |
+| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.87 | 0.13 / 0.01 | -2.0 % | -11.1 %, neutral |
+| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
+| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
+| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
+| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.55 | 1.21 / 0.95 | +2.2 % | +13.6 %, tip |
+| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
+| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
+| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
+| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.62 | 0.06 / 0.06 | -1.3 % | -23.3 %, neutral |
 
-Speeds, times and fuel come out close because the settled engine is the map; the torque
-differences are mostly a matter of when. What a map cannot hold:
+Full pedal through the gears comes out close, because what counts there is mostly the settled engine, and that is
+what the map holds: the speed at the end within 2 % on the road engines and 3 to 4 % higher on the Formula 1 ones; the
+time within 1 % on the engines without a turbo and the 1.4 TSI, 3 to 4 % shorter on the other three turbo ones and 4 to 7 %
+shorter on the Formula 1 ones. In a single gear, floored, the turbo ones end 1 to 3 % slower and the CA2006 8 % faster. The torque
+differences are mostly a matter of when.
+
+Fuel is close over all the manoeuvres together (within 6 %), but not one by one: some come out high and others low, and the total hides it.
+
+- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.6 %):
+  the full model's boost goes past its settled value for a second or so, and the fuel with it.
+- With half pedal in and out, the diesel burns 13.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
+  which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
+- In neutral the engine picks up sooner, so it burns more at first and less once it is at its limiter, already cut while the
+  full model still climbs. Which of the two wins depends on the engine: -23.3 % on the RA121E, +10.5 % on the Mazda.
+
+What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
   the mixture (and, in the diesel, the air), so real time mostly answers sooner, by up to 0.3 s. Not always: the
   1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
-  dozen cycles to pull again, which is why the Formula 1 cars are up to 4 % faster here.
+  dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.
 - The boost overshoot. Flooring the pedal, the full model's turbo goes past its settled pressure for a second or so
   (the diesel to 1.9 bar, against 1.1 on the map) and the pull with it; the map only has the settled one.
 - What lies between its eleven engine speeds. The CA2006 has a deep dip near 7900 rpm (90 N·m at a quarter pedal)
