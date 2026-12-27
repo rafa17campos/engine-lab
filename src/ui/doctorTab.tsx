@@ -39,7 +39,7 @@ export function useDoctor(sim: ReturnType<typeof useSimulation>) {
 /** Which findings colour which column of the table. */
 const COLUMN_IDS: Record<string, string[]> = {
   pMax: ['pressure', 'pressureHigh'],
-  retard: ['knockLimit', 'knock', 'knockRetard'],
+  retard: ['knockLimit', 'knock', 'knockEdge', 'knockRetard'],
   egt: ['exhaustHot', 'exhaustWarm'],
   tip: ['turboOverspeed'],
   bmep: ['bmepExtreme', 'bmepHigh'],
