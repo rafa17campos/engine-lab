@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineView, strokeOf } from '../EngineView';
 import type { UiState } from '../params';
@@ -8,7 +8,7 @@ import { Controls } from './Controls';
 import { EngineCards } from './EngineCards';
 import { Experiments } from './Experiments';
 import { FigureTiles } from './FigureTiles';
-import { Failed, isLong } from './Failed';
+import { Failed, isLong, PassingButton } from './Failed';
 import { Now } from './Now';
 import type { SimpleModeState } from './useSimpleMode';
 
@@ -28,9 +28,10 @@ interface Props {
   current: boolean;
   /** It has been for another one long enough to say so. */
   stale: boolean;
-  /** The engine as it is now could not be computed. */
-  failed: boolean;
+  /** The last thing computed failed, and nothing is being computed since. */
+  error: boolean;
   onRetry: () => void;
+  /** All there could be, always in the same order. */
   jobs: Job[];
   /** Crank position of the animation, in degrees from the start of the trace. */
   index: number;
@@ -45,8 +46,12 @@ interface Props {
 }
 
 /** The whole app on one screen, for someone who knows nothing about engines. */
-export function SimpleMode({ ui, sim, simple, out, current, failed, onRetry, jobs, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
+export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
   const { t } = useTranslation();
+  const now = useRef<HTMLHeadingElement>(null);
+  const failed = error && !current;
+  /** The experiments only take figures computed from nothing. */
+  const fresh = current && out?.fresh ? out : null;
   const busy = !failed && (!out || stale);
   const old = stale || failed;
   const long = isLong(sim.live?.seconds);
@@ -59,9 +64,9 @@ export function SimpleMode({ ui, sim, simple, out, current, failed, onRetry, job
           <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span className="simple-arrow" aria-hidden>→</span></button>
         </div>
       </header>
-      {jobs.length ? (
+      {jobs.some((j) => j.busy) ? (
         <div className="simple-intro simple-jobs" role="status">
-          {jobs.map((j, i) => <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <button onClick={j.stop}>{t('simple.stop')}</button></p>)}
+          {jobs.map((j, i) => j.busy && <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <PassingButton then={simple.title} aria-label={t(`simple.stopJob.${j.id}`)} onClick={j.stop}>{t('simple.stop')}</PassingButton></p>)}
         </div>
       ) : <p className="simple-intro">{t('simple.intro')}</p>}
       <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} removed={simple.removed}
@@ -80,14 +85,14 @@ export function SimpleMode({ ui, sim, simple, out, current, failed, onRetry, job
         </div>
         <section className="simple-now card">
           <div className="simple-now-head">
-            <h2>{t('simple.now.title')}</h2>
+            <h2 ref={now} tabIndex={-1}>{t('simple.now.title')}</h2>
             <span className={`simple-busy${busy ? ' on' : ''}`} role="status">{busy && <><Spinner /> {t(long ? 'simple.computingLong' : 'simple.computing')}</>}</span>
-            {busy && long && <button className="simple-stop" onClick={sim.stopPoint}>{t('simple.stop')}</button>}
+            {busy && long && <PassingButton then={now} className="simple-stop" aria-label={t('simple.stopPoint')} onClick={sim.stopPoint}>{t('simple.stop')}</PassingButton>}
           </div>
-          {failed ? <Failed onRetry={onRetry} /> : <StaleZone stale={stale}><Now out={out} /></StaleZone>}
+          {failed ? <Failed then={now} onRetry={onRetry} /> : <StaleZone stale={stale}><Now out={out} /></StaleZone>}
         </section>
       </main>
-      <Experiments ui={ui} sim={sim} out={current && out?.fresh ? out : null} failed={failed} onRetry={onRetry} simple={simple} />
+      <Experiments ui={ui} sim={sim} out={fresh} failed={error && !fresh} told={failed} onRetry={onRetry} simple={simple} />
       <footer className="hint">
         <p>{t('simple.about')} {t('about.license')}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('about.source')}</a></>}</p>
       </footer>

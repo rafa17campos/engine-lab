@@ -169,17 +169,20 @@ export function App() {
   useEffect(() => setPinned(null), [ui.presetId]);
   const reference = pinned ?? original;
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
-  const sameAsReference = JSON.stringify(referenceNow) === JSON.stringify(config);
+  const sameAsReference = useMemo(() => JSON.stringify(referenceNow) === JSON.stringify(config), [referenceNow, config]);
   useEffect(() => {
     if (simple.on || sameAsReference || sim.referenceFor(referenceNow)) return;
     const h = setTimeout(() => sim.runReference(referenceNow), 250);
     return () => clearTimeout(h);
   }, [referenceNow, precision, simple.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare only results for the same operating point as the one shown.
-  const shownReference = out && referenceAt(reference, out.config);
-  const shownIsReference = !!out && JSON.stringify(shownReference) === JSON.stringify(out.config);
-  const prev = !shownReference || shownIsReference ? null : sim.referenceFor(shownReference) ?? null;
-  const comparing = !sameAsReference && !sim.referenceFor(referenceNow);
+  // Worked out only as they change: each turns whole engines into text, and this renders on every frame
+  // of the animation. The simple mode compares nothing here.
+  const prev = useMemo(() => {
+    const shownReference = simple.on || !out ? null : referenceAt(reference, out.config);
+    return !shownReference || JSON.stringify(shownReference) === JSON.stringify(out!.config) ? null : sim.referenceFor(shownReference) ?? null;
+  }, [simple.on, out, reference, sim.references, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comparing = useMemo(() => !simple.on && !sameAsReference && !sim.referenceFor(referenceNow), [simple.on, sameAsReference, referenceNow, sim.references, precision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- animation
   // The simple mode starts it stopped, on the burn, for someone who asks for less motion.
@@ -223,8 +226,8 @@ export function App() {
   }, [soundOn]);
   useEffect(() => () => sound.current?.stop(), []);
 
-  /** Stops the run a guided experiment has going, if the last one was a guide's. */
-  const guided = useRef<(() => void) | null>(null);
+  /** Which of the runs going on a guided experiment started, by the worker that has them. */
+  const guided = useRef({ sweep: false, analysis: false });
 
   // ---- dyno sweep
   const [sweep, setSweep] = useState<SweepData | null>(null);
@@ -236,7 +239,7 @@ export function App() {
     if (lim) setMaxRpm(lim);
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
-  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick()) => {
+  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
     // Quick: a point every 250 rpm (500 past 9000), checked to keep the peaks within a few %.
@@ -245,7 +248,7 @@ export function App() {
     const key = configKey(cfg);
     const startedAt = performance.now();
     setProgress({ done: 0, total: rpms.length, startedAt });
-    guided.current = null;
+    guided.current.sweep = byGuide;
     const partial: CycleResult[] = [];
     const sounds: SoundPoint[] = [];
     sim.sweep.run(
@@ -259,17 +262,18 @@ export function App() {
         setSweep({ results: [...partial], configKey: key });
       },
       (results) => {
+        guided.current.sweep = false;
         setProgress(null);
         const s = { results, configKey: key, sounds: [...sounds].sort((a, b) => a.rpm - b.rpm), config: cfg, quick };
         setSweep(s);
         onDone?.(s);
       },
-      () => setProgress(null),
+      () => { guided.current.sweep = false; setProgress(null); },
       quick,
     );
   };
 
-  const cancelSweep = () => { sim.sweep.cancel(); setProgress(null); };
+  const cancelSweep = () => { guided.current.sweep = false; sim.sweep.cancel(); setProgress(null); };
 
   // ---- sound of a full-throttle pull through the sweep's points
   const [pulling, setPulling] = useState(false);
@@ -302,15 +306,17 @@ export function App() {
   const design = useDesign(sim);
   const applyRepair = (remedies: string[]) => setUi((s) => repaired(s, remedies));
 
-  // ---- spark sweep
+  // ---- spark sweep and turbo response, on the same worker: either one takes the other's place
+  const cancelAnalysis = () => { guided.current.analysis = false; sim.analysis.cancel(); setSparkProgress(null); setLagBusy(false); };
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
-  const runSpark = (cfg: EngineConfig = config) => {
+  const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
+    cancelAnalysis();
+    guided.current.analysis = byGuide;
     const advances: number[] = [];
     // Turbo engines at full boost often need the spark after TDC to stay clear of knock.
     for (let a = cfg.turbo?.enabled ? -12.5 : 0; a <= 50; a += 2.5) advances.push(a);
     const startedAt = performance.now();
-    guided.current = null;
     setSparkProgress({ done: 0, total: advances.length, startedAt });
     const pts: SparkData['points'] = [];
     sim.analysis.run({ kind: 'spark', config: cfg, advances }, (m) => {
@@ -319,20 +325,19 @@ export function App() {
         setSparkProgress({ done: pts.length, total: advances.length, startedAt });
         setSpark({ points: [...pts] });
       } else {
+        guided.current.analysis = false;
         setSparkProgress(null);
         if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
       }
     });
   };
 
-  const cancelSpark = () => { sim.analysis.cancel(); setSparkProgress(null); };
-
   // ---- turbo response: floor the pedal at constant rpm and follow the boost over time
   const [lag, setLag] = useState<LagData | null>(null);
   const [lagBusy, setLagBusy] = useState(false);
   const [lagStarted, setLagStarted] = useState(0);
-  const cancelLag = () => { sim.analysis.cancel(); setLagBusy(false); };
   const runLag = (cfg: EngineConfig = config) => {
+    cancelAnalysis();
     const key = JSON.stringify(cfg);
     const pts: LagData['points'] = [];
     setLagBusy(true);
@@ -364,7 +369,7 @@ export function App() {
   };
   const allExperiments: { id: string; run: () => void }[] = [
     { id: 'throttle', run: () => { withChanges([['throttle', 25]]); goTab('energy'); } },
-    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n)); guided.current = cancelSpark; } },
+    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n), true); } },
     {
       id: 'cams',
       run: () => {
@@ -375,10 +380,8 @@ export function App() {
           const wild = JSON.parse(JSON.stringify(mild)) as UiState;
           for (const [k, v] of [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]] as const) (param(k).set as (s: UiState, v: number) => void)(wild, v);
           setUi(wild);
-          runSweep(effectiveConfig(wild));
-          guided.current = cancelSweep;
-        });
-        guided.current = cancelSweep;
+          runSweep(effectiveConfig(wild), undefined, undefined, true);
+        }, undefined, true);
       },
     },
     { id: 'knock', run: () => { withChanges([['compressionRatio', 14], ['throttle', 100]]); goTab('cycle'); } },
@@ -478,7 +481,8 @@ export function App() {
   // back and a guide's run (the chat stops as it leaves the screen). What the visitor asked for goes on.
   const openSimple = () => {
     sound.current?.stopPull();
-    guided.current?.();
+    if (guided.current.sweep) cancelSweep();
+    if (guided.current.analysis) cancelAnalysis();
     simple.show(true);
   };
   if (simple.on) {
@@ -488,13 +492,13 @@ export function App() {
       { id: 'repair', busy: repair.busy, stop: repair.cancel },
       { id: 'design', busy: design.busy, stop: design.stop },
       { id: 'test', busy: sim.sweep.busy, stop: cancelSweep },
-      { id: 'test', busy: sim.analysis.busy, stop: () => { cancelSpark(); setLagBusy(false); } },
+      { id: 'test', busy: sim.analysis.busy, stop: cancelAnalysis },
       { id: 'test', busy: drive.busy, stop: drive.stop },
       { id: 'test', busy: doctor.busy, stop: doctor.cancel },
     ];
     return (
-      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} failed={!!sim.error && !sim.pointBusy && out?.config !== config}
-        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs.filter((j) => j.busy)} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
+      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={!!sim.error && !sim.pointBusy}
+        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );
   }
@@ -748,10 +752,10 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelSpark} onApply={applySpark} />
+                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
-                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelLag} />
+                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}

@@ -1271,6 +1271,8 @@ const en = {
     computingLong: 'Computing… this point takes longer than most',
     first: 'Starting the engine…',
     stop: 'Stop',
+    stopPoint: 'Stop this calculation',
+    stopBoth: 'Stop computing the before and the after',
     failed: 'The engine could not be computed at this point. Try again, or move the controls.',
     retry: 'Try again',
     jobs: {
@@ -1279,6 +1281,13 @@ const en = {
       repair: 'Still running from the complete mode: repairing the engine.',
       design: 'Still running from the complete mode: designing an engine.',
       test: 'Still running from the complete mode: a test of the engine.',
+    },
+    stopJob: {
+      learn: 'Stop learning the engine\'s map',
+      calibrate: 'Stop calibrating the engine\'s computer',
+      repair: 'Stop repairing the engine',
+      design: 'Stop designing an engine',
+      test: 'Stop the test of the engine',
     },
     slowMotion: 'In slow motion',
     strokes: {
@@ -2726,6 +2735,8 @@ const es: typeof en = {
     computingLong: 'Calculando… este punto cuesta más que la mayoría',
     first: 'Arrancando el motor…',
     stop: 'Parar',
+    stopPoint: 'Parar este cálculo',
+    stopBoth: 'Parar el cálculo del antes y el después',
     failed: 'No se ha podido calcular el motor en este punto. Prueba otra vez o mueve los mandos.',
     retry: 'Probar otra vez',
     jobs: {
@@ -2734,6 +2745,13 @@ const es: typeof en = {
       repair: 'Sigue en marcha, del modo completo: reparar el motor.',
       design: 'Sigue en marcha, del modo completo: diseñar un motor.',
       test: 'Sigue en marcha, del modo completo: un ensayo del motor.',
+    },
+    stopJob: {
+      learn: 'Parar el aprendizaje del mapa del motor',
+      calibrate: 'Parar la calibración de la centralita',
+      repair: 'Parar la reparación del motor',
+      design: 'Parar el diseño de un motor',
+      test: 'Parar el ensayo del motor',
     },
     slowMotion: 'A cámara lenta',
     strokes: {
