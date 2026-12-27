@@ -101,9 +101,10 @@ describe('diesel (compression ignition)', () => {
 
   /**
    * Fuel each cylinder gets at each firing (from one intake closing to the next), with the start of
-   * injection taken from a map that goes from 2 deg after TDC at 1900 rpm to 3 deg before at 2100.
+   * injection taken from a map that goes from 2 deg after TDC at 1900 rpm to 3 deg before at 2100,
+   * and the fuel cut in the cycles given.
    */
-  const firings = (speeds: number[]) => {
+  const firings = (speeds: number[], cut: number[] = []) => {
     const e = hdi(speeds[0], 0.5);
     e.ecu = { ...e.ecu!, injection: { x: [1900, 2100], y: [0, 1], z: [[-2, 3], [-2, 3]] } };
     const sim = new EngineSimulator(e, { trace: false, transient: true });
@@ -128,6 +129,7 @@ describe('diesel (compression ignition)', () => {
       if (d && d !== open[c].last) Object.assign(open[c], { last: d, soi: d.soi, asked: d.mFuel, injections: open[c].injections + 1 });
     };
     for (cycle = 0; cycle < speeds.length; cycle++) {
+      sim.fuelCut = cut.includes(cycle);
       sim.setOperating(speeds[cycle], 0.5);
       sim.step();
     }
@@ -156,6 +158,28 @@ describe('diesel (compression ignition)', () => {
       expect(f.fuel / f.asked!).toBeCloseTo(1, 9);
       expect([2, -3]).toContain(f.soi);
     }
+  }, 120000);
+
+  it('a fuel cut takes the fuel from as many cycles as it lasts, no more', () => {
+    const before = firings([2100, 2100, 2100, 2100])[7].fuel;
+    for (const cut of [[3], [3, 4, 5]]) {
+      const fired = firings(Array(cut.length + 6).fill(2100), cut);
+      const dry = fired.map((f, i) => (f.fuel === 0 ? i : -1)).filter((i) => i >= 0);
+      expect(dry.length).toBe(4 * cut.length);
+      expect(dry[dry.length - 1] - dry[0]).toBe(4 * cut.length - 1); // in a row
+      // The first one after it gets what the pedal asks for, not a trace of it.
+      expect(fired[dry[dry.length - 1] + 1].fuel).toBeGreaterThan(0.7 * before);
+    }
+  }, 120000);
+
+  it('a cylinder that injects late as a fuel cut ends gets its fuel', () => {
+    const fired = firings([1900, 1900, 1900, 2100, 2100, 2100], [2]);
+    expect(fired.filter((f) => f.fuel === 0).length).toBe(4);
+    expect(fired.every((f) => f.injections === 1)).toBe(true);
+    const late = fired.filter((f) => f.soi !== 2 && f.soi !== -3);
+    expect(late.length).toBe(1);
+    expect(late[0].soi!).toBeCloseTo(0, 6);
+    expect(late[0].fuel).toBeGreaterThan(1e-5);
   }, 120000);
 
   it('starts its textbook ladder from the air-standard Diesel cycle', () => {

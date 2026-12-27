@@ -657,8 +657,10 @@ export class EngineSimulator {
   private readonly exhaustHeatAcc: number;
   /** Direct injection: fuel per cylinder per cycle, kg, set from the previous cycle's air. */
   private directFuel?: number;
-  /** Diesel: fuel per cycle the pedal asks for (all cylinders), kg. */
+  /** Diesel: fuel per cycle the pedal asks for (all cylinders), kg; none while the fuel is cut. */
   private dieselRequest = 0;
+  /** The same through a fuel cut: what the first cycle after it is metered from. */
+  private pedalRequest = 0;
   /**
    * Diesel: what full pedal asks for is set by the engine as configured (its boost and smoke
    * limit), not by the ECU's maps: like a real ECU's driver's-wish map, the pedal asks for a
@@ -1244,7 +1246,8 @@ export class EngineSimulator {
     const p = e.operating.throttle;
     const full = Math.min(Math.max((p - DIESEL_DATA.fullPedalFrom) / (DIESEL_DATA.fullPedalTo - DIESEL_DATA.fullPedalFrom), 0), 1);
     const wish = Math.max(p, DIESEL_DATA.idleShare) * (1 + full * (DIESEL_DATA.fullPedalFuel - 1));
-    this.dieselRequest = this.fuelCut ? 0 : wish * rhoRef * vdTotal * this.pedalFuelPerAir * this.fuelScale;
+    this.pedalRequest = wish * rhoRef * vdTotal * this.pedalFuelPerAir * this.fuelScale;
+    this.dieselRequest = this.fuelCut ? 0 : this.pedalRequest;
   }
 
   /**
@@ -2389,14 +2392,17 @@ export class EngineSimulator {
   /**
    * Direct injection metering, like an ECU: the air-flow meter sets the base quantity and
    * the oxygen sensor trims it. The trim matters when reverse flow carries injected fuel
-   * back out through the throttle, so the engine keeps less than it injected.
+   * back out through the throttle, so the engine keeps less than it injected. A fuel cut
+   * acts on the injectors (see directFuelFor): the quantity for the next cycle goes on
+   * following the pedal, or a diesel would go one more cycle without fuel after it.
    * Returns the relative error between the fuel the engine kept and the target.
    */
   private meterDirectFuel(air: number, fuelIn: number, injected: number): number {
     if (this.injection !== 'direct') return 0;
     const target = this.diesel ? Math.min(this.dieselRequest, air * this.fuelPerAir) : air * this.fuelPerAir;
     const kept = injected > 0 ? Math.min(Math.max(fuelIn / injected, 0.5), 1) : 1;
-    this.directFuel = target / kept / this.config.cylinders.count;
+    const next = this.diesel ? Math.min(this.pedalRequest, air * this.fuelPerAir) : target;
+    this.directFuel = next / kept / this.config.cylinders.count;
     return Math.abs(fuelIn - target) / Math.max(target, 1e-12);
   }
 
