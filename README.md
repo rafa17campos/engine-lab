@@ -789,7 +789,8 @@ learned map instead (`src/core/engineMap.ts`,
 
 - **Learning.** The full model, ECU active, at the idle speed (850 rpm, 9 % of the rev limit on
   engines that rev higher) and 10 rpms from 15 %
-  of the rev limit up to it, × 10 pedal positions, warm-started
+  of the rev limit up to it (with the ECU off there is no limiter: more rows go on up to a mean
+  piston speed of 20 m/s if that is further), × 10 pedal positions, warm-started
   along each row: torque, fuel, air, boost, exhaust temperature and tailpipe CO, HC, NOx and
   PM. Plus the motoring torque with the fuel cut, and for turbo engines a pedal step from
   0.2 to 1 at three speeds: the torque available at once (after 0.15 s, when the manifold

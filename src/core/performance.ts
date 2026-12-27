@@ -15,7 +15,7 @@
  *
  *   sin θ + C_rr cos θ = (min(F, k m g cos θ) − ½ ρ C_d A v²) / (m g)
  */
-import { EngineConfig } from './config';
+import { EngineConfig, rangeEnd } from './config';
 import { DRIVE, shiftPlanFrom, Vehicle } from './drive';
 import { EngineMap, immediatePedal, pedalFor, torqueAt } from './engineMap';
 import { ROAD } from './roadSim';
@@ -49,7 +49,7 @@ export const PERFORMANCE = {
 export function performanceSheet(e: EngineConfig, map: EngineMap, v: Vehicle): PerformanceSheet {
   const G = v.gears, r = v.wheelRadius, eta = v.drivelineEfficiency, g = DRIVE.gravity;
   const rho = e.ambient.pressure / (287 * e.ambient.temperature);
-  const revLimit = e.ecu?.revLimit ?? map.rpms[map.rpms.length - 1];
+  const revLimit = rangeEnd(e);
   const idle = Math.max(DRIVE.idleRpm, map.rpms[0]);
   const lugging = idle * 1.25;
   const fullLoad = map.rpms.map((rpm, i) => ({ rpm, torque: map.points[i][map.pedals.length - 1].torque }));

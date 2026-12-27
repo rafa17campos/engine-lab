@@ -10,7 +10,7 @@
  * maps); it is exact at the grid points and interpolated between them, and it loses what
  * a map cannot hold: wave effects cycle by cycle, knock as it happens, intake filling.
  */
-import { cloneConfig, EngineConfig } from './config';
+import { cloneConfig, EngineConfig, rangeEnd } from './config';
 import { FUELS } from './thermo/fuels';
 import { createSimulator } from './backend';
 import { pedalStep, runPoint, soundState } from './analysis';
@@ -135,12 +135,21 @@ export const MAP_PEDALS = [0.005, 0.08, 0.16, 0.25, 0.35, 0.5, 0.62, 0.75, 0.88,
 /** Idle speed, rpm: the road tests' idle controller holds it, and the map has a row at it. */
 export const IDLE_RPM = 850;
 
-/** Ten speeds from 15 % of the rev limit (at least 900) to the limit. */
+/**
+ * Ten speeds from 15 % of the rev limit (at least 900) to the limit. With the ECU off the range goes
+ * on (`rangeEnd`), and so do the rows, as far apart or 500 rpm: the ones below stay where they were.
+ */
 function baseRpms(e: EngineConfig): number[] {
-  const top = e.ecu?.revLimit ?? 7000;
+  const end = rangeEnd(e), top = Math.min(e.ecu?.revLimit ?? end, end);
   const low = Math.max(900, Math.round((0.15 * top) / 100) * 100);
   const n = 10;
-  return Array.from({ length: n }, (_, i) => Math.round((low + ((top - low) * i) / (n - 1)) / 50) * 50);
+  const rows = Array.from({ length: n }, (_, i) => Math.round((low + ((top - low) * i) / (n - 1)) / 50) * 50);
+  const more = Math.ceil((end - top) / Math.max((top - low) / (n - 1), 500));
+  for (let i = 1; i <= more; i++) {
+    const rpm = Math.round((top + ((end - top) * i) / more) / 50) * 50;
+    if (rpm > rows[rows.length - 1]) rows.push(rpm);
+  }
+  return rows;
 }
 
 /**
@@ -148,13 +157,21 @@ function baseRpms(e: EngineConfig): number[] {
  * higher (a 15 000 rpm bike idles at about 1300; at 850 it no longer settles).
  */
 export function idleRpm(e: EngineConfig): number {
-  const top = e.ecu?.revLimit ?? 7000;
+  const top = rangeEnd(e);
   return Math.max(IDLE_RPM, Math.round((0.09 * top) / 50) * 50);
 }
 
-/** The map's rows: the idle speed, then the ten speeds up to the rev limit. */
+/** The map's rows: the idle speed, then those up to the rev limit, or past it with the ECU off. */
 export function mapRpms(e: EngineConfig): number[] {
   return [idleRpm(e), ...baseRpms(e)];
+}
+
+/**
+ * Whether a map with this engine's key has its rows. Maps of engines with the ECU off used to end
+ * at the switched-off rev limit, under the same key: those kept in browsers have to be learned again.
+ */
+export function mapFits(e: EngineConfig, m: EngineMap): boolean {
+  return JSON.stringify(m.rpms) === JSON.stringify(mapRpms(e));
 }
 
 function toPoint(r: CycleResult): MapPoint {

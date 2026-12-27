@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { circuit, climb, cruise, lapLength, nedc, routeLength, wltp } from '../src/core/routes';
-import { EngineMap, MapPoint, pedalFor, torqueAt } from '../src/core/engineMap';
+import { EngineMap, idleRpm, mapFits, MapPoint, mapRpms, pedalFor, torqueAt } from '../src/core/engineMap';
 import { atmosphere, simulateRoad } from '../src/core/roadSim';
 import { performanceSheet } from '../src/core/performance';
-import { cloneConfig } from '../src/core/config';
+import { cloneConfig, rangeEnd, topRpm } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { defaultVehicle, ecoLine } from '../src/core/drive';
 
@@ -169,5 +169,61 @@ describe('road simulation', () => {
     const pull = (torqueAt(m, t.rpm, 1) * v.gears[t.gear - 1] * v.drivelineEfficiency) / v.wheelRadius;
     const load = v.mass * 9.81 * v.rollingResistance + 0.5 * rho * v.dragArea * t.speed ** 2;
     if (t.by === 'power') expect(Math.abs(pull - load) / load).toBeLessThan(0.02);
+  });
+});
+
+describe('with the ECU off there is no rev limiter', () => {
+  const off = (id: string) => { const e = cloneConfig(PRESETS[id]); e.ecu!.enabled = false; return e; };
+  /** The toy engine's torque, over the rows this engine's map has. */
+  const toy = (e: ReturnType<typeof off>): EngineMap => {
+    const { points: [row], pedals, ...m } = toyMap();
+    const rpms = mapRpms(e);
+    return { ...m, pedals, rpms, points: rpms.map(() => row), motoring: rpms.map(() => -25) };
+  };
+
+  it('the map goes on to where the change-up points of the road test end, never less than with it on', () => {
+    for (const id of Object.keys(PRESETS)) {
+      const on = PRESETS[id], e = off(id);
+      expect(rangeEnd(on)).toBe(on.ecu!.revLimit);
+      expect(mapRpms(on).at(-1)).toBe(on.ecu!.revLimit);
+      expect(rangeEnd(e)).toBe(Math.max(topRpm(e), on.ecu!.revLimit));
+      expect(Math.abs(mapRpms(e).at(-1)! - rangeEnd(e))).toBeLessThanOrEqual(25);
+      expect(idleRpm(e)).toBe(idleRpm(on));
+    }
+    // The rows it has with the ECU on, and more.
+    const on = mapRpms(PRESETS.psa_dw10cted4), rows = mapRpms(off('psa_dw10cted4'));
+    expect(rows.slice(0, on.length)).toEqual(on);
+    expect(rows.slice(on.length)).toEqual([5200, 5600, 6000, 6400, 6800]);
+    // Even with a limiter just short of the end, no speed twice.
+    const near = off('yamaha_sr500');
+    near.ecu!.revLimit = 7130;
+    expect(new Set(mapRpms(near)).size).toBe(mapRpms(near).length);
+  });
+
+  it('a map learned when it ended at the switched-off limit is told by its rows; the presets keep theirs', () => {
+    const e = off('psa_dw10cted4');
+    expect(mapFits(e, toy(e))).toBe(true);
+    expect(mapFits(e, { ...toy(e), rpms: mapRpms(PRESETS.psa_dw10cted4) })).toBe(false);
+    // Racing engines had the same rows before.
+    expect(mapFits(off('cosworth_ca2006'), { ...toy(e), rpms: mapRpms(PRESETS.cosworth_ca2006) })).toBe(true);
+  });
+
+  it('routes: the driver changes gear by the same red line, limiter or not', () => {
+    const e = off('psa_dw10cted4'), v = defaultVehicle('psa_dw10cted4'), m = toy(e);
+    for (const strategy of ['driver', 'sport'] as const) {
+      const on = simulateRoad(PRESETS.psa_dw10cted4, m, v, nedc(), strategy), free = simulateRoad(e, m, v, nedc(), strategy);
+      expect(free.meanRpm).toBeCloseTo(on.meanRpm, 6);
+    }
+  });
+
+  it('performance: it pulls up to the change-up points, so 0-100 does not lose by switching it off', () => {
+    for (const id of ['vw_14tsi', 'psa_dw10cted4']) {
+      const e = off(id), v = defaultVehicle(id);
+      // The same torque at every speed: more revs can only help.
+      const on = performanceSheet(PRESETS[id], toy(PRESETS[id]), v), free = performanceSheet(e, toy(e), v);
+      expect(Math.max(...free.shiftRpm)).toBeGreaterThan(e.ecu!.revLimit);
+      expect(free.zeroTo100!).toBeLessThanOrEqual(on.zeroTo100! + 0.01);
+      expect(free.topSpeed.speed).toBeGreaterThanOrEqual(on.topSpeed.speed - 0.1);
+    }
   });
 });
