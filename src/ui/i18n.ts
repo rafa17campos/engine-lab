@@ -795,8 +795,7 @@ const en = {
     preparing: 'Preparing the sound with the full model: {{done}} of {{total}} engine speeds. You can drive meanwhile.',
     noSound: 'This browser cannot make the sound as you drive.',
     tooSlow: 'The sound is off: for several seconds this device has not made it fast enough. Press Sound to try again.',
-    noEcu: 'Without the ECU there is no rev limiter. The map ends at {{map}} rpm: beyond it the torque stays as it is there, and at {{end}} rpm the fuel is cut, because nothing is known of the engine past that.',
-    noEcuMapEnd: 'Without the ECU there is no rev limiter. Here the fuel is cut at {{end}} rpm, where the map ends, because nothing is known of the engine past that.',
+    noEcu: 'Without the ECU there is no rev limiter. Here the fuel is cut at {{end}} rpm, where the map ends, because nothing is known of the engine past that.',
     soundFailed: 'The sound of this engine could not be prepared.',
     lights: {
       limiter: 'Limiter', limiterHelp: 'The rev limiter is cutting the fuel',
@@ -2183,8 +2182,7 @@ const es: typeof en = {
     preparing: 'Preparando el sonido con el modelo completo: {{done}} de {{total}} regímenes. Mientras tanto puedes conducir.',
     noSound: 'Este navegador no puede generar el sonido mientras conduces.',
     tooSlow: 'Sonido apagado: durante varios segundos este dispositivo no ha llegado a generarlo a tiempo. Pulsa Sonido para volver a intentarlo.',
-    noEcu: 'Sin la centralita no hay limitador de vueltas. El mapa acaba a {{map}} rpm: más allá el par se queda como está ahí, y a {{end}} rpm se corta el combustible, porque pasado ese punto no se sabe nada del motor.',
-    noEcuMapEnd: 'Sin la centralita no hay limitador de vueltas. Aquí el combustible se corta a {{end}} rpm, donde acaba el mapa, porque pasado ese punto no se sabe nada del motor.',
+    noEcu: 'Sin la centralita no hay limitador de vueltas. Aquí el combustible se corta a {{end}} rpm, donde acaba el mapa, porque pasado ese punto no se sabe nada del motor.',
     soundFailed: 'No se ha podido preparar el sonido de este motor.',
     lights: {
       limiter: 'Limitador', limiterHelp: 'El limitador de vueltas está cortando el combustible',
