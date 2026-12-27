@@ -13,6 +13,16 @@ const other = (id: string) => (PRESETS[id].fuel.id === 'diesel' ? 'gasoline' : '
 const json = (x: unknown) => JSON.stringify(x);
 /** Saved and opened again, as the app does it. */
 const reload = (s: UiState): UiState => openSaved(JSON.parse(json(s)))!;
+/** An engine switched by the versions before `otherFuel`: the ECU stayed as it was, with the maps of the fuel left. */
+function switchedBefore(id: string): UiState {
+  const s = state(id), f = s.config.fuel;
+  f.id = other(id);
+  if (f.id === 'diesel') {
+    Object.assign(f, { injection: 'direct', equivalenceRatio: 1 / 1.3, cetane: f.cetane ?? 52 });
+    s.config.diesel ??= { injectionStart: 6, railPressure: 1.4e8 };
+  } else Object.assign(f, { injection: 'port', equivalenceRatio: 1 });
+  return s;
+}
 
 describe('switching the fuel', () => {
   it('there and back leaves every preset as it was, to the letter: its maps and calibrations are found by it', () => {
@@ -84,13 +94,28 @@ describe('switching the fuel', () => {
     expect(octane.get(s)).toBe(98);
   });
 
-  it('an engine switched before the ECU got its maps gets them on switching again', () => {
-    const s = state('psa_dw10cted4');
-    s.config.fuel = { ...s.config.fuel, id: 'gasoline', injection: 'port', equivalenceRatio: 1 };
+  it('an engine switched by an earlier version goes back to its preset to the letter, and then has the maps of each fuel', () => {
+    for (const id of Object.keys(PRESETS)) {
+      const s = reload(switchedBefore(id));
+      fuel.set(s, PRESETS[id].fuel.id);
+      expect(json(s.config)).toBe(json(PRESETS[id]));
+      fuel.set(s, other(id));
+      expect([!!s.config.ecu!.spark, !!s.config.ecu!.injection]).toEqual(other(id) === 'diesel' ? [false, true] : [true, false]);
+      if (other(id) === 'gasoline') expect(octane.get(s)).toBe(95);
+    }
+  });
+
+  it('and with the maps and the octane it had been given, not the preset\'s or the default ones', () => {
+    const s = switchedBefore('psa_dw10cted4'), map = s.config.ecu!.injection!;
+    map.z = map.z.map((row) => row.map((v) => v + 1.5));
+    const edited = json(map);
     fuel.set(s, 'diesel');
-    expect(json(s.config.ecu)).toBe(json(PRESETS.psa_dw10cted4.ecu));
-    fuel.set(s, 'gasoline');
-    expect(s.config.ecu!.spark).toBeDefined();
+    expect(json(s.config.ecu!.injection)).toBe(edited);
+    const p = switchedBefore('mazda_skyactiv_20');
+    p.config.fuel.octane = 98;
+    fuel.set(p, 'gasoline');
+    expect(octane.get(p)).toBe(98);
+    expect(json(p.config.ecu!.enrich)).toBe(json(PRESETS.mazda_skyactiv_20.ecu!.enrich));
   });
 
   it('a file or a saved state with a damaged other fuel opens without it, and switches', () => {
