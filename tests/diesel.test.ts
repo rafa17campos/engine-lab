@@ -93,10 +93,38 @@ describe('diesel (compression ignition)', () => {
     expect(diagnose(e, r).map((d) => d.id)).toContain('noIgnition');
   });
 
-  it('Hardenberg-Hase delay with its pressure and temperature terms multiplied (Heywood eq. 10.37 as quoted), worked by hand', () => {
+  it('Hardenberg-Hase delay with its pressure term added to the temperature term, worked by hand', () => {
     // Cetane 50, 60 bar, 900 K, 10 m/s: E_A = 8251 J/mol, temperature term 0.6227, pressure term
-    // 0.6008; they multiply: 2.56 exp(0.3741) = 3.72 crank degrees (added, it would be 8.7).
-    expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(3.72, 2);
+    // 0.6008; they add: 2.56 exp(1.2235) = 8.70 crank degrees (multiplied, it would be 3.72).
+    expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(8.7, 2);
+  });
+
+  it('gives the measured ignition delays of two engines, within its known error', () => {
+    // The single-injection cases found of car and tractor engines without EGR that publish the mean
+    // pressure and temperature during the delay, so the law can be evaluated by itself:
+    // - Ford 2.4 (89.9 x 94.6 mm), M. Thoo's thesis, University of Nottingham, 2016: temperature
+    //   "approximately 1000 K"; its cetane number is not given, 50 is assumed;
+    // - a 3.76 L tractor engine (stroke 115 mm), IOP Conf. Ser.: Mater. Sci. Eng. 252, 012068, 2017.
+    //   It prints 0.394 ms at 1400 rpm, but also 5.67 deg, which is 0.675 ms: the angle is taken.
+    // rpm, stroke (mm), cetane, bar, K, measured ms
+    const cases = [
+      [2000, 94.6, 50, 68, 1000, 0.538],
+      [2000, 94.6, 50, 76, 1000, 0.471],
+      [2000, 94.6, 50, 88, 1000, 0.417],
+      [1400, 115, 51.1, 44.39, 994.5, 0.675],
+      [2400, 115, 51.1, 46.93, 1008.4, 0.373],
+    ];
+    const ratios = cases.map(([rpm, stroke, cetane, bar, T, ms]) => {
+      const deg = ignitionDelayDegrees(cetane, bar * 1e5, T, (2 * stroke * rpm) / 60000);
+      return (deg / (6 * rpm)) * 1000 / ms;
+    });
+    // 0.78, 0.85, 0.91, 0.98 and 1.52 times the measured one. With the two terms multiplied, 0.36 to 0.64.
+    for (const r of ratios) {
+      expect(r).toBeGreaterThan(0.7);
+      expect(r).toBeLessThan(1.6);
+    }
+    const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    expect(Math.abs(mean - 1)).toBeLessThan(0.1);
   });
 
   /** One cycle of `firings`: 2100 rpm, half pedal and the fuel on where it does not say otherwise. */
