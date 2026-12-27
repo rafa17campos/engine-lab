@@ -581,9 +581,9 @@ export class EngineSound {
   private wake() {
     const ctx = this.ctx;
     if (!ctx) return;
-    if (!this.hushed) void ctx.resume();
-    // Suspending takes a moment, and by then it may no longer be wanted.
-    else void ctx.suspend().then(() => { if (!this.hushed) void ctx.resume(); }).catch(() => {});
+    const { hushed } = this;
+    // Both take a while, and one asked for before the other has landed may do nothing: once there, it looks again.
+    (hushed ? ctx.suspend() : ctx.resume()).then(() => { if (this.hushed !== hushed) this.wake(); }).catch(() => {});
   }
 
   stopPull() {
