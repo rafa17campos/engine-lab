@@ -1,6 +1,7 @@
 import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu, ecuForFuel } from '../core/ecu';
+import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
 import i18n from './i18n';
@@ -106,6 +107,21 @@ const dieselOf = (s: UiState) => s.config.diesel ?? DEFAULT_DIESEL_INJECTION;
 export const ecuOn = (s: UiState) => !!s.config.ecu?.enabled;
 const manual = (s: UiState) => !ecuOn(s);
 
+/** Octane numbers of a petrol: the range of its control. */
+const PETROL_OCTANE = [85, 105] as const;
+
+/**
+ * What an engine switched by an earlier version, which kept nothing aside, had with its preset's fuel.
+ * The mixture and the kind of injection were overwritten, so the preset's; the rest stayed in the engine.
+ */
+function presetFuel(s: UiState, id: string): OtherFuel | undefined {
+  const preset = PRESETS[s.presetId], { fuel, diesel } = s.config;
+  if (preset?.fuel.id !== id) return undefined;
+  return id === 'diesel'
+    ? { fuel: { ...preset.fuel, cetane: fuel.cetane ?? preset.fuel.cetane }, diesel }
+    : { fuel: { ...preset.fuel, octane: fuel.octane } };
+}
+
 /**
  * Switch fuel. What only makes sense for one of them (its own settings, the injection, the ECU's maps
  * for it) is kept aside and comes back with it, so going there and back leaves the config as it was.
@@ -116,7 +132,7 @@ function setFuel(s: UiState, id: string) {
   if (c.fuel.id === id) return;
   const { fuel, diesel, ecu } = c;
   const left: OtherFuel = JSON.parse(JSON.stringify({ fuel, diesel, ecu }));
-  const kept = s.otherFuel?.fuel.id === id ? s.otherFuel : undefined;
+  const kept = s.otherFuel?.fuel.id === id ? s.otherFuel : presetFuel(s, id);
   if (kept) {
     c.fuel = kept.fuel;
     if (kept.diesel) c.diesel = kept.diesel;
@@ -125,8 +141,10 @@ function setFuel(s: UiState, id: string) {
     c.fuel = { ...fuel, id, injection: 'direct', equivalenceRatio: 1 / 1.3, cetane: fuel.cetane ?? 52 };
     c.diesel = diesel ?? { ...DEFAULT_DIESEL_INJECTION };
   } else {
-    c.fuel = { ...fuel, id, injection: 'port', equivalenceRatio: 1, octane: FUELS[id].defaultOctane };
+    c.fuel = { ...fuel, id, injection: 'port', equivalenceRatio: 1 };
   }
+  // A diesel's own octane (25) is no petrol's.
+  if (!isDiesel(s) && c.fuel.octane < PETROL_OCTANE[0]) c.fuel = { ...c.fuel, octane: FUELS[id].defaultOctane };
   if (ecu) c.ecu = ecuForFuel(c, ecu, kept?.ecu);
   s.otherFuel = left;
 }
@@ -236,7 +254,7 @@ export const PARAMS: ParamDef[] = [
     get: (s) => (s.config.fuel.injection === 'port' && s.config.fuel.airShare !== undefined ? 'airbox' : s.config.fuel.injection ?? 'vapour'), set: setInjection,
   },
   // A diesel's own octane (25) is no petrol's: seen from one, as the original of an engine switched to petrol, the usual.
-  { ...slider('octane', 'fuel', 85, 105, 1, 'RON', (s) => (isDiesel(s) ? FUELS.gasoline.defaultOctane : s.config.fuel.octane), (s, v) => (s.config.fuel.octane = v)), visible: petrolOnly },
+  { ...slider('octane', 'fuel', ...PETROL_OCTANE, 1, 'RON', (s) => (isDiesel(s) ? FUELS.gasoline.defaultOctane : s.config.fuel.octane), (s, v) => (s.config.fuel.octane = v)), visible: petrolOnly },
   { ...slider('sparkAdvance', 'ecu', -15, 50, 0.5, '°', (s) => s.config.combustion.sparkAdvance, (s, v) => (s.config.combustion.sparkAdvance = v), 1), visible: (s) => petrolOnly(s) && manual(s) },
   { ...slider('burnDuration', 'model', 25, 90, 1, '°', (s) => s.config.combustion.burnDuration, (s, v) => (s.config.combustion.burnDuration = v)), visible: petrolOnly },
   slider('combustionEfficiency', 'model', 85, 100, 0.5, '%', (s) => s.config.combustion.efficiency * 100, (s, v) => (s.config.combustion.efficiency = v / 100), 1),
