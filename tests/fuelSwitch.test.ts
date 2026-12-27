@@ -124,6 +124,7 @@ describe('switching the fuel', () => {
       const s = state(id);
       s.extras.altitude = 1500;
       expect(json(originalEcu(s))).toBe(json(PRESETS[id].ecu));
+      expect(originalEcu(s)).not.toBe(PRESETS[id].ecu);
       fuel.set(s, other(id));
       expect(json(originalEcu(s))).toBe(json(s.config.ecu));
     }
@@ -149,7 +150,8 @@ describe('switching the fuel', () => {
       expect(s.otherFuel).toBeUndefined();
       expect(json(s.config)).toBe(json(good.config));
       expect(() => fuel.set(s, 'diesel')).not.toThrow();
-      expect(s.config.ecu!.injection).toBeDefined();
+      // The preset's own maps then, not the default ones.
+      expect(json(s.config.ecu)).toBe(json(PRESETS.psa_dw10cted4.ecu));
     }
     expect(openSaved({ presetId: 'none', config: good.config })).toBeUndefined();
   });
