@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cloneConfig, EngineConfig } from '../src/core/config';
-import { defaultVehicle, DRIVE, roadForce, Vehicle } from '../src/core/drive';
+import { defaultVehicle, DRIVE, roadForce, shiftPlanFrom, Vehicle } from '../src/core/drive';
 import { EngineMap, immediatePedal, lookup, mapKey, motoringTorque, pedalFor, torqueAt } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
-import { advanceLive, askGear, kineticEnergy, LIVE, LiveInput, LiveModel, liveModel, LiveState, rpmInGear, startLive, stepLive } from '../src/core/liveDrive';
+import { advanceLive, askGear, kineticEnergy, LIVE, LiveInput, LiveModel, liveModel, LiveState, rpmInGear, startLive, stepLive, topSpeed } from '../src/core/liveDrive';
 import { performanceSheet } from '../src/core/performance';
+import { ROAD } from '../src/core/roadSim';
 import { mapHash } from '../src/ui/mapCache';
 
 /** The map shipped with a preset. */
@@ -66,6 +67,144 @@ describe('driving live on the map', () => {
       s = run(m, s, { pedal: 0.6, brake: 0 }, 2);
       for (const x of [s.energy.clutch, s.energy.road, s.energy.brake, s.energy.driveline]) expect(x).toBeGreaterThan(0);
       expect(Math.abs(balance()) / scale()).toBeLessThan(1e-9);
+    }
+  });
+
+  it('with the clutch in it accelerates as the closed formula says, driving and on the overrun', () => {
+    for (const id of ['vw_15etsi', 'yamaha_sr500', 'cosworth_ca2006', 'psa_dw10cted4']) for (const pedal of [0.3, 0]) {
+      const m = made(id, { traction: 1e6 });
+      const v = m.vehicle, eta = v.drivelineEfficiency;
+      const s = run(m, manual(startLive(m, { gear: 2, rpm: 0.6 * m.revLimit, pedal: 0.3 })), { pedal, brake: 0 }, 0.3);
+      const n = stepLive(m, s, { pedal, brake: 0 });
+      expect([s.phase, n.phase]).toEqual(['locked', 'locked']);
+      expect(Math.sign(n.torque), `${id} ${pedal}`).toBe(pedal ? 1 : -1);
+      const g = v.gears[2] / v.wheelRadius, e = pedal ? eta : 1 / eta;
+      const a = (n.torque * g * e - roadForce(v, s.speed, m.rhoAir)) / (v.mass * (1 + ROAD.rotatingMass) + v.engineInertia * g * g * e);
+      expect(n.accel, `${id} ${pedal}`).toBeCloseTo(a, 6);
+      expect(n.rpm).toBeCloseTo(rpmInGear(m, n.speed, 2), 6);
+    }
+  });
+
+  it('the clutch and the driveline only ever take energy', () => {
+    for (const id of ['vw_15etsi', 'cosworth_tj2005', 'psa_dw10cted4']) {
+      const m = made(id);
+      // A step in which engine and wheels cross speeds ends a little on the other side: at most what
+      // the whole clutch turns the engine by in a step, times that same torque.
+      const crossing = (m.clutch * LIVE.dt) ** 2 / (2 * m.vehicle.engineInertia);
+      let s = startLive(m);
+      for (const [pedal, brake, seconds] of [[1, 0, 6], [0, 0, 1.5], [0.3, 0, 2], [0, 0.6, 2], [1, 0, 2], [0, 1, 6], [0.2, 0, 3]]) {
+        for (let i = 0; i < seconds / LIVE.dt; i++) {
+          const n = stepLive(m, s, { pedal, brake });
+          if (!(n.energy.clutch >= s.energy.clutch - crossing)) throw new Error(`${id} clutch gives ${s.energy.clutch - n.energy.clutch} J at ${s.t} s, ${s.phase}`);
+          if (!(n.energy.driveline >= s.energy.driveline - 1e-6)) throw new Error(`${id} driveline gives ${s.energy.driveline - n.energy.driveline} J at ${s.t} s, ${s.phase}`);
+          s = n;
+        }
+      }
+      expect(s.energy.clutch).toBeGreaterThan(0);
+      expect(s.energy.driveline).toBeGreaterThan(0);
+    }
+  });
+
+  it('engine and gearbox lock at the speed that keeps their momentum, and the difference is lost', () => {
+    for (const id of ['cosworth_ca2006', 'honda_ra121e', 'vw_15etsi']) {
+      const m = made(id);
+      const v = m.vehicle, je = v.engineInertia;
+      let locks = 0;
+      for (const ask of ['up', 'down'] as const) {
+        let s = askGear(m, manual(startLive(m, ask === 'up' ? { gear: 1, rpm: 0.8 * m.revLimit, pedal: 1 } : { gear: 2, rpm: 0.5 * m.revLimit, pedal: 0 })), ask);
+        for (let i = 0; i < 1500; i++) {
+          const n = stepLive(m, s, ask === 'up' ? FLOOR : OFF);
+          if (n.phase === 'locked' && s.phase !== 'locked') {
+            locks++;
+            const k = v.gears[n.gear] / v.wheelRadius;
+            const momentum = (x: LiveState) => (je * x.rpm * Math.PI) / 30 + (m.mass * x.speed) / k;
+            const pushed = (n.torque - roadForce(v, s.speed, m.rhoAir) / k) * LIVE.dt;
+            // A clutch still slipping in that step loses the driveline's share on the way; dogs pass nothing before.
+            const slack = s.phase === 'engaging' ? m.clutch * (1 / v.drivelineEfficiency - 1) * LIVE.dt : 0;
+            expect(Math.abs(momentum(n) - momentum(s) - pushed), `${id} ${ask}`).toBeLessThanOrEqual(slack + 1e-9 * momentum(n));
+            expect(n.rpm).toBeCloseTo(rpmInGear(m, n.speed, n.gear), 6);
+            if (s.phase === 'open') {
+              const free = { ...s, rpm: s.rpm + ((n.torque / je) * LIVE.dt * 30) / Math.PI, speed: s.speed - (roadForce(v, s.speed, m.rhoAir) / m.mass) * LIVE.dt };
+              const lost = kineticEnergy(m, free) - kineticEnergy(m, n);
+              expect(lost).toBeGreaterThan(0);
+              expect((n.energy.clutch - s.energy.clutch) / lost).toBeCloseTo(1, 4);
+            }
+          }
+          s = n;
+        }
+      }
+      expect(locks, id).toBe(2);
+    }
+  });
+
+  it('the driven wheels pass what the tyres hold and no more, and the light says when', () => {
+    for (const id of ['cosworth_ca2006', 'vw_15etsi']) {
+      const m = made(id);
+      const v = m.vehicle;
+      let s = startLive(m), on = 0, off = 0;
+      for (let i = 0; i < 6000; i++) {
+        const n = stepLive(m, s, FLOOR);
+        const most = m.traction * (v.mass * DRIVE.gravity + 0.5 * m.rhoAir * (v.downforceArea ?? 0) * s.speed ** 2);
+        const force = m.mass * n.accel + roadForce(v, s.speed, m.rhoAir);
+        // Not in the step in which two bodies become one: the engine's own momentum pushes then,
+        // through dogs all at once.
+        if (n.speed > 0 && s.speed > 0 && n.phase === s.phase) {
+          if (force > most * (1 + 1e-6)) throw new Error(`${id}: ${force} N of ${most} at ${s.t} s, ${s.phase}`);
+          if (n.tractionControl) { on++; expect(force / most).toBeCloseTo(1, 5); } else off++;
+        }
+        s = n;
+      }
+      expect(on, id).toBeGreaterThan(100);
+      expect(off, id).toBeGreaterThan(100);
+    }
+  });
+
+  it('the racing box: the fuel cut for its 0.05 s with the drive open, then straight in', () => {
+    const m = made('cosworth_ca2006');
+    const phases: string[] = [];
+    let open = 0;
+    let s = askGear(m, manual(startLive(m, { gear: 1, rpm: 0.85 * m.revLimit, pedal: 1 })), 'up');
+    s = run(m, s, FLOOR, 0.3, (x) => {
+      if (phases[phases.length - 1] !== x.phase) phases.push(x.phase);
+      if (x.phase === 'open') open++;
+      if (x.phase === 'open' || x.phase !== 'locked') expect(x.cut).toBe('shift');
+    });
+    expect(phases).toEqual(['open', 'locked']);
+    expect((open + 1) * LIVE.dt).toBeCloseTo(0.05, 6);
+    expect(s.gear).toBe(2);
+    expect(s.cut).toBeUndefined();
+  });
+
+  it('without the ECU there is no limiter, and the automatic box goes up at full pedal and stays up', () => {
+    for (const id of Object.keys(PRESETS)) {
+      const { e, map, v } = shipped(id);
+      const on = liveModel(e, map, v);
+      for (const up of on.up) expect(up).toBeLessThanOrEqual(on.revLimit - DRIVE.limiterHysteresis);
+      e.ecu!.enabled = false;
+      // The box and the limit are what is tried here: the map of the same engine with its ECU will do.
+      const m = liveModel(e, map, v);
+      expect(m.up).toEqual(shiftPlanFrom(e, v, map.rpms.map((rpm, i) => ({ rpm, torque: map.points[i][map.pedals.length - 1].torque }))).up);
+      for (const up of m.up) expect(up).toBeLessThanOrEqual(m.revLimit - DRIVE.limiterHysteresis);
+      const gears = [0];
+      let s = run(m, startLive(m), FLOOR, 40, (x) => {
+        if (x.gear !== gears[gears.length - 1]) gears.push(x.gear);
+        if (x.cut === 'limiter' && x.gear < v.gears.length - 1) throw new Error(`${id}: limiter in gear ${x.gear + 1}, ${x.rpm} rpm`);
+      });
+      expect(gears, id).toEqual(gears.map((_, i) => i));
+      expect(gears.length, id).toBeGreaterThan(2);
+      // Past the limiter it no longer has; bounded all the same.
+      s = run(m, askGear(m, startLive(m), 'neutral'), FLOOR, 6);
+      expect(s.rpm, id).toBeGreaterThan(Math.min(on.revLimit, m.revLimit) * 0.95);
+      expect(s.rpm, id).toBeLessThan(1.025 * m.revLimit);
+      if (m.revLimit > 1.1 * on.revLimit) expect(s.rpm, id).toBeGreaterThan(1.05 * on.revLimit);
+    }
+  });
+
+  it('tops out where the performance sheet says', () => {
+    for (const id of Object.keys(PRESETS)) {
+      const { e, map, v } = shipped(id);
+      const sheet = performanceSheet(e, map, v).topSpeed.speed;
+      expect(Math.abs(topSpeed(liveModel(e, map, v)) / sheet - 1), `${id} ${sheet}`).toBeLessThan(0.01);
     }
   });
 
