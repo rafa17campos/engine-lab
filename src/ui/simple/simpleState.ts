@@ -47,6 +47,10 @@ export interface SimpleState {
   old: string | null;
 }
 
+/** What of it is about the engine loaded, and so of the tab that has it. */
+export type AboutLoaded = Pick<SimpleState, 'applied' | 'stock' | 'old'>;
+export const aboutLoaded = ({ applied, stock, old }: SimpleState): AboutLoaded => ({ applied, stock, old });
+
 export const EMPTY: SimpleState = { own: [], open: null, removed: [], applied: null, stock: null, old: null };
 
 /** A number that no other tab comes up with. The first notes numbered the engines from one, tab by tab. */
@@ -118,6 +122,9 @@ export function track(before: SimpleState, ui: Loaded): SimpleState {
   return now.open === id ? now : { ...now, open: id };
 }
 
+/** The notes brought up to date with the engine loaded, whichever the mode on. */
+export const remember = (on: boolean, before: SimpleState, ui: Loaded): SimpleState => (on ? track : follow)(before, ui);
+
 /** One of the visitor's own, to load: carrying its number, so that its edits are known as such. */
 export const ownToLoad = (o: OwnEngine): Loaded => ({ ...o.engine, mine: o.id });
 
@@ -144,11 +151,14 @@ export function removeOwn(state: SimpleState, id: number): { state: SimpleState;
   };
 }
 
-/** The list with it back, and the engine to put on screen: that one, unless something else has been done since. */
+/**
+ * The list with it back, and the engine to put on screen: that one, unless something else has been done
+ * since. Another tab that had it on its screen may have put it back already: then it is that one.
+ */
 export function undoRemove(state: SimpleState, { entry, at, instead }: Removed, ui: Loaded): { state: SimpleState; ui: Loaded } {
-  const own = [...state.own];
-  own.splice(at, 0, entry);
-  return { state: { ...state, own }, ui: instead === ui ? ownToLoad(entry) : ui };
+  const there = state.own.find((o) => sameEngine(o.engine, entry.engine));
+  const own = there ? state.own : [...state.own.slice(0, at), entry, ...state.own.slice(at)];
+  return { state: there ? state : { ...state, own }, ui: instead === ui ? ownToLoad(there ?? entry) : ui };
 }
 
 /** What `merge` makes of this tab's notes and those saved. */
@@ -211,6 +221,28 @@ export const renumber = (ui: Loaded, renumbered: Merged['renumbered']): Loaded =
   return mine === undefined ? ui : { ...ui, mine };
 };
 
+/** What a tab knows of the notes saved, which all the tabs share. */
+export interface Known {
+  /** Their text, the last time this tab read or wrote them. */
+  text: string | null;
+  /** The state of this tab they were brought together with; null before the first time. */
+  state: SimpleState | null;
+  /** The revisions of engines read or written so far. */
+  seen: ReadonlySet<number>;
+}
+export const firstKnown = (text: string | null, state: SimpleState): Known => ({ text, state: null, seen: new Set(state.own.map((o) => o.rev)) });
+
+/**
+ * One step of saving a tab's notes: what another tab has written since (`text`, as saved now) is brought
+ * in before writing over it. `write`: what to save, null if nothing; `renumbered`: for the engine loaded.
+ */
+export function sync(known: Known, text: string | null, on: boolean, state: SimpleState, ui: Loaded): { known: Known; state: SimpleState; write: string | null; renumbered: Merged['renumbered'] } {
+  const m = text === known.text ? null : merge(state, parseSimple(text), known.seen, on ? state.open : ui.mine);
+  const now = m?.state ?? state;
+  const write = state !== known.state || m?.news ? JSON.stringify(now) : null;
+  return { known: { text: write ?? text, state: now, seen: new Set([...known.seen, ...now.own.map((o) => o.rev)]) }, state: now, write, renumbered: m?.renumbered ?? new Map() };
+}
+
 /**
  * Changes to the engine that only count while the complete mode is on: what it left going (a guide, the
  * chat, a file being read) can finish with the simple one on screen.
@@ -247,10 +279,20 @@ function engineOf(x: unknown): UiState | null {
   }
 }
 
+function parseAbout(s: Record<string, unknown>): AboutLoaded {
+  const a = s.applied, k = s.stock;
+  return {
+    applied: isObject(a) && typeof a.id === 'string' && isPoint(a.from) ? { id: a.id, from: { rpm: a.from.rpm, throttle: a.from.throttle } } : null,
+    stock: isObject(k) && typeof k.print === 'string' ? { print: k.print, experiment: typeof k.experiment === 'string' ? k.experiment : null } : null,
+    old: typeof s.old === 'string' ? s.old : null,
+  };
+}
+
+const parsed = (text: string | null): unknown => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+
 /** What was saved of the simple mode. Entry by entry: one that cannot be read does not take the rest with it. */
 export function parseSimple(text: string | null): SimpleState {
-  let s: unknown;
-  try { s = JSON.parse(text ?? 'null'); } catch { return EMPTY; }
+  const s = parsed(text);
   if (!isObject(s)) return EMPTY;
   const own: OwnEngine[] = [];
   let open: number | null = null;
@@ -268,13 +310,7 @@ export function parseSimple(text: string | null): SimpleState {
     const stock = isObject(o) && o.stock === true;
     own.push({ id, rev: isObject(o) && Number.isInteger(o.rev) ? (o.rev as number) : 0, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true });
   });
-  const a = s.applied, k = s.stock;
-  return {
-    own, open, removed: ids(s.removed),
-    applied: isObject(a) && typeof a.id === 'string' && isPoint(a.from) ? { id: a.id, from: { rpm: a.from.rpm, throttle: a.from.throttle } } : null,
-    stock: isObject(k) && typeof k.print === 'string' ? { print: k.print, experiment: typeof k.experiment === 'string' ? k.experiment : null } : null,
-    old: typeof s.old === 'string' ? s.old : null,
-  };
+  return { own, open, removed: ids(s.removed), ...parseAbout(s) };
 }
 
 /** The mode chosen before; without one, the simple mode only for someone with no engine saved. */
@@ -288,16 +324,19 @@ export interface Start { on: boolean; state: SimpleState; ui: Loaded; /** The no
  * How the app opens, from what was saved: the mode chosen, the simple mode's notes and the engine, both
  * as text and as the app reads it (`ui`). The complete mode gets that engine and nothing else. The simple
  * one gets an engine nobody touched as its preset is today, so that a new version of the preset does not
- * turn it into one of the visitor's own.
+ * turn it into one of the visitor's own. `about`: what was noted of the engine loaded, saved with it. The
+ * notes have it too, but there it is of the last tab that wrote them; they count only without the other,
+ * or if the engine saved is not the one that is about (a tab of an earlier version saves no `about`).
  */
-export function resume(saved: { mode: string | null; notes: string | null; engine: string | null }, ui: Loaded): Start {
+export function resume(saved: { mode: string | null; notes: string | null; about: string | null; engine: string | null }, ui: Loaded): Start {
   const on = startsSimple(saved.mode, saved.engine !== null), { notes } = saved;
   let state = parseSimple(notes);
-  let raw: UiState | null = null;
-  try { raw = JSON.parse(saved.engine ?? 'null') as UiState | null; } catch { /* the app starts afresh too */ }
+  const raw = parsed(saved.engine) as UiState | null;
   if (!raw?.config) return { on, state, ui, notes };
   // What the app filled in as it read it is not a change, of an engine as it comes or of any other.
   const was = print(raw);
+  const kept = parsed(saved.about), about = isObject(kept) ? parseAbout(kept) : null;
+  if (about && (about.stock?.print === was || about.old === was)) state = { ...state, ...about };
   if (state.old === was) state = { ...state, old: print(ui) };
   if (!state.stock) {
     // Nothing noted of this engine. The simple mode's first notes said at least when one was the visitor's.

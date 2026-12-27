@@ -2,16 +2,18 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, us
 import { originalEngine } from '../originalEngine';
 import type { UiState } from '../params';
 import { EXPERIMENTS, experimentAfter } from './experiments';
-import { asToday, experimentStatus, follow, isOwn, type Loaded, merge, ownToLoad, parseSimple, type Removed, removeOwn as takeOff, renumber, resume, type SimpleState, type Start, toComplete, track, undoRemove as putBack, whileComplete } from './simpleState';
+import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, type Loaded, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
 
 const MODE_STORAGE = 'engine-lab-mode';
 const STATE_STORAGE = 'engine-lab-simple';
+/** What is noted of the engine loaded, saved whenever the app saves that engine. */
+const ABOUT_STORAGE = 'engine-lab-simple-engine';
 
 const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode, or full */ } };
 
 /** The mode, its notes and the engine to open with. `ui`: the engine as the app reads it from `engineStorage`, before it saves it. */
-export const startApp = (engineStorage: string, ui: UiState): Start => resume({ mode: read(MODE_STORAGE), notes: read(STATE_STORAGE), engine: read(engineStorage) }, ui);
+export const startApp = (engineStorage: string, ui: UiState): Start => resume({ mode: read(MODE_STORAGE), notes: read(STATE_STORAGE), about: read(ABOUT_STORAGE), engine: read(engineStorage) }, ui);
 
 /**
  * Whether the app shows the simple mode, and what its screen does to the engine loaded, which both
@@ -23,7 +25,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   const [removed, setRemoved] = useState<Removed | null>(null);
   // Brought up to date as it is read, so no render shows the engine loaded against an old memory.
   const { state, own, experiment } = useMemo(() => {
-    const state = on ? track(saved, ui) : follow(saved, ui);
+    const state = remember(on, saved, ui);
     return { state, own: on && isOwn(ui, state.applied), experiment: on ? experimentStatus(ui, state.applied) : null };
   }, [on, saved, ui]);
   useEffect(() => { if (state !== saved) setSaved(state); }, [state, saved]);
@@ -37,19 +39,16 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  /** What is saved as far as this tab knows, the state it goes with and the revisions read or written so far. */
-  const known = useRef({ text: start.notes, state: null as SimpleState | null, seen: new Set(start.state.own.map((o) => o.rev)) });
+  const known = useRef(firstKnown(start.notes, start.state));
   useEffect(() => {
-    const k = known.current, text = read(STATE_STORAGE);
-    const m = text === k.text ? null : merge(state, parseSimple(text), k.seen, on ? state.open : ui.mine);
-    const now = m?.state ?? state;
-    k.text = text;
-    if (state !== k.state || m?.news) write(STATE_STORAGE, k.text = JSON.stringify(now));
-    k.state = now;
-    for (const o of now.own) k.seen.add(o.rev);
-    if (now !== state) setSaved(now);
-    if (m?.renumbered.size) setUi((s) => renumber(s, m.renumbered));
+    const x = sync(known.current, read(STATE_STORAGE), on, state, ui);
+    known.current = x.known;
+    if (x.write !== null) write(STATE_STORAGE, x.write);
+    if (x.state !== state) setSaved(x.state);
+    if (x.renumbered.size) setUi((s) => renumber(s, x.renumbered));
   }, [state, heard]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Only as the engine itself is saved: at any other time the one saved may be another tab's.
+  useEffect(() => write(ABOUT_STORAGE, JSON.stringify(aboutLoaded(state))), [ui]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The mode as of now, for what finishes later than the render it was started in.
   const onNow = useRef(on);

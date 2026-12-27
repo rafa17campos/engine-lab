@@ -11,7 +11,7 @@ import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { asToday, EMPTY, experimentStatus, follow, isOwn, type Loaded, merge, ownToLoad, parseSimple, removeOwn, renumber, resume, type SimpleState, startsSimple, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
+import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, type Loaded, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, type SimpleState, startsSimple, sync, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
@@ -243,12 +243,12 @@ describe('opening the app again', () => {
   };
   /** As the app reads a saved engine. */
   const read = (s: Loaded): Loaded => ({ ...JSON.parse(JSON.stringify(s)), config: mergeConfig(PRESETS[s.presetId], JSON.parse(JSON.stringify(s.config))) });
-  const open = (mode: string | null, notes: SimpleState | object | null, s: Loaded) => resume({ mode, notes: notes && JSON.stringify(notes), engine: JSON.stringify(s) }, read(s));
+  const open = (mode: string | null, notes: SimpleState | object | null, s: Loaded, about: object | null = null) => resume({ mode, notes: notes && JSON.stringify(notes), about: about && JSON.stringify(about), engine: JSON.stringify(s) }, read(s));
   /** Notes taken by that earlier version, whose preset it was. */
   const noted = (s: Loaded, experiment: string | null = null, more: Partial<SimpleState> = {}): SimpleState => ({ ...EMPTY, stock: { print: JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras]), experiment }, ...more });
 
   it('starts with the first card for someone new', () => {
-    expect(resume({ mode: null, notes: null, engine: null }, originalEngine())).toMatchObject({ on: true, state: EMPTY, ui: originalEngine() });
+    expect(resume({ mode: null, notes: null, about: null, engine: null }, originalEngine())).toMatchObject({ on: true, state: EMPTY, ui: originalEngine() });
   });
 
   it('gives a card nobody touched as its preset is today, where it was', () => {
@@ -319,6 +319,23 @@ describe('opening the app again', () => {
     expect(track(simple.state, simple.ui).own).toMatchObject([{ old: true, stock: false }]);
   });
 
+  it('goes by what was noted with the engine saved, not by what another tab left in the notes', () => {
+    const x = EXPERIMENTS.vw_15etsi.find((e) => e.id === 'moreBoost')!;
+    const applied = { id: x.id, from: { rpm: 2000, throttle: 0.5 } }, theirs = noted(engine('yamaha_sr500'));
+    const old = before((e) => { e.turbo!.boost *= 1.4; }), about = aboutLoaded(noted(old, x.id, { applied }));
+    const s = open('simple', theirs, old, about);
+    expect(experimentStatus(s.ui, s.state.applied)).toBe('moved');
+    expect(track(s.state, s.ui)).toMatchObject({ own: [], applied });
+    // Of one saved before there were notes, the same.
+    const left = open('simple', theirs, before(), aboutLoaded({ ...EMPTY, old: noted(before()).stock!.print }));
+    expect(track(left.state, left.ui).own).toMatchObject([{ old: true }]);
+    // About another engine, or not to be read, the notes count.
+    for (const other of [aboutLoaded(theirs), {}, [], 'x', { stock: 3, applied: [], old: 1 }]) {
+      const n = open('simple', noted(old, x.id, { applied }), old, other as object);
+      expect(track(n.state, n.ui), JSON.stringify(other).slice(0, 40)).toMatchObject({ own: [], applied });
+    }
+  });
+
   it('brings a preset without a card kept as it comes up to date too', () => {
     const toyota = engine('toyota_1kr', (e) => { e.cylinders.bore += 0.001; });
     const s = open('simple', noted(toyota, null, { own: [{ id: 4, rev: 9, engine: toyota, stock: true, old: false }], open: 4 }), toyota);
@@ -373,27 +390,23 @@ describe('two tabs open at once', () => {
   const bores = (own: SimpleState['own']) => own.map((o) => Math.round(o.engine.config.cylinders.bore * 1000));
 
   /**
-   * A browser's storage and the tabs that share it, each doing what the hook does: `follow` or `track`
-   * on every render, and the notes brought together with those saved before they are written.
+   * A browser's storage and the tabs that share it, each doing what the hook and the app do: the notes
+   * up to date on every render, one step of `sync` after it, and the engine saved whenever it changes.
    */
   const browser = (saved: string | null = null) => {
-    let text = saved, writes = 0;
-    const tab = (first: Loaded, on = true) => {
-      let ui = first, notes: SimpleState = parseSimple(text), simple = on, known = text, last: SimpleState | null = null;
-      const seen = new Set(notes.own.map((o) => o.rev));
+    let text = saved, writes = 0, about: string | null = null, loaded: string | null = null;
+    const tab = (first: Loaded, on = true, start = parseSimple(text)) => {
+      let ui = first, notes: SimpleState = start, simple = on, known = firstKnown(text, notes), kept: Loaded | null = null, gone: Removed | null = null;
       const settle = () => {
         for (let i = 0; ; i++) {
           if (i > 9) throw new Error('never settles');
-          const state = simple ? track(notes, ui) : follow(notes, ui);
-          const m = text === known ? null : merge(state, parseSimple(text), seen, simple ? state.open : ui.mine);
-          const now = m?.state ?? state;
-          known = text;
-          if (state !== last || m?.news) { text = known = JSON.stringify(now); writes++; }
-          last = now;
-          for (const o of now.own) seen.add(o.rev);
-          if (m) ui = renumber(ui, m.renumbered);
-          if (notes === now) return;
-          notes = now;
+          const state = remember(simple, notes, ui), x = sync(known, text, simple, state, ui);
+          known = x.known;
+          if (x.write !== null) { text = x.write; writes++; }
+          if (ui !== kept) { kept = ui; loaded = JSON.stringify(ui); about = JSON.stringify(aboutLoaded(state)); }
+          ui = renumber(ui, x.renumbered);
+          if (notes === x.state && ui === kept) return;
+          notes = x.state;
         }
       };
       const act = (f: () => void) => { f(); settle(); };
@@ -406,13 +419,19 @@ describe('two tabs open at once', () => {
         edit: (mm: number) => act(() => { ui = changed(ui, param('bore'), mm); }),
         move: (rpm: number) => act(() => { ui = changed(ui, param('rpm'), rpm); }),
         complete: () => act(() => { ui = toComplete(notes, ui); simple = false; }),
-        remove: (mm: number) => act(() => { const x = removeOwn(notes, notes.own.find((o) => Math.round(o.engine.config.cylinders.bore * 1000) === mm)!.id)!; notes = x.state; if (x.removed.instead) ui = x.removed.instead; }),
+        remove: (mm: number) => act(() => { const x = removeOwn(notes, notes.own.find((o) => Math.round(o.engine.config.cylinders.bore * 1000) === mm)!.id)!; gone = x.removed; notes = x.state; if (gone.instead) ui = gone.instead; }),
+        undo: () => act(() => { const x = undoRemove(notes, gone!, ui); notes = x.state; ui = x.ui; }),
+        /** An experiment on the preset loaded. */
+        run: (id: string) => act(() => { notes = { ...notes, applied: { id, from: ui.config.operating } }; ui = experimentAfter(ui.presetId, EXPERIMENTS[ui.presetId].find((e) => e.id === id)!); }),
+        experiment: () => experimentStatus(ui, notes.applied),
         list: () => bores(notes.own),
         ui: () => ui,
         shown: () => Math.round(ui.config.cylinders.bore * 1000),
       };
     };
-    return { tab, saved: () => bores(parseSimple(text).own).sort((a, b) => a - b), ids: () => parseSimple(text).own.map((o) => o.id), writes: () => writes };
+    /** One opened with what is saved: the engine and the notes of whichever tab wrote each last. */
+    const reload = () => { const s = resume({ mode: 'simple', notes: text, about, engine: loaded }, JSON.parse(loaded!)); return tab(s.ui, true, s.state); };
+    return { tab, reload, saved: () => bores(parseSimple(text).own).sort((a, b) => a - b), ids: () => parseSimple(text).own.map((o) => o.id), writes: () => writes };
   };
   /** Lets both hear of what the other writes until neither has anything to add. */
   const talk = (b: ReturnType<typeof browser>, ...tabs: { hear: () => void }[]) => {
@@ -526,6 +545,36 @@ describe('two tabs open at once', () => {
     talk(b, one, two, c);
     expect(b.saved()).toEqual([96]);
     expect(one.shown()).toBe(96);
+  });
+
+  it('knows its experiment when opened again, whatever the other has written since', () => {
+    const b = browser(), one = b.tab(originalEngine('vw_15etsi')), two = b.tab(bore(95));
+    one.run('noTurbo');
+    // No engine of its own saved after it, only the list.
+    two.remove(95);
+    two.load(bore(97));
+    talk(b, one, two);
+    one.move(3000);
+    two.remove(97);
+    one.move(3500);
+    const again = b.reload();
+    expect(again.ui().presetId).toBe('vw_15etsi');
+    expect(again.experiment()).toBe('moved');
+    expect(again.list()).toEqual([]);
+  });
+
+  it('puts back an engine removed only once, though the other had it on its screen', () => {
+    const b = browser(), one = b.tab(bore(95)), two = b.tab(originalEngine('yamaha_sr500'));
+    two.pick(95);
+    one.remove(95);
+    talk(b, one, two);
+    // It stays for the other, which has it on its screen.
+    expect(b.saved()).toEqual([95]);
+    one.undo();
+    talk(b, one, two);
+    expect(b.saved()).toEqual([95]);
+    expect([one.shown(), two.shown()]).toEqual([95, 95]);
+    expect(one.list()).toEqual([95]);
   });
 
   it('writes nothing for what it only hears of, and agrees on the order', () => {
