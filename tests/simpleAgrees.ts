@@ -24,9 +24,9 @@ export function contradictions(e: EngineConfig, r: CycleResult): string[] {
     ['clean, with smoke', says('dieselLimit', 'dieselLean') && finds('smoke')],
     ['smoke nobody finds', says('dieselSmoke') && !finds('smoke')],
     ['knock nobody finds', says('knock', 'knockEdge') && !finds('knock', 'knockLimit', 'knockEdge')],
-    // The diagnosis can call any knock `knock`, held at its edge or not: the sentence that goes with it is either.
     ['knock it does not tell', finds('knock', 'knockLimit', 'knockEdge') && !says('knock', 'knockEdge') && !brakes && !stuck],
-    ['knock at the edge, past all its retard', says('knockEdge') && finds('knockLimit')],
+    ['knock at the edge, that goes on', says('knockEdge') && finds('knock', 'knockLimit')],
+    ['knock that goes on, at the edge', says('knock') && finds('knockEdge')],
   ];
   return wrong.filter(([, is]) => is).map(([what]) => `${what}: says ${said.join(', ')}; finds ${found.map((d) => d.id).join(', ')}`);
 }

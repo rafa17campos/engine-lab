@@ -1,6 +1,5 @@
 import type { EngineConfig } from '../../core/config';
-import { type Diagnostic, diagnoseGeometry, diagnoseResult } from '../../core/diagnostics';
-import { KNOCK } from '../../core/ecu';
+import { type Diagnostic, diagnoseGeometry, diagnoseResult, knockAtEdge } from '../../core/diagnostics';
 import type { CycleResult } from '../../core/simulator';
 
 /** All there is to say of an engine: keys under `simple.now`. */
@@ -99,11 +98,7 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   const held = r.ecu?.knockRetard ?? 0;
   const limit = e.ecu?.enabled ? e.ecu.revLimit : Infinity;
   const own = (r.energy.friction + Math.max(r.energy.pumping, 0)) / r.energy.fuel;
-  // Knock control settles at the edge, where a cycle can still knock (one that has not settled is told
-  // above). With no more spark to hold back, without that control, or with no spark map for it to act
-  // on, which leaves the retard at 0, the knock goes on and on.
-  const controlled = r.converged && r.ecu?.spark !== undefined && !!e.ecu?.knockControl && held < KNOCK.maxRetard - 0.5;
-  if (pulls && r.knock.occurs) out.push({ id: controlled ? 'knockEdge' : 'knock' });
+  if (pulls && r.knock.occurs) out.push({ id: knockAtEdge(e, r) ? 'knockEdge' : 'knock' });
   else if (r.rpm >= 0.95 * limit) out.push({ id: 'limiter', values: { limit } });
   else if (pulls && held >= HELD_BACK && !wrong.some((d) => d.severity === 'damage')) out.push({ id: 'knockHeld', values: { degrees: held } });
   else if (pulls && r.brakeEfficiency >= BARELY && own >= 0.1) out.push({ id: 'friction', values: { litres: 10 * own } });
