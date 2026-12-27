@@ -19,6 +19,7 @@ const minSec = (sec: number) => { const r = Math.round(sec); return `${Math.floo
 import { loadMap, saveMap } from './mapCache';
 import { RoadSound } from './roadSound';
 import { EngineSound, SoundPoint } from './sound';
+import { keepSoundPoints, keptSoundPoints } from './live/soundPoints';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
 import { LearnProgress } from './progress';
@@ -116,7 +117,6 @@ type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; tot
 function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: RoadResult | undefined) {
   const [state, setState] = useState<ListenState>({ status: 'idle' });
   const engine = useRef<EngineSound | null>(null);
-  const points = useRef<{ key: string; points: SoundPoint[] } | null>(null);
   const current = useRef<RoadSound | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,7 +142,8 @@ function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: Ro
     const map = road.map;
     if (!r || !map || road.status !== 'ready') return;
     setError(null);
-    if (points.current?.key === road.mapKeyNow) { start(points.current.points, from); return; }
+    const kept = keptSoundPoints(road.mapKeyNow);
+    if (kept) { start(kept, from); return; }
     engine.current?.stopStream();
     const rpms = [...new Set(map.rpms)].sort((a, b) => a - b);
     const got: SoundPoint[] = [];
@@ -153,7 +154,7 @@ function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: Ro
       () => {
         if (!got.length) { setState({ status: 'idle' }); return; }
         got.sort((a, b) => a.rpm - b.rpm);
-        points.current = { key: road.mapKeyNow, points: got };
+        keepSoundPoints(road.mapKeyNow, got);
         start(got, from);
       },
       (msg) => { setError(msg); setState({ status: 'idle' }); },

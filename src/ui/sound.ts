@@ -28,23 +28,23 @@ import { CycleResult } from '../core/simulator';
  */
 
 /** Pipe after the primaries (collector and tail), m. */
-const TAIL_LENGTH = 0.5;
+export const TAIL_LENGTH = 0.5;
 /** Primary pipe used when the engine has no exhaust runners, m (the simulator's default). */
-const DEFAULT_PRIMARY_DIAMETER = 0.035;
-const DEFAULT_PRIMARY_LENGTH = 0.3;
-const GAMMA_EXHAUST = 1.33;
-const R_GAS = 287;
+export const DEFAULT_PRIMARY_DIAMETER = 0.035;
+export const DEFAULT_PRIMARY_LENGTH = 0.3;
+export const GAMMA_EXHAUST = 1.33;
+export const R_GAS = 287;
 /** Combustion variability: pulse-to-pulse (random) and cylinder-to-cylinder (fixed) shares. */
-const PULSE_VARIATION = 0.06;
-const CYLINDER_BIAS = 0.03;
+export const PULSE_VARIATION = 0.06;
+export const CYLINDER_BIAS = 0.03;
 /** Turbine: share of the pulsating flow it lets through (about −8 dB) and housing smoothing, Hz. */
-const TURBINE_TRANSMISSION = 0.4;
-const TURBINE_CUTOFF = 900;
+export const TURBINE_TRANSMISSION = 0.4;
+export const TURBINE_CUTOFF = 900;
 /** Compressor whistle: level per bar of boost (relative to the exhaust RMS), full blades. */
-const WHISTLE_PER_BAR = 0.05;
-const COMPRESSOR_BLADES = 6;
+export const WHISTLE_PER_BAR = 0.05;
+export const COMPRESSOR_BLADES = 6;
 /** Exhaust pulse of a cylinder whose fuel the rev limiter cut: only compressed air blows down. */
-const MOTORING_PULSE = 0.2;
+export const MOTORING_PULSE = 0.2;
 /** Internal oversampling, so steep fronts and high firing frequencies keep their shape. */
 const OVERSAMPLE = 2;
 /** Steady sound: buffer length looped, s (long enough that its repetition is not heard). */
@@ -83,7 +83,7 @@ function rms(v: ArrayLike<number>): number {
 }
 
 /** Deterministic hash of (a, b) to -1..1: the same pulse always gets the same variation. */
-function hash(a: number, b: number): number {
+export function hash(a: number, b: number): number {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
   h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
   return ((h >>> 0) / 4294967296) * 2 - 1;
@@ -391,6 +391,18 @@ export interface PullPosition {
   phase: 'hold' | 'sweep' | 'limiter' | 'lift';
 }
 
+/** Volume everything is played at, after the limiter. */
+export const MASTER_GAIN = 0.35;
+
+/** Soft limiter: steep fronts would otherwise clip. */
+export function softLimiter(ctx: BaseAudioContext): WaveShaperNode {
+  const shaper = ctx.createWaveShaper();
+  const curve = new Float32Array(1025);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) * 2 - 1) * 2) / Math.tanh(2);
+  shaper.curve = curve;
+  return shaper;
+}
+
 export class EngineSound {
   private ctx: AudioContext | null = null;
   private shaper: WaveShaperNode | null = null;
@@ -414,11 +426,7 @@ export class EngineSound {
   private ensure(): AudioContext {
     if (!this.ctx) {
       this.ctx = new AudioContext();
-      // Soft limiter: steep fronts would otherwise clip.
-      this.shaper = this.ctx.createWaveShaper();
-      const curve = new Float32Array(1025);
-      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) * 2 - 1) * 2) / Math.tanh(2);
-      this.shaper.curve = curve;
+      this.shaper = softLimiter(this.ctx);
       this.gain = this.ctx.createGain();
       this.gain.gain.value = 0;
       this.shaper.connect(this.gain).connect(this.ctx.destination);
@@ -454,7 +462,7 @@ export class EngineSound {
     this.source = src;
     if (onEnd) src.onended = onEnd;
     this.gain!.gain.cancelScheduledValues(now);
-    this.gain!.gain.setTargetAtTime(0.35, now, 0.04);
+    this.gain!.gain.setTargetAtTime(MASTER_GAIN, now, 0.04);
   }
 
   /** Loop a steady operating point (or swap to a new one). */
@@ -548,7 +556,7 @@ export class EngineSound {
       }
     };
     this.gain!.gain.cancelScheduledValues(ctx.currentTime);
-    this.gain!.gain.setTargetAtTime(0.35, ctx.currentTime, 0.04);
+    this.gain!.gain.setTargetAtTime(MASTER_GAIN, ctx.currentTime, 0.04);
     fill();
     st.timer = window.setInterval(fill, 200);
   }
@@ -568,6 +576,11 @@ export class EngineSound {
     const now = this.ctx?.currentTime ?? 0;
     this.gain?.gain.setTargetAtTime(0, now, 0.03);
     for (const src of st.sources) { src.onended = null; try { src.stop(now + 0.15); } catch { /* not started */ } }
+  }
+
+  /** Silent for as long as something else is heard (real-time driving), then as it was. */
+  hush(on: boolean) {
+    if (on) void this.ctx?.suspend(); else if (this.ctx?.state === 'suspended') void this.ctx.resume();
   }
 
   stopPull() {
