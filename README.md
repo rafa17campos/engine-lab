@@ -884,7 +884,7 @@ passed, so the result does not depend on the screen's frame rate.
   slower); past half of real time it gives up its oversampling, and past 70 % for four seconds in a row it turns itself off, says so
   and can be tried again. From the pedal to a
   louder engine, 13 to 50 ms plus the 40 ms of the sound output; the diesel, whose air does not
-  change with the pedal, 0.13 s.
+  change with the pedal, 0.13 s, and the SR500 at low speed up to 0.11 s, as its next pulse may be that far off.
 - **Drawing.** Outside React, on canvases, and the engine's own animation, which draws the whole page again
   every frame, waits meanwhile: some 0.4 ms of script a frame (4.6 with that animation, not driving) at 60 frames a second,
   and 53 to 57 of them on a processor four times slower.
