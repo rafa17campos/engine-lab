@@ -155,13 +155,13 @@ const REMEDIES: Record<string, Remedy> = {
       return edit(e, (c) => { setFullPedalLambda(c, to); return { from, to }; });
     },
   },
-  // Without knock control nothing pulls the spark back: less advance is the remedy.
+  // Without knock control, or without the spark map it works on, nothing pulls the spark back: less advance is the remedy.
   lessAdvance: {
     for: ['knock', 'pressure', 'pressureHigh'],
     apply: (e) => {
       if (isDiesel(e)) return null;
       const ecu = e.ecu?.enabled ? e.ecu : undefined;
-      if (ecu?.knockControl) return null;
+      if (ecu?.knockControl && ecu.spark) return null;
       return edit(e, (c) => {
         const m = c.ecu?.enabled ? c.ecu.spark : undefined;
         if (m) m.z = m.z.map((row) => row.map((v) => v - 4));

@@ -4,7 +4,7 @@ import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
 import { Assessment, hasProblems, Points, repair, RepairStep } from '../core/repair';
-import { num } from './format';
+import { figures, num } from './format';
 import type { useSimulation } from './useSimulation';
 
 interface RepairRun {
@@ -86,7 +86,6 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
   const { t } = useTranslation();
   const run = rep.run;
   const problem = (id: string) => t(`repair.problem.${id}`, { defaultValue: t(`diag.items.${id}`, { defaultValue: id }) });
-  const fmt = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
   const state = (a: Assessment) => {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
@@ -112,7 +111,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
           {run.steps.map((s, i) => (
             <li key={i}>
               <div className="repair-change">
-                <strong>{t(`repair.remedy.${s.remedy}.name`, fmt(s.values))}</strong>
+                <strong>{t(`repair.remedy.${s.remedy}.name`, figures(s.values))}</strong>
                 <span className="hint"> · {t('repair.for', { list: s.targets.map(problem).join(', ') })}</span>
               </div>
               <p className="hint">{t(`repair.remedy.${s.remedy}.why`)}</p>

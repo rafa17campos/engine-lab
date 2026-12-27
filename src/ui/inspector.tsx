@@ -5,7 +5,7 @@ import { Diagnostic, Severity } from '../core/diagnostics';
 import { CylinderGeometry, wrapCycle } from '../core/geometry';
 import { CycleResult } from '../core/simulator';
 import { strokeOf } from './EngineView';
-import { deg, num, tempBoth } from './format';
+import { deg, figures, num, tempBoth } from './format';
 
 /** Trace index (1 sample per degree from -180) for a crank angle. */
 export const indexOfAngle = (deg: number) => Math.min(Math.max(Math.round(wrapCycle(deg)) + 180, 0), 719);
@@ -216,7 +216,6 @@ export function SeverityIcon({ severity }: { severity: Severity | 'ok' }) {
 export function DiagnosticsPanel({ items }: { items: Diagnostic[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const fmt = (v: Record<string, number> = {}) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
   if (!items.length) {
     return (
       <div className="diag-slot ok" role="status">
@@ -233,7 +232,7 @@ export function DiagnosticsPanel({ items }: { items: Diagnostic[] }) {
             <span className="diag-line">
               <SeverityIcon severity={d.severity} />
               <span className="diag-severity">{t(`diag.severity.${d.severity}`)}</span>
-              <span className="diag-text">{t(`diag.items.${d.id}`, fmt(d.values))}</span>
+              <span className="diag-text">{t(`diag.items.${d.id}`, figures(d.values))}</span>
             </span>
             {(open || items.length === 1) && t(`diag.fix.${d.id}`, { defaultValue: '' }) && <Fix id={d.id} />}
           </li>
