@@ -4,6 +4,7 @@ import type { EngineConfig } from '../../core/config';
 import type { Vehicle } from '../../core/drive';
 import type { EngineMap } from '../../core/engineMap';
 import { advanceLive, askGear, liveModel, LiveState, startLive } from '../../core/liveDrive';
+import { performanceSheet } from '../../core/performance';
 import { FUELS } from '../../core/thermo/fuels';
 import { num } from '../format';
 import { mapHash } from '../mapCache';
@@ -60,7 +61,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   const charts = useRef<HTMLCanvasElement>(null);
   const state = useRef<LiveState>(startLive(model));
   const colors = useRef<ScreenColors | null>(null);
-  const history = useMemo(() => new History(turbo ? 6 : 5), [turbo]);
+  /** Engine speed, road speed, torque, both pedals and boost. */
+  const history = useMemo(() => new History(6), []);
   /** What each pedal is asked for: by a finger (0 to 1) or the keys held; and where it is. */
   const pedals = useRef({ gas: 0, brake: 0, finger: {} as Partial<Record<Pedal, { id: number; at: number }>>, keys: new Set<string>() });
   const audio = useRef<LiveAudio | null>(null);
@@ -71,10 +73,9 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   const strips = useMemo<Strip[]>(() => {
     const full = map.points.map((row) => row[row.length - 1]);
     const round = (x: number, by: number) => Math.ceil(x / by) * by;
-    const G = vehicle.gears;
     return [
       { label: t('live.charts.rpm'), unit: 'rpm', digits: 0, lo: 0, hi: round(model.revLimit * 1.04, 500), lines: [{ kind: 0, color: 'line' }] },
-      { label: t('live.charts.speed'), unit: 'km/h', digits: 0, lo: 0, hi: Math.min(round(((model.revLimit * Math.PI) / 30) * (vehicle.wheelRadius / G[G.length - 1]) * 3.6, 50), 400), lines: [{ kind: 1, color: 'line' }] },
+      { label: t('live.charts.speed'), unit: 'km/h', digits: 0, lo: 0, hi: Math.max(round(performanceSheet(engine, map, vehicle).topSpeed.speed * 3.6, 20), 100), lines: [{ kind: 1, color: 'line' }] },
       { label: t('live.charts.torque'), unit: 'N·m', digits: 0, lo: -round(-Math.min(...map.motoring), 10), hi: round(Math.max(...full.map((p) => p.torque)), 10), lines: [{ kind: 2, color: 'line' }] },
       ...(turbo ? [{ label: t('live.charts.boost'), unit: 'bar', digits: 1, lo: 0, hi: round(Math.max(...full.map((p) => p.boost)) / 1e5, 0.5), lines: [{ kind: 5, color: 'line' as const }] }] : []),
       { label: t('live.charts.pedals'), unit: '%', digits: 0, lo: 0, hi: 100, lines: [{ kind: 3, color: 'line' }, { kind: 4, color: 'second' }] },

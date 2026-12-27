@@ -897,7 +897,7 @@ Speeds, times and fuel come out close because the settled engine is the map; the
 differences are mostly a matter of when. What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
-  the mixture (and, in the diesel, the air), so real time answers some 0.05 to 0.2 s sooner. It
+  the mixture (and, in the diesel, the air), so real time answers some 0.05 to 0.3 s sooner. It
   shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is why the Formula 1 cars are up to 4 % faster here.
