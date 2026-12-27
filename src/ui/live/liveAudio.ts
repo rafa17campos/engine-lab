@@ -30,7 +30,12 @@ export class LiveAudio {
   open(): Promise<boolean> {
     window.clearTimeout(this.pausing);
     this.wanted = true;
-    this.opening ??= this.make();
+    if (!this.opening) {
+      const opening = this.make();
+      this.opening = opening;
+      // One that failed is not kept: the next time it is tried again.
+      void opening.then((ok) => { if (!ok && this.opening === opening) this.opening = null; });
+    }
     void this.ctx?.resume();
     return this.opening;
   }
