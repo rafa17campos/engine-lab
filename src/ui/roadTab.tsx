@@ -27,8 +27,11 @@ const C1 = 'var(--series-1)', C2 = 'var(--series-2)';
 
 type MapStatus = 'checking' | 'none' | 'ready' | 'stale' | 'learning';
 
-/** Route, vehicle, learned map and result live in the app, so they survive switching tabs. */
-export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, config: EngineConfig) {
+/**
+ * Route, vehicle, learned map and result live in the app, so they survive switching tabs. `idle`: nobody
+ * is going to look (the simple mode), so no map is fetched and no route driven until it ends.
+ */
+export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, config: EngineConfig, idle = false) {
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
   const [route, setRoute] = useState<RouteSpec>(DEFAULT_ROUTE);
   const [map, setMap] = useState<EngineMap | null>(null);
@@ -46,7 +49,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
 
   // A map for this engine: already in hand, kept in the browser, or shipped with the site.
   useEffect(() => {
-    if (map?.key === key) return;
+    if (idle || map?.key === key) return;
     let live = true;
     setChecking(true);
     loadMap(key).then((m) => {
@@ -55,7 +58,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
       setChecking(false);
     });
     return () => { live = false; };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, idle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const learning = sim.learn.busy;
   const status: MapStatus = learning ? 'learning' : map?.key === key ? 'ready' : checking ? 'checking' : map ? 'stale' : 'none';

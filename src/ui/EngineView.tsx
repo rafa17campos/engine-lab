@@ -35,6 +35,8 @@ interface Props {
   expanded?: boolean;
   /** Where to show the whole-engine drawing on a wide window, instead of under the cutaway. */
   blockSlot?: HTMLElement | null;
+  /** Only the cutaway, without its readings and the whole engine under it (the simple mode). */
+  drawingOnly?: boolean;
 }
 
 /**
@@ -123,7 +125,7 @@ function flowSummary(trace: CycleTrace) {
 /** Drawing proportions, in bores. */
 const HEAD = 0.98, PIN = 0.3, PISTON = 0.58;
 
-export function EngineView({ config, trace, index: crankIndex, sparkAngle, diesel, knock, ecu, onPickAngle, rpm, expanded, blockSlot }: Props) {
+export function EngineView({ config, trace, index: crankIndex, sparkAngle, diesel, knock, ecu, onPickAngle, rpm, expanded, blockSlot, drawingOnly }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLCanvasElement>(null);
   // The cylinder in the big drawing: any of them, each a firing offset after cylinder 1.
@@ -808,9 +810,11 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
   const i = Math.min(index, last);
   const theta = trace.theta[i];
   const stroke = t(`strokes.${strokeOf(theta)}`);
+  const drawing = <canvas ref={ref} className="stage" role="img" aria-label={t('anim.canvas', { stroke: t(`strokes.${strokeOf(theta)}`), angle: deg(theta) })} />;
+  if (drawingOnly) return <div className="engine-view">{drawing}</div>;
   return (
     <div className="engine-view">
-      <canvas ref={ref} className="stage" role="img" aria-label={t('anim.canvas', { stroke: t(`strokes.${strokeOf(theta)}`), angle: deg(theta) })} />
+      {drawing}
       <div className="engine-readout">
         <span className="stroke-name">{n > 1 ? `${t('anim.cylinderShort', { n: shown + 1 })} · ${stroke}` : stroke}</span>
         <span>{deg(theta)}</span>

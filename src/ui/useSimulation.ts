@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getPrecision, isQuick, usePrecision } from './precision';
+import { isQuick, usePrecision } from './precision';
 import { EngineConfig } from '../core/config';
 import { LadderStep } from '../core/ideal';
 import { CycleResult, SettleLog } from '../core/simulator';
@@ -276,12 +276,11 @@ export function useSimulation() {
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
-  const referenceFor = (config: EngineConfig): CycleResult | undefined => references[`${precision} ${JSON.stringify(config)}`];
+  /** `quick` as in `runPoint`: the app's mode unless told otherwise. */
+  const referenceFor = (config: EngineConfig, quick = precision === 'quick'): CycleResult | undefined => references[`${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`];
   const runReference = useCallback(
-    (config: EngineConfig) => {
-      const mode = getPrecision();
-      const quick = mode === 'quick';
-      const key = `${mode} ${JSON.stringify(config)}`;
+    (config: EngineConfig, quick = isQuick()) => {
+      const key = `${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`;
       reference.run({ kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
       });
