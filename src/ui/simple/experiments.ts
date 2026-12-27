@@ -13,6 +13,8 @@ export interface Experiment {
   to?: Point;
   /** What is changed on the engine. */
   change?: (s: UiState) => void;
+  /** Another speed its text sends to, with the change on. */
+  next?: number;
   /** The figure to look at. */
   watch: 'force' | 'power' | 'fuel';
 }
@@ -45,7 +47,7 @@ export const EXPERIMENTS: Record<string, Experiment[]> = {
     { id: 'rev', at: full(3000), to: full(6500), watch: 'power' },
     { id: 'barely', at: full(3000), to: { rpm: 3000, throttle: 0.1 }, watch: 'fuel' },
     { id: 'lowCompression', at: full(3000), change: set({ compressionRatio: 9 }), watch: 'fuel' },
-    { id: 'raceCams', at: full(2000), change: set({ intakeOpen: 40, intakeClose: 80, exhaustOpen: 75, exhaustClose: 40 }), watch: 'force' },
+    { id: 'raceCams', at: full(2000), change: set({ intakeOpen: 40, intakeClose: 80, exhaustOpen: 75, exhaustClose: 40 }), next: 6500, watch: 'force' },
     { id: 'altitude', at: full(3000), change: set({ altitude: 3000 }), watch: 'force' },
   ],
   vw_15etsi: [
@@ -64,7 +66,7 @@ export const EXPERIMENTS: Record<string, Experiment[]> = {
   ],
   cosworth_ca2006: [
     { id: 'slow', at: full(17000), to: full(6000), watch: 'power' },
-    { id: 'roadCams', at: full(19000), change: set({ intakeOpen: 5, intakeClose: 40, exhaustOpen: 40, exhaustClose: 5 }), watch: 'power' },
+    { id: 'roadCams', at: full(19000), change: set({ intakeOpen: 5, intakeClose: 40, exhaustOpen: 40, exhaustClose: 5 }), next: 8000, watch: 'power' },
     { id: 'altitude', text: 'mexico', at: full(17000), change: set({ altitude: 2200 }), watch: 'power' },
     { id: 'premium', text: 'pumpFuel', at: full(17000), change: set({ octane: 95 }), watch: 'power' },
   ],

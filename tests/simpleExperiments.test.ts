@@ -5,12 +5,19 @@ import { POINT_MAX_CYCLES } from '../src/core/settling';
 import type { CycleResult } from '../src/core/simulator';
 import { effectiveConfig, type UiState } from '../src/ui/params';
 import { experimentAfter, experimentBefore, EXPERIMENTS } from '../src/ui/simple/experiments';
+import { explain } from '../src/ui/simple/explain';
 import { figures } from '../src/ui/simple/figures';
+import { contradictions } from './simpleAgrees';
 
 /** As the simple mode computes them, and settled: figures on the way there would prove nothing. */
 const run = (s: UiState): CycleResult => {
   const r = withQuick(true, () => runPoint(effectiveConfig(s), { trace: false, maxCycles: POINT_MAX_CYCLES })).result;
-  expect.soft(r.converged, `${s.presetId} ${JSON.stringify(s.config.operating)}`).toBe(true);
+  const what = `${s.presetId} ${JSON.stringify(s.config.operating)}`;
+  expect.soft(r.converged, what).toBe(true);
+  // What the screen says of it, beside the experiment's own text.
+  const e = effectiveConfig(s), said = explain(e, r).map((x) => x.id);
+  for (const id of ['broken', 'knock', 'rough', 'diluted', 'braking'] as const) expect.soft(said, what).not.toContain(id);
+  expect.soft(contradictions(e, r), what).toEqual([]);
   return r;
 };
 
@@ -48,9 +55,9 @@ const CLAIMS: Record<string, (b: CycleResult, a: CycleResult) => void> = {
 };
 
 /** What a text invites to look at next, at another speed: before and after, there. */
-const NEXT: Record<string, { rpm: number; holds: (b: CycleResult, a: CycleResult) => void }> = {
-  raceCams: { rpm: 6500, holds: (b, a) => expect.soft(force(b, a)).toBeGreaterThan(0.98) },
-  roadCams: { rpm: 8000, holds: (b, a) => expect.soft(force(b, a)).toBeGreaterThan(2) },
+const NEXT: Record<string, (b: CycleResult, a: CycleResult) => void> = {
+  raceCams: (b, a) => expect.soft(force(b, a)).toBeGreaterThan(0.98),
+  roadCams: (b, a) => expect.soft(force(b, a)).toBeGreaterThan(2),
 };
 
 describe('the simple mode\'s experiments do what their texts say', () => {
@@ -60,12 +67,11 @@ describe('the simple mode\'s experiments do what their texts say', () => {
         const text = x.text ?? x.id;
         const b = run(experimentBefore(id, x)), a = run(experimentAfter(id, x));
         CLAIMS[text](b, a);
-        const next = NEXT[text];
-        if (!next) continue;
-        const there = { rpm: next.rpm, throttle: 1 }, after = experimentAfter(id, x);
+        if (!x.next) continue;
+        const there = { rpm: x.next, throttle: 1 }, after = experimentAfter(id, x);
         after.config.operating = there;
         const b2 = run(experimentBefore(id, x, there)), a2 = run(after);
-        next.holds(b2, a2);
+        NEXT[text](b2, a2);
       }
     });
   }

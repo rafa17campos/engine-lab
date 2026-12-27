@@ -1,10 +1,19 @@
 import type { EngineConfig } from '../../core/config';
 import { type Diagnostic, diagnoseGeometry, diagnoseResult } from '../../core/diagnostics';
+import { KNOCK } from '../../core/ecu';
 import type { CycleResult } from '../../core/simulator';
 
-/** A sentence about the engine: a key under `simple.now` and the figures in it. */
+/** All there is to say of an engine: keys under `simple.now`. */
+export const SENTENCES = [
+  'broken', 'unsettled', 'rough', 'diluted', 'braking', 'brakingDiesel', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen',
+  'turboWaiting', 'turbo', 'turboDiesel', 'turboShort', 'turboNone', 'turboChoked', 'turboRestricted', 'dieselLean', 'dieselLimit', 'dieselSmoke',
+  'knock', 'knockEdge', 'knockHeld', 'limiter', 'friction', 'pace',
+] as const;
+export type SentenceId = (typeof SENTENCES)[number];
+
+/** A sentence about the engine and the figures in it. */
 export interface Sentence {
-  id: string;
+  id: SentenceId;
   values?: Record<string, number>;
 }
 
@@ -27,10 +36,13 @@ const AT_SMOKE_LIMIT = 1.04;
 const ALL_THE_FUEL = 0.9;
 /** Spark held back by knock control, degrees, from which it is worth a word. */
 const HELD_BACK = 3;
-/** Stalls that only mean too little pedal to pull, when it does not pull. */
+/** Stalls that only mean too little pedal, while there is more to press. */
 const JUST_BRAKING = new Set(['negativeTorque', 'negativeTorqueDiesel', 'tooDiluted']);
-/** Share of the fuel burned in time below which the engine cannot be said to burn it at all. */
-const HARDLY_FIRES = 0.1;
+/**
+ * Share of the fuel burned in time below which the engine cannot be said to burn it at all. An engine
+ * that works never gets near it: on the cards, with the pedal released, it stays above 0.35.
+ */
+export const HARDLY_FIRES = 0.1;
 /** And how far down the pedal is when it has no more to give. */
 const FLOORED = 0.9;
 
@@ -46,22 +58,25 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   const inside = r.meanIntakePressure / e.ambient.pressure;
   const pedal = r.throttle;
   const choked = inside < CHOKED && pedal < FLOORED;
-  // Neither is the fire it is left with so slow that the exhaust valve cuts it short, while there is one.
-  const braking = (id: string) => !pulls && (JUST_BRAKING.has(id) || (id === 'misfire' && choked && r.burnedAtExhaustOpen > HARDLY_FIRES));
+  // With the pedal nearly shut the little that gets in burns so slowly that the exhaust valve cuts it short.
+  const slowFire = choked && r.burnedAtExhaustOpen > HARDLY_FIRES;
+  const braking = (id: string) => !pulls && pedal < FLOORED && (JUST_BRAKING.has(id) || (id === 'misfire' && slowFire));
   const stalls = (list: Diagnostic[]) => list.filter((d) => d.severity === 'stall' && !braking(d.id));
   if (stalls(geometry).length || wrong.some((d) => d.severity === 'impossible')) return [{ id: 'broken' }];
   // Stopped before it settled (a turbo still speeding up, say): what it is like on the way says nothing.
   if (!r.converged) return [{ id: 'unsettled' }];
-  if (stalls(wrong).some((d) => d.id !== 'tooDiluted')) return [{ id: 'broken' }];
+  if (stalls(wrong).some((d) => !(d.id === 'tooDiluted' || (d.id === 'misfire' && slowFire)))) return [{ id: 'broken' }];
 
   const out: Sentence[] = [];
+  // Still pulling, but only just: from here down to where it brakes it goes by jerks.
   if (stalls(wrong).length) return [{ id: choked ? 'rough' : 'diluted', values: { burned: 100 * r.residualFraction } }];
   const boost = r.turbo?.boost ?? 0, asked = r.turbo?.target ?? 0;
 
   if (!pulls) out.push({ id: r.diesel ? 'brakingDiesel' : 'braking' });
   else if (r.diesel) {
     const lambda = Math.min(r.emissions.lambda, r.diesel.trappedLambda ?? Infinity);
-    out.push(pedal >= ALL_THE_FUEL && lambda * (r.ecu?.phi ?? e.fuel.equivalenceRatio) < AT_SMOKE_LIMIT ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
+    if (found('smoke')) out.push({ id: 'dieselSmoke' });
+    else out.push(pedal >= ALL_THE_FUEL && lambda * (r.ecu?.phi ?? e.fuel.equivalenceRatio) < AT_SMOKE_LIMIT ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
   } else if (r.brakeEfficiency < BARELY) out.push({ id: 'barely' });
   else if (asked <= SOME_BOOST) {
     if (choked) out.push({ id: 'choked', values: { inside: 100 * inside } });
@@ -81,7 +96,11 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   const held = r.ecu?.knockRetard ?? 0;
   const limit = e.ecu?.enabled ? e.ecu.revLimit : Infinity;
   const own = (r.energy.friction + Math.max(r.energy.pumping, 0)) / r.energy.fuel;
-  if (pulls && r.knock.occurs) out.push({ id: 'knock' });
+  // Knock control settles at the edge, where a cycle can still knock (one that has not settled is told
+  // above). With no more spark to hold back, without that control, or with no spark map for it to act
+  // on, which leaves the retard at 0, the knock goes on and on.
+  const controlled = r.converged && r.ecu?.spark !== undefined && !!e.ecu?.knockControl && held < KNOCK.maxRetard - 0.5;
+  if (pulls && r.knock.occurs) out.push({ id: controlled ? 'knockEdge' : 'knock' });
   else if (r.rpm >= 0.95 * limit) out.push({ id: 'limiter', values: { limit } });
   else if (pulls && held >= HELD_BACK && !wrong.some((d) => d.severity === 'damage')) out.push({ id: 'knockHeld', values: { degrees: held } });
   else if (pulls && r.brakeEfficiency >= BARELY && own >= 0.1) out.push({ id: 'friction', values: { litres: 10 * own } });

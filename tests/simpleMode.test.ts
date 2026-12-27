@@ -9,7 +9,7 @@ import { changed, designed, repaired, withEcu } from '../src/ui/edits';
 import { effectiveConfig, PARAMS } from '../src/ui/params';
 import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
-import { explain } from '../src/ui/simple/explain';
+import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
 import { asToday, EMPTY, experimentStatus, follow, isOwn, type Loaded, merge, ownToLoad, parseSimple, removeOwn, renumber, resume, type SimpleState, startsSimple, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
@@ -547,7 +547,7 @@ describe('explain', () => {
     brakeEfficiency: o.eff ?? 0.33, meanIntakePressure: (o.inside ?? 1) * 101325, meanExhaustTemperature: 900, burnedAtExhaustOpen: o.burned ?? 0.99,
     residualFraction: o.residual ?? 0.08, egrRate: 0, volumetricEfficiency: 0.9, converged: o.settled ?? true, cycles: 10,
     knock: { occurs: o.knock ?? false, integral: 0.5 }, emissions: { lambda: o.lambda ?? 1 },
-    ecu: { phi: o.phi ?? 1, knockRetard: o.retard ?? 0 },
+    ecu: { phi: o.phi ?? 1, knockRetard: o.retard ?? 0, sparkMap: 20, spark: 20 - (o.retard ?? 0) },
     energy: { fuel: 1000, friction: o.friction ?? 60, pumping: 10 },
     turbo: o.target === undefined ? undefined : { boost: o.boost ?? o.target, target: o.target, tipSpeed: o.tip ?? 400, inletPressure: o.inlet, speed: 1e5, compressorEfficiency: 0.7, compressorOutletT: 350, chokeShare: o.choke ?? 0.8 },
     diesel: diesel ? { trappedLambda: o.lambda ?? 1, ignitionAngle: 0, maxPressureRise: 5 } : undefined,
@@ -572,7 +572,7 @@ describe('explain', () => {
     for (const throttle of [0, 0.1, 0.5, 1]) for (const lambda of [1.3, 2, 6]) for (const torque of [-10, 5, 300]) for (const target of [0, 0.5e5, 1.2e5]) {
       const said = ids('psa_dw10cted4', point({ throttle, lambda, torque, target, phi: 1 / 1.3, eff: torque > 100 ? 0.38 : 0.05, inside: 0.9 }, true));
       expect(said.length).toBeLessThanOrEqual(3);
-      for (const id of said) expect(['brakingDiesel', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'turboNone', 'friction', 'pace', 'limiter']).toContain(id);
+      for (const id of said) expect(['broken', 'brakingDiesel', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'turboNone', 'friction', 'pace', 'limiter']).toContain(id);
     }
   });
 
@@ -583,7 +583,7 @@ describe('explain', () => {
   });
 
   it('says one thing of what stands out: knock, the limit, the spark held back', () => {
-    expect(ids('vw_15etsi', point({ target: 1e5, knock: true }))[1]).toBe('knock');
+    expect(ids('vw_15etsi', point({ target: 1e5, knock: true, retard: 30 }))[1]).toBe('knock');
     expect(ids('vw_15etsi', point({ target: 1e5, retard: 19 }))[1]).toBe('knockHeld');
     expect(ids('vw_15etsi', point({ target: 1e5, retard: 19, rpm: originalEngine('vw_15etsi').config.ecu!.revLimit }))[1]).toBe('limiter');
     expect(ids('mazda_skyactiv_20', point({ friction: 200 }))[1]).toBe('friction');
@@ -597,8 +597,31 @@ describe('explain', () => {
     expect(explain(e, point({ target: 1e5, boost: 0.6e5, inlet: 0.8e5 }))[0].id).toBe('turboRestricted');
   });
 
+  it('tells the knock that goes on from the odd one with knock control at work', () => {
+    const r = (retard: number) => point({ target: 1e5, retard, knock: true });
+    for (const retard of [0, 10, 29]) expect(ids('vw_15etsi', r(retard))[1], String(retard)).toBe('knockEdge');
+    expect(ids('vw_15etsi', r(29.5))[1]).toBe('knock');
+    // Without that control, or without a computer at all, nothing holds it back.
+    const without = (change: (c: EngineConfig) => void) => effectiveConfig(engine('vw_15etsi', change));
+    expect(explain(without((c) => { c.ecu!.knockControl = false; }), r(0))[1].id).toBe('knock');
+    // Nor does it with no spark map to act on: it runs out of retard, and the result shows none.
+    const mapless = r(0);
+    delete mapless.ecu!.spark;
+    delete mapless.ecu!.sparkMap;
+    expect(explain(without((c) => { delete c.ecu!.spark; }), mapless)[1].id).toBe('knock');
+    // One that has not settled may still be knocking on: nothing is said of it but that.
+    expect(ids('vw_15etsi', point({ target: 1e5, retard: 10, knock: true, settled: false }))).toEqual(['unsettled']);
+    const none = r(0);
+    delete none.ecu;
+    expect(explain(without((c) => { c.ecu!.enabled = false; }), none)[1].id).toBe('knock');
+  });
+
+  it('says a diesel smokes when the diagnosis does', () => {
+    for (const throttle of [0.5, 1]) expect(ids('psa_dw10cted4', point({ throttle, lambda: 1.15, target: 1e5, phi: 1 / 1.15 }, true))[0]).toBe('dieselSmoke');
+    expect(ids('psa_dw10cted4', point({ lambda: 1.21, target: 1e5, phi: 1 / 1.21 }, true))[0]).toBe('dieselLimit');
+  });
+
   it('does not say it comes to no harm when the diagnosis says it does', () => {
-    expect(ids('vw_15etsi', point({ target: 1e5, retard: 10, knock: true }))[1]).toBe('knock');
     expect(ids('vw_15etsi', point({ target: 1e5, retard: 10, tip: 900 }))).not.toContain('knockHeld');
   });
 
@@ -623,6 +646,16 @@ describe('explain', () => {
     expect(ids('yamaha_sr500', point({ throttle: 0, rpm: 6000, torque: -14, inside: 0.16, residual: 0.45, burned: 0.4 }))[0]).toBe('braking');
     expect(ids('yamaha_sr500', point({ throttle: 0, rpm: 6000, torque: -14, inside: 0.16, residual: 0.45, burned: 0 }))).toEqual(['broken']);
     expect(ids('yamaha_sr500', point({ throttle: 1, torque: -14, burned: 0.4 }))).toEqual(['broken']);
+    // A touch more pedal and it just about pulls: by jerks, not broken all of a sudden.
+    expect(ids('yamaha_sr500', point({ throttle: 0.02, rpm: 6000, torque: 0.1, inside: 0.17, residual: 0.45, burned: 0.4 }))).toEqual(['rough']);
+    expect(ids('yamaha_sr500', point({ throttle: 0.02, rpm: 6000, torque: 0.1, inside: 0.17, residual: 0.45, burned: 0 }))).toEqual(['broken']);
+    // With the pedal all the way down there is no more to press: an engine that cannot turn itself is broken.
+    for (const throttle of [0.95, 1]) {
+      expect(ids('mazda_skyactiv_20', point({ throttle, torque: -5 }))).toEqual(['broken']);
+      expect(ids('mazda_skyactiv_20', point({ throttle, torque: -5, residual: 0.4 }))).toEqual(['broken']);
+      expect(ids('psa_dw10cted4', point({ throttle, torque: -5 }, true))).toEqual(['broken']);
+    }
+    expect(ids('psa_dw10cted4', point({ throttle: 0.1, torque: -5 }, true))[0]).toBe('brakingDiesel');
     // One that never fires does not pull either, but that is no engine braking.
     expect(ids('mazda_skyactiv_20', point({ torque: -20, burned: 0 }))).toEqual(['broken']);
     const dead = point({ torque: -20 }, true);
@@ -633,14 +666,16 @@ describe('explain', () => {
     expect(explain(e, point({}))).toEqual([{ id: 'broken' }]);
   });
 
-  it('has a text for everything it says, in both languages', () => {
-    const all = ['broken', 'unsettled', 'rough', 'diluted', 'braking', 'brakingDiesel', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen', 'turboWaiting', 'turbo', 'turboDiesel', 'turboShort', 'turboNone', 'turboChoked', 'turboRestricted', 'dieselLean', 'dieselLimit', 'knock', 'knockHeld', 'limiter', 'friction', 'pace'];
-    for (const lng of ['en', 'es']) for (const id of all) expect(text(lng, `simple.now.${id}`), `${lng} ${id}`).toBeTruthy();
+  it('has a text for everything it says, in both languages, and no other', () => {
+    for (const lng of ['en', 'es']) {
+      for (const id of SENTENCES) expect(text(lng, `simple.now.${id}`), `${lng} ${id}`).toBeTruthy();
+      expect(Object.keys(i18n.getResource(lng, 'translation', 'simple.now')).filter((k) => k !== 'title').sort()).toEqual([...SENTENCES].sort());
+    }
   });
 
   it('gives every text the figures it names', () => {
     const now = [point({}), point({ throttle: 0.2, inside: 0.5 }), point({ throttle: 0.4, inside: 0.9, friction: 200 }), point({ target: 1e5, retard: 9 }), point({ target: 1e5, boost: 0.5e5 }), point({ target: 1e5, boost: 0.5e5, choke: 1.1 }), point({ throttle: 1, residual: 0.4 }), point({ throttle: 0.05, inside: 0.4, residual: 0.4 }), point({ rpm: originalEngine('vw_15etsi').config.ecu!.revLimit })];
-    const said = [...now.flatMap((r) => explain(effectiveConfig(originalEngine('vw_15etsi')), r)), ...explain(effectiveConfig(originalEngine('psa_dw10cted4')), point({ target: 1e5, lambda: 2 }, true)), { id: 'turboRestricted', values: { boost: 0.5 } }];
+    const said = [...now.flatMap((r) => explain(effectiveConfig(originalEngine('vw_15etsi')), r)), ...explain(effectiveConfig(originalEngine('psa_dw10cted4')), point({ target: 1e5, lambda: 2 }, true)), { id: 'turboRestricted' as SentenceId, values: { boost: 0.5 } }];
     for (const lng of ['en', 'es']) {
       const seen = new Set<string>();
       for (const s of said) { seen.add(s.id); expect(i18n.t(`simple.now.${s.id}`, { lng, ...s.values }), `${lng} ${s.id}`).not.toMatch(/\{\{|undefined|NaN/); }
@@ -695,6 +730,25 @@ describe('the figures written in the experiments\' texts', () => {
       for (const [id, key] of [['yamaha_sr500', 'altitude'], ['vw_15etsi', 'altitudeTurbo']]) expect(numbers(lng, `${key}.title`), `${lng} ${key}`).toEqual([of(id, key).to.extras.altitude]);
       expect(said('mexico')).toEqual([of('cosworth_ca2006', 'mexico').to.extras.altitude]);
       expect(said('barely')).toEqual([100 * of('yamaha_sr500', 'barely').x.to!.throttle]);
+      const more = of('psa_dw10cted4', 'moreBoostDiesel');
+      const [times, map] = [more.to.config.turbo!.boost / more.from.config.turbo!.boost, more.to.config.ecu!.boost!.z[0] / more.from.config.ecu!.boost!.z[0]];
+      expect(said('moreBoostDiesel')).toEqual([Math.round(100 * (times - 1))]);
+      expect(map).toBeCloseTo(times, 6);
+    }
+  });
+
+  it('and so are those of what happened', () => {
+    // Every other text only names figures of the results, "of every 10 litres" and Formula 1.
+    const expected: Record<string, (x: (typeof EXPERIMENTS)[string][number]) => number[]> = {
+      revSingle: (x) => [x.to!.rpm - x.at.rpm],
+      pumpFuel: (x) => [x.at.rpm],
+      raceCams: (x) => [x.next!],
+      roadCams: (x) => [x.at.rpm, x.next!],
+      slow: () => [1],
+    };
+    for (const lng of ['en', 'es']) for (const x of Object.values(EXPERIMENTS).flat()) {
+      const key = x.text ?? x.id;
+      expect(numbers(lng, `${key}.result`).filter((n) => n !== 10), `${lng} ${key}`).toEqual(expected[key]?.(x) ?? []);
     }
   });
 });
