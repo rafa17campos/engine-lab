@@ -141,10 +141,11 @@ describe('driving live on the map', () => {
   });
 
   it('the driven wheels pass what the tyres hold and no more, and the light says when', () => {
-    for (const id of ['cosworth_ca2006', 'vw_15etsi']) {
+    for (const [id, spool] of [['cosworth_ca2006'], ['vw_15etsi'], ['vw_15etsi', 1]] as [string, number?][]) {
       const m = made(id);
       const v = m.vehicle;
       let s = startLive(m);
+      if (spool !== undefined) s = { ...s, spool };
       // Steps held at the limit and steps under it, pulling away on the clutch and with it in.
       const on = { launch: 0, locked: 0 }, under = { launch: 0, locked: 0 };
       for (let i = 0; i < 6000; i++) {
@@ -161,9 +162,14 @@ describe('driving live on the map', () => {
         }
         s = n;
       }
-      // The road car's clutch bites too gently for its tyres; the racing one's does not.
-      const enough = [on.locked, under.launch, under.locked, ...(m.box === 'dog' ? [on.launch] : [])];
-      for (const n of enough) expect(n, `${id} ${JSON.stringify({ on, under })}`).toBeGreaterThan(20);
+      // The road car's clutch would pass more than its tyres hold, but pulling away the turbo is not up yet
+      // and the engine never gets to the speed for it. With the turbo already up, it does.
+      expect(m.launchTorque * v.gears[0] * v.drivelineEfficiency / v.wheelRadius, id).toBeGreaterThan(1.1 * m.traction * v.mass * DRIVE.gravity);
+      const offBoost = id === 'vw_15etsi' && spool === undefined;
+      const seen = `${id} ${spool} ${JSON.stringify({ on, under })}`;
+      for (const n of [on.locked, under.launch, under.locked]) expect(n, seen).toBeGreaterThan(20);
+      if (offBoost) expect(on.launch, seen).toBe(0);
+      else expect(on.launch, seen).toBeGreaterThan(20);
     }
   });
 
