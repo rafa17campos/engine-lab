@@ -221,6 +221,8 @@ tools used in industry before 1D gas dynamics):
   and overrun as fuel cuts (combustion stops that cycle). Every preset ships with a
   calibration (rev limit, full-load enrichment, the 1.4 TSI's boost taper); the ECU
   tab edits the maps, explains how that base calibration is made, and goes back to it.
+  Switching an engine to the other fuel gives it that fuel's default maps; the ones it had
+  come back with their fuel.
 - **Automatic calibration** (`src/core/calibrate.ts`): the maps calibrated by simulation,
   cell by cell across the worker pool, for a goal, like a car's drive modes: economy (least
   fuel per kWh below full pedal, all the power with it floored), power (most torque at every

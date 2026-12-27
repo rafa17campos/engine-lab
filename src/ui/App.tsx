@@ -72,7 +72,7 @@ function exportState(ui: UiState): void {
 function parseImport(text: string): UiState {
   const s = JSON.parse(text) as Partial<UiState> & { format?: string };
   if (s.format !== EXPORT_FORMAT || !s.config || !s.presetId || !PRESETS[s.presetId]) throw new Error('format');
-  return { presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras) };
+  return { presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras), ...(s.otherFuel ? { otherFuel: s.otherFuel } : {}) };
 }
 
 function loadState(): UiState {
