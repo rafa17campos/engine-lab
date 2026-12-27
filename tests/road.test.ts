@@ -5,7 +5,7 @@ import { atmosphere, simulateRoad } from '../src/core/roadSim';
 import { performanceSheet } from '../src/core/performance';
 import { cloneConfig, rangeEnd, topRpm } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
-import { defaultVehicle, ecoLine } from '../src/core/drive';
+import { defaultVehicle, ecoLine, fullLoadRpms } from '../src/core/drive';
 
 describe('routes', () => {
   it('WLTP class 3b is 1800 s and 23.27 km', () => {
@@ -189,6 +189,9 @@ describe('with the ECU off there is no rev limiter', () => {
       expect(rangeEnd(e)).toBe(Math.max(topRpm(e), on.ecu!.revLimit));
       expect(Math.abs(mapRpms(e).at(-1)! - rangeEnd(e))).toBeLessThanOrEqual(25);
       expect(idleRpm(e)).toBe(idleRpm(on));
+      // So does the full-pedal sweep of the road test and the diagnosis.
+      expect(fullLoadRpms(on).at(-1)).toBeCloseTo(on.ecu!.revLimit, 6);
+      expect(fullLoadRpms(e).at(-1)).toBeCloseTo(rangeEnd(e), 6);
     }
     // The rows it has with the ECU on, and more.
     const on = mapRpms(PRESETS.psa_dw10cted4), rows = mapRpms(off('psa_dw10cted4'));
@@ -217,12 +220,15 @@ describe('with the ECU off there is no rev limiter', () => {
   });
 
   it('performance: it pulls up to the change-up points, so 0-100 does not lose by switching it off', () => {
-    for (const id of ['vw_14tsi', 'psa_dw10cted4']) {
+    for (const id of ['vw_14tsi', 'psa_dw10cted4', 'mazda_skyactiv_20', 'cosworth_ca2006']) {
       const e = off(id), v = defaultVehicle(id);
       // The same torque at every speed: more revs can only help.
       const on = performanceSheet(PRESETS[id], toy(PRESETS[id]), v), free = performanceSheet(e, toy(e), v);
-      expect(Math.max(...free.shiftRpm)).toBeGreaterThan(e.ecu!.revLimit);
+      // With a limit past 20 m/s, as with it on; the others gain revs.
+      if (topRpm(e) > e.ecu!.revLimit) expect(Math.max(...free.shiftRpm)).toBeGreaterThan(e.ecu!.revLimit);
+      else expect(free.shiftRpm).toEqual(on.shiftRpm);
       expect(free.zeroTo100!).toBeLessThanOrEqual(on.zeroTo100! + 0.01);
+      expect(free.quarter!.time).toBeLessThanOrEqual(on.quarter!.time + 0.01);
       expect(free.topSpeed.speed).toBeGreaterThanOrEqual(on.topSpeed.speed - 0.1);
     }
   });
