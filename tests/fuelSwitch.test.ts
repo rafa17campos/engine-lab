@@ -3,6 +3,7 @@ import { cloneConfig } from '../src/core/config';
 import { ecuCommand } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { mapKey } from '../src/core/engineMap';
+import { runTool } from '../src/ui/chat/tools';
 import { effectiveConfig, originalEcu, PARAMS, SelectDef, SliderDef, UiState } from '../src/ui/params';
 import { openSaved } from '../src/ui/savedEngine';
 
@@ -151,5 +152,17 @@ describe('switching the fuel', () => {
       expect(s.config.ecu!.injection).toBeDefined();
     }
     expect(openSaved({ presetId: 'none', config: good.config })).toBeUndefined();
+  });
+
+  it('a design loaded by the chat brings nothing of the engine it replaces', async () => {
+    let s = state('psa_dw10cted4');
+    fuel.set(s, 'gasoline');
+    s.extras = { frictionScale: 1.5, altitude: 2000 };
+    const config = cloneConfig(PRESETS.vw_15etsi);
+    const ctx = { ui: () => s, designs: new Map([['design-1', { config, template: 'vw_15etsi' }]]), setUi: (f: (s: UiState) => UiState) => { s = f(s); } } as unknown as Parameters<typeof runTool>[2];
+    await runTool('use_design', { design_id: 'design-1' }, ctx);
+    expect(s).toEqual({ presetId: 'vw_15etsi', config, extras: { frictionScale: 1, altitude: 0 } });
+    fuel.set(s, 'diesel');
+    expect(json(s.config.ecu!.injection)).not.toBe(json(PRESETS.psa_dw10cted4.ecu!.injection));
   });
 });
