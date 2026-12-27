@@ -1,7 +1,7 @@
 import { PRESETS } from '../../core/engines/presets';
 import { originalEngine } from '../originalEngine';
-import type { UiState } from '../params';
-import { mergeConfig, mergeDefaults } from '../savedEngine';
+import { type OtherFuel, PARAMS, type SelectDef, type UiState } from '../params';
+import { openSaved } from '../savedEngine';
 import { SIMPLE_ENGINES } from './engines';
 import { EXPERIMENTS, experimentAfter } from './experiments';
 
@@ -56,8 +56,29 @@ export const EMPTY: SimpleState = { own: [], open: null, removed: [], applied: n
 /** A number that no other tab comes up with. The first notes numbered the engines from one, tab by tab. */
 const unique = () => 2 ** 32 + Math.floor(Math.random() * 2 ** 52);
 
+const fuelType = PARAMS.find((p) => p.key === 'fuelType') as SelectDef;
+
+/**
+ * What an engine keeps for its other fuel that switching to it would not give anyway: the visitor's work,
+ * though the engine may be as it comes with the fuel it has on.
+ */
+function workOnOtherFuel({ otherFuel, ...s }: UiState): OtherFuel | undefined {
+  if (!otherFuel) return undefined;
+  try {
+    const switched: UiState = JSON.parse(JSON.stringify(s));
+    fuelType.set(switched, otherFuel.fuel.id);
+    const { fuel, diesel, ecu } = switched.config;
+    return JSON.stringify({ fuel, diesel, ecu }) === JSON.stringify(otherFuel) ? undefined : otherFuel;
+  } catch {
+    return otherFuel; // Of a saved text not yet checked.
+  }
+}
+
 /** The engine without where it is running. */
-const print = (s: UiState) => JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras]);
+const print = (s: UiState) => {
+  const other = workOnOtherFuel(s);
+  return JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras, ...(other ? [other] : [])]);
+};
 export const sameEngine = (a: UiState, b: UiState) => print(a) === print(b);
 
 const isCard = (s: UiState) => SIMPLE_ENGINES.some((e) => e.id === s.presetId);
@@ -269,11 +290,10 @@ const isPoint = (x: unknown): x is { rpm: number; throttle: number } => isObject
 /** A saved engine, with what was added since from its preset; null if it is not one. */
 function engineOf(x: unknown): UiState | null {
   if (!isObject(x) || typeof x.presetId !== 'string' || !Object.hasOwn(PRESETS, x.presetId) || !isObject(x.config)) return null;
-  const s = originalEngine(x.presetId);
   try {
-    const config = mergeConfig(s.config, x.config as unknown as UiState['config']);
-    if (!isPoint(config.operating)) config.operating = s.config.operating;
-    return { presetId: x.presetId, config, extras: mergeDefaults(s.extras, (isObject(x.extras) ? x.extras : {}) as unknown as UiState['extras']) };
+    const s = openSaved({ ...x, extras: isObject(x.extras) ? x.extras : {} } as unknown as UiState);
+    if (s && !isPoint(s.config.operating)) s.config.operating = originalEngine(x.presetId).config.operating;
+    return s ?? null;
   } catch {
     return null;
   }

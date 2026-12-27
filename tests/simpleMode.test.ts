@@ -233,6 +233,58 @@ describe('what the simple mode remembers', () => {
   });
 });
 
+describe('an engine switched to the other fuel', () => {
+  const DIESEL = 'psa_dw10cted4', to = (ui: Loaded, fuel: 'gasoline' | 'diesel') => changed(ui, param('fuelType'), fuel);
+  const later = (ui: Loaded) => changed(ui, param('injectionStart'), 3);
+  const saved = (s: SimpleState) => parseSimple(JSON.stringify(s));
+  const config = (s: Loaded) => JSON.stringify(s.config);
+
+  it('goes back to what it was to the letter, kept on the list and opened again in between', () => {
+    const ecu = (ui: Loaded) => { const n: Loaded = structuredClone(ui); n.config.ecu!.injection!.z[2][1] += 1.5; n.config.ecu!.revLimit = 4500; return n; };
+    for (const [what, diesel] of [['as it comes', engine(DIESEL)], ['with changes', ecu(engine(DIESEL))]] as const) {
+      const before = track(EMPTY, diesel);
+      const kept = saved(track(before, to(toComplete(before, diesel), 'gasoline')));
+      expect(kept.own.map((o) => o.engine.config.fuel.id), what).toEqual(['gasoline']);
+      // Another engine on screen, and the page loaded again.
+      const card = saved(track(kept, engine('vw_15etsi')));
+      const opened = ownToLoad(card.own[0]);
+      expect(opened.otherFuel?.fuel.id, what).toBe('diesel');
+      const again = track(card, opened);
+      const back = to(toComplete(again, opened), 'diesel');
+      expect(config(back), what).toBe(config(diesel));
+      // And there again: the petrol engine it was.
+      expect(config(to(back, 'gasoline')), what).toBe(config(opened));
+    }
+  });
+
+  it('leaves out what it kept for the other fuel if it is damaged, and only that', () => {
+    const petrol = to(engine(DIESEL), 'gasoline');
+    for (const otherFuel of [7, null, {}, { fuel: { id: 'water' } }, { ...petrol.otherFuel, ecu: { enabled: true, revLimit: 'x' } }]) {
+      const s = parseSimple(JSON.stringify({ own: [{ id: 1, engine: { ...petrol, otherFuel } }], open: 1 }));
+      expect(s.own.map((o) => config(o.engine)), JSON.stringify(otherFuel)).toEqual([config(petrol)]);
+      expect(s.own[0].engine, JSON.stringify(otherFuel)).not.toHaveProperty('otherFuel');
+      // The same engine as the app saves it, before anybody has checked it.
+      const raw = JSON.stringify({ ...petrol, otherFuel });
+      expect(resume({ mode: 'complete', notes: null, about: null, engine: raw }, s.own[0].engine).ui).toBe(s.own[0].engine);
+    }
+  });
+
+  it('is the card if it is back as it comes, but not with work done on the other fuel', () => {
+    const tried = to(to(engine('vw_15etsi'), 'diesel'), 'gasoline');
+    expect(tried.otherFuel).toBeDefined();
+    expect(isOwn(tried, null)).toBe(false);
+    const worked = to(later(to(engine('vw_15etsi'), 'diesel')), 'gasoline');
+    expect(config(worked)).toBe(config(engine('vw_15etsi')));
+    expect(isOwn(worked, null)).toBe(true);
+    // Kept when a card is picked, and not taken for one alike without that work.
+    const state = saved(track(track(EMPTY, worked), engine('yamaha_sr500')));
+    expect(state.own.map((o) => o.engine.otherFuel)).toEqual([worked.otherFuel]);
+    const bored = changed(worked, param('bore'), 75), { otherFuel: _, ...plain } = bored;
+    const two = track(track(EMPTY, bored), plain);
+    expect(two.own.map((o) => !!o.engine.otherFuel)).toEqual([false, true]);
+  });
+});
+
 describe('opening the app again', () => {
   // The eTSI as an earlier version of its preset had it, with a field that did not exist yet.
   const before = (change?: (e: EngineConfig) => void) => {

@@ -4,7 +4,8 @@ import { mapKey } from '../src/core/engineMap';
 import i18n from '../src/ui/i18n';
 import { mapHash } from '../src/ui/mapCache';
 import { originalEngine } from '../src/ui/originalEngine';
-import { effectiveConfig, type UiState } from '../src/ui/params';
+import { changed } from '../src/ui/edits';
+import { effectiveConfig, PARAMS, type UiState } from '../src/ui/params';
 import { type DriveStatus, driveStatus, engineToDrive } from '../src/ui/simple/drive';
 import { SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
@@ -56,6 +57,15 @@ describe('driving from the simple mode', () => {
         expect(JSON.stringify(after)).toBe(was);
       }
     }
+  });
+
+  it('learns the visitor\'s own on the other fuel or with the ECU off, and has the card\'s map again once back', () => {
+    const fuel = PARAMS.find((p) => p.key === 'fuelType')!, card = originalEngine('psa_dw10cted4');
+    const petrol = changed(card, fuel, 'gasoline'), off = originalEngine('yamaha_sr500');
+    off.config.ecu!.enabled = false;
+    expect(new Set([card, petrol, originalEngine('yamaha_sr500'), off].map(key)).size).toBe(4);
+    for (const s of [petrol, off]) expect(at({ ui: s, key: key(s), own: true, map: { key: key(originalEngine(s.presetId)) } })).toBe('own');
+    expect(key(changed(petrol, fuel, 'diesel'))).toBe(key(card));
   });
 
   it('has a text for every reason, in both languages', () => {
