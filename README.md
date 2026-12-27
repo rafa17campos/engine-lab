@@ -919,15 +919,20 @@ time within 1 % on the engines without a turbo and the 1.4 TSI, 3 to 4 % shorter
 shorter on the Formula 1 ones. In a single gear, floored, the turbo ones end 1 to 3 % slower and the CA2006 8 % faster. The torque
 differences are mostly a matter of when.
 
-Fuel is close over all the manoeuvres together (within 6 %), but not one by one: some come out high and others low, and the total hides it.
+Fuel is close over all the manoeuvres together (within 6 %), but not one by one: in most engines some come out high and others low, and the total hides it (the 1KR-FE and the CBR600RR burn less in all five).
 
 - Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.6 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
 - With half pedal in and out, the diesel burns 12.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
   which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
-- In neutral the engine picks up sooner, so it burns more at first and less once it is at its limiter, already cut while the
-  full model still climbs. Which of the two wins depends on the engine: -23.3 % on the RA121E, +10.5 % on the Mazda.
+- In neutral the engine picks up sooner, so it burns more at first. Those that reach their limiter in the second blip (all but
+  the SR500 and the CBR600RR) then burn less, already cut while the full model still climbs. Which of the two wins depends on the
+  engine: -23.3 % on the RA121E, +10.5 % on the Mazda.
+- The CBR600RR burns 10.4 % less in neutral without coming near its limiter: what it lacks is the filling of the intake. With port
+  injection the full model's fuel comes in with the air through the throttle, and the overrun leaves the intake nearly empty and
+  without fuel; filling it again takes in some 0.13 g that real time does not count, most of the 0.17 g between them. (With half the intake
+  volume the full model burns 5 % less, with twice 10 % more.) The SR500 has the same, but there turning faster weighs more: +5.7 %.
 
 What a map cannot hold:
 
