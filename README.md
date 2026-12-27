@@ -870,8 +870,41 @@ passed, so the result does not depend on the screen's frame rate.
   finished run. The exhaust pulses are full-pedal cycles of the full model at the map's speeds,
   computed once per engine while one already drives, silently until they are ready.
 
-What a map cannot hold is lost: the waves of each cycle, knock as it happens, and the intake
-filling and emptying as the pedal moves (without a turbo, the torque follows the pedal at once).
+How much that loses, measured by driving the same manoeuvres with both models
+(`npx tsx scripts/live-check.ts all src/ui/live/precision.json`; the panel shows these figures for
+its engine). Torque is the root mean square of the difference, in % of the engine's peak: at a steady
+part pedal, over all the manoeuvres in gear (flooring it, half pedal in and out, a steady foot, full
+pedal through the gears) and with blips in neutral. The rest is full model / real time: speed at the end
+of the run through the gears, time to 80 % of the gain, and time from flooring the pedal to 90 % of the
+pull. Fuel is the total of all of them. The Formula 1 engines and the CBR do shorter runs.
+
+| Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel |
+|---|---|---|---|---|---|---|---|
+| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.31 | 0.04 / 0.04 | -0.5 % |
+| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.44 | 0.12 / 0.02 | +1.2 % |
+| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.85 | 0.13 / 0.01 | -2.0 % |
+| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.36 | 1.33 / 1.48 | -2.6 % |
+| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.63 | 1.32 / 1.22 | -1.6 % |
+| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 102 / 104 | 5.84 / 5.64 | 1.65 / 1.51 | -1.5 % |
+| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.52 | 1.21 / 0.95 | +2.2 % |
+| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.48 | 0.01 / 0.01 | -3.3 % |
+| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.66 | 0.01 / 0.01 | +5.9 % |
+| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 193 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % |
+| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.61 | 0.06 / 0.06 | -1.3 % |
+
+Speeds, times and fuel come out close because the settled engine is the map; the torque
+differences are mostly a matter of when. What a map cannot hold:
+
+- The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
+  the mixture (and, in the diesel, the air), so real time answers some 0.05 to 0.2 s sooner. It
+  shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
+  SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
+  dozen cycles to pull again, which is why the Formula 1 cars are up to 4 % faster here.
+- The boost overshoot. Flooring the pedal, the full model's turbo goes past its settled pressure for a second or so
+  (the diesel to 1.9 bar, against 1.1 on the map) and the pull with it; the map only has the settled one.
+- What lies between its eleven engine speeds. The CA2006 has a deep dip near 7900 rpm (90 N·m at a quarter pedal)
+  that falls between two of them, where the map reads 155; hence its 15 % at a steady pedal.
+- The waves of each cycle and knock as it happens.
 
 The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp`
 package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
