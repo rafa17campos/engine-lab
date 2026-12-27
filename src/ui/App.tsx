@@ -11,7 +11,7 @@ import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
-import { mergeConfig, mergeDefaults } from './savedEngine';
+import { openSaved } from './savedEngine';
 import { readStored, store } from './storage';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
@@ -72,8 +72,9 @@ function exportState(ui: UiState): void {
 /** An exported engine back into the app; fields added since it was saved take the preset's values. */
 function parseImport(text: string): UiState {
   const s = JSON.parse(text) as Partial<UiState> & { format?: string };
-  if (s.format !== EXPORT_FORMAT || !s.config || !s.presetId || !PRESETS[s.presetId]) throw new Error('format');
-  return { presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras), ...(s.otherFuel ? { otherFuel: s.otherFuel } : {}) };
+  const ui = s.format === EXPORT_FORMAT ? openSaved(s) : undefined;
+  if (!ui) throw new Error('format');
+  return ui;
 }
 
 function loadState(): UiState {
@@ -81,7 +82,8 @@ function loadState(): UiState {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
       const s = JSON.parse(raw) as UiState;
-      if (s.config && s.extras && PRESETS[s.presetId]) return { ...s, config: mergeConfig(PRESETS[s.presetId], s.config) };
+      const ui = openSaved(s);
+      if (ui) return { ...s, otherFuel: undefined, ...ui };
     }
   } catch { /* ignore */ }
   return initialState();

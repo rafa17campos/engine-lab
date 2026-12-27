@@ -1,5 +1,8 @@
 import { EngineConfig } from '../core/config';
-import { dropFuelMaps } from '../core/ecu';
+import { dropFuelMaps, EcuConfig } from '../core/ecu';
+import { PRESETS } from '../core/engines/presets';
+import { FUELS } from '../core/thermo/fuels';
+import type { OtherFuel, UiState } from './params';
 
 /** Fill fields added after a state was saved with the preset's values. */
 export function mergeDefaults<T>(base: T, saved: T): T {
@@ -24,4 +27,37 @@ export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineCo
   if (saved.intake && saved.intake.filterDrop === undefined) delete out.intake.filterDrop;
   if (out.ecu && saved.ecu && saved.fuel && saved.fuel.id !== preset.fuel.id) dropFuelMaps(out.ecu, saved.ecu);
   return out;
+}
+
+const isNumber = (v: unknown) => Number.isFinite(v);
+const isOptional = (v: unknown) => v === undefined || isNumber(v);
+const isRow = (v: unknown, length?: number) => Array.isArray(v) && v.length > 0 && (length === undefined || v.length === length) && v.every(isNumber);
+const isMap = (m: { x?: unknown[]; y?: unknown[]; z?: unknown[] } | undefined, rows: boolean) => m === undefined
+  || (isRow(m?.x) && (rows ? isRow(m.y) && Array.isArray(m.z) && m.z.length === m.y!.length && m.z.every((r) => isRow(r, m.x!.length)) : isRow(m.z, m.x!.length)));
+
+function isEcu(ecu: EcuConfig): boolean {
+  return typeof ecu?.enabled === 'boolean' && isNumber(ecu.revLimit)
+    && [ecu.spark, ecu.lambda, ecu.egr, ecu.camIntake, ecu.camExhaust, ecu.injection].every((m) => isMap(m, true))
+    && [ecu.enrich, ecu.boost, ecu.smoke].every((m) => isMap(m, false));
+}
+
+/** Whether what a saved state kept for its other fuel can be put in the engine (it goes in whole). */
+function isOtherFuel(o: OtherFuel | undefined): o is OtherFuel {
+  const f = o?.fuel, d = o?.diesel;
+  return !!f && Object.hasOwn(FUELS, f.id) && isNumber(f.equivalenceRatio) && isNumber(f.octane) && isOptional(f.cetane) && isOptional(f.airShare)
+    && (f.injection === undefined || ['vapour', 'port', 'direct'].includes(f.injection))
+    && (d === undefined || (isNumber(d?.injectionStart) && isNumber(d?.railPressure)))
+    && (o.ecu === undefined || isEcu(o.ecu));
+}
+
+/**
+ * An engine from a file or from the browser's storage; undefined if it is none. Fields added since it was
+ * saved take the preset's values, and what it kept for the other fuel is left out if it is damaged.
+ */
+export function openSaved(s: Partial<UiState>): UiState | undefined {
+  if (!s.config || !s.presetId || !PRESETS[s.presetId]) return undefined;
+  return {
+    presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
+    ...(isOtherFuel(s.otherFuel) ? { otherFuel: s.otherFuel } : {}),
+  };
 }

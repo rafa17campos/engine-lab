@@ -19,7 +19,7 @@ export interface UiState {
   otherFuel?: OtherFuel;
 }
 
-type OtherFuel = Pick<EngineConfig, 'fuel' | 'diesel' | 'ecu'>;
+export type OtherFuel = Pick<EngineConfig, 'fuel' | 'diesel' | 'ecu'>;
 
 /** Sidebar groups: what you drive, what the ECU sets, the hardware, then the model's own knobs. */
 export type Group = 'drive' | 'ecu' | 'block' | 'head' | 'breathing' | 'turbo' | 'aftertreatment' | 'egr' | 'fuel' | 'ambient' | 'model';
