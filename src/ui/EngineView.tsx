@@ -25,6 +25,8 @@ interface Props {
   diesel?: DieselResult;
   /** Knock of this cycle: the end gas lights by itself at its onset. */
   knock?: CycleResult['knock'];
+  /** It knocks, but just at the limit knock control holds it at: said so, not as plain knock. */
+  knockEdge?: boolean;
   /** ECU command: cam phaser positions, drawn on the camshafts. */
   ecu?: EcuCommand;
   /** A crank angle picked on the firing diagram. */
@@ -123,7 +125,7 @@ function flowSummary(trace: CycleTrace) {
 /** Drawing proportions, in bores. */
 const HEAD = 0.98, PIN = 0.3, PISTON = 0.58;
 
-export function EngineView({ config, trace, index: crankIndex, sparkAngle, diesel, knock, ecu, onPickAngle, rpm, expanded, blockSlot }: Props) {
+export function EngineView({ config, trace, index: crankIndex, sparkAngle, diesel, knock, knockEdge, ecu, onPickAngle, rpm, expanded, blockSlot }: Props) {
   const { t } = useTranslation();
   const ref = useRef<HTMLCanvasElement>(null);
   // The cylinder in the big drawing: any of them, each a firing offset after cylinder 1.
@@ -825,7 +827,7 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
       <div className="anim-legend" aria-hidden>
         <span><i style={{ background: rgb(STAGE.fresh) }} />{t('anim.fresh')}</span>
         <span><i style={{ background: rgb(STAGE.burned) }} />{t('anim.burnedGas', { pct: num(trace.burnedGas[i] * 100, 0) })}</span>
-        {!diesel && knock?.occurs && <span className="knock">{t('anim.knock', { angle: deg(knock.onsetAngle ?? 0) })}</span>}
+        {!diesel && knock?.occurs && <span className={knockEdge ? 'knock edge' : 'knock'}>{t(knockEdge ? 'anim.knockEdge' : 'anim.knock', { angle: deg(knock.onsetAngle ?? 0) })}</span>}
       </div>
       <div className={`force-readout${showForces ? ' on' : ''}`}>
         <button className={showForces ? 'active' : ''} aria-pressed={showForces} onClick={() => setForcesChoice((c) => (expanded ? { ...c, large: !c.large } : { ...c, small: !c.small }))}>{t('anim.forces')}</button>

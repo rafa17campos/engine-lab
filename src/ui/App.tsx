@@ -398,6 +398,7 @@ export function App() {
   const diagnostics = r
     ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
     : [];
+  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
   const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
   const total = displacedVolume(config) * config.cylinders.count;
   const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
@@ -580,7 +581,7 @@ export function App() {
                   </div>
                   {/* While a new engine computes, the drawing is still the old one's: dimmed like the figures. */}
                   <StaleZone stale={stale}>
-                    <EngineView config={out?.config ?? config} trace={r.trace!} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} ecu={r.ecu} onPickAngle={pickAngle} rpm={r.rpm} expanded={expanded} blockSlot={expanded ? null : blockSlot} />
+                    <EngineView config={out?.config ?? config} trace={r.trace!} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} knockEdge={knockEdge} ecu={r.ecu} onPickAngle={pickAngle} rpm={r.rpm} expanded={expanded} blockSlot={expanded ? null : blockSlot} />
                   </StaleZone>
                   <CycleStrip theta={theta} onChange={pickAngle} />
                   <div className="anim-controls">
@@ -608,7 +609,7 @@ export function App() {
                     <DiagnosticsPanel items={diagnostics} />
                   </StaleZone>
                   <StaleZone stale={stale} badge={<StaleBadge title={t('app.computing')} detail={t('app.staleValues')} />}>
-                    <Headline r={r} prev={prev} invalid={invalid} knockEdge={diagnostics.some((d) => d.id === 'knockEdge')} />
+                    <Headline r={r} prev={prev} invalid={invalid} knockEdge={knockEdge} />
                     {out && (out.quick || out.previous) && (
                       <div className="precision-line hint">
                         {out.quick ? (
