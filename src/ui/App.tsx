@@ -934,6 +934,7 @@ function MoreData({ r, config }: { r: CycleResult; config: EngineConfig }) {
         [t('results.bmep'), `${num(r.bmep / 1e5, 2)} bar`],
         ...(r.diesel ? [
           [t('results.injection'), `${deg(r.diesel.injectionStart, 1)} → ${deg(r.diesel.injectionEnd, 1)}`],
+          ...(r.diesel.pilot ? [[t('results.pilot'), `${deg(r.diesel.pilot.injectionStart, 1)} → ${deg(r.diesel.pilot.injectionEnd, 1)} · ${num(r.diesel.pilot.fuel * 1e6, 1)} mg`]] : []),
           [t('results.fuelPerStroke'), `${num(r.diesel.fuelPerStroke * 1e6, 1)} mg`],
           [t('results.pressureRise'), `${num(r.diesel.maxPressureRise / 1e5, 1)} bar/°`],
           [t('results.flameTemperature'), `${num(r.diesel.flameTemperature - 273.15, 0)} °C`],

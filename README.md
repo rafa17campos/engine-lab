@@ -98,6 +98,18 @@ tools used in industry before 1D gas dynamics):
   longer has. Emissions: thermal NO in the products of a stoichiometric spray flame at
   its adiabatic temperature (with dissociation) that mix away within ~0.1 ms; Hiroyasu
   soot formation and oxidation; oxidation catalyst, particulate filter and SCR.
+  An optional pilot injection (`config.diesel.pilot`: fuel in mg per injection, and the dwell in
+  µs from its end to the start of the main one) comes out of the cycle's fuel, so the smoke limit
+  and the pedal mean the same. It has its own spray, ignition delay and premixed share, by the
+  same correlations. It acts on the main injection only through the state of the cylinder: the
+  heat it releases shortens the main delay, which goes by the mean temperature and pressure (as
+  in Barba's single-zone model, SAE 2000-01-2933), its burned gas takes oxygen, and its jet
+  leaves turbulence that mixes the main spray. Below the 1 mm³ (0.8 mg) a production-type
+  injector can meter (Krishnamurthy and Kumar, Chalmers, 2019) it is left out, and the main
+  injection keeps at least that when the pedal asks for little. It starts no sooner than the
+  intake closes. A pilot added in the settings starts at 3.1 mg per litre of cylinder (1.5 mg in
+  0.477 L, Busch et al., SAE 2015-01-0796) and 1000 µs, the dwell that paper quotes as the
+  shortest quiet one at 2000 rpm.
 - **Miller cycle**: an intake that closes before BDC (negative closing angle) is just
   valve timing; the model handles it like any other.
 - **Wall heat**: Woschni correlation (or adiabatic). The walls sit at the temperature where the
@@ -196,7 +208,11 @@ tools used in industry before 1D gas dynamics):
   measures: engine speed, pedal and the charge (the air the last cycle took in,
   relative to filling the displacement at ambient density). Spark and lambda over
   rpm × charge, boost target over rpm, and for diesel injection start over rpm ×
-  pedal and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
+  pedal and a smoke limit over rpm. A diesel with a pilot injection has two more maps over
+  rpm × pedal, its fuel and its dwell; by default the configured values, and no pilot where speed
+  (as a share of the rev limit) times pedal passes 0.6: production ECUs stop it at high speed and
+  load because it makes smoke there (US patent 7,337,767), but where is not published and the 0.6
+  is an assumption. Optional for petrol: a full-pedal mixture over rpm
   that takes over from the lambda map as the pedal goes from 85 % to 95 % (power
   enrichment by throttle position, as real ECUs do). With EGR fitted, an EGR map over
   rpm × pedal sets the EGR rate the ECU aims for, and an integral loop on the measured
@@ -238,7 +254,11 @@ tools used in industry before 1D gas dynamics):
   move the charge (with the pedal floored on a turbo every try starts from the same state, since at low
   speed the turbo can end up spooled or not by where it starts, and the spark goes later if it does not spool by
   itself); diesel start of injection (best torque, which at
-  the fuel the pedal sets is also least fuel) and smoke limit. Limits for economy and power: no
+  the fuel the pedal sets is also least fuel) and smoke limit, and, with a pilot injection, its
+  fuel (0 to 6 mg per litre of cylinder) and then its dwell (300 to 1500 µs), up to nine more runs a cell. On
+  an engine with a pilot the combustion noise is a limit too, the diagnosis's 15 bar per degree of
+  pressure rise; where no setting tried is that quiet, the rest of the limits decide and the
+  pilot is the quietest one. Limits for economy and power: no
   damage warning from the diagnosis, and the margin warnings (exhaust above 980 °C, peak
   pressure, BMEP, visible smoke) clear, compressor tip 20 m/s below the maximum speed its maker allows
   (510 m/s on the road wheels, 561 on the racing one; the 20 m/s are about what holding the
@@ -328,7 +348,7 @@ tools used in industry before 1D gas dynamics):
   Cycle tab shows the same list for its point.
 - **Repair assistant** (`src/core/repair.ts`, Diagnosis tab): for each problem found, the
   changes a tuner would try (compression, octane, intercooler, boost, full-pedal mixture,
-  spark or injection timing, turbo sizes, rev limit, overlap, EGR, valve and rod geometry),
+  spark or injection timing, a pilot injection, turbo sizes, rev limit, overlap, EGR, valve and rod geometry),
   each simulated over the full-pedal range. Greedy: at each step it keeps the change that
   leaves the engine best (problems weighted by severity and by how many speeds they show
   at, less the power lost), if it helps. The steps are shown with before, after and why;
@@ -518,7 +538,10 @@ and that a stock engine lands in the range of real naturally aspirated engines
   conversion-vs-lambda curves and a light-off ramp; catalyst and particulate
   filter are porous elements (laminar + quadratic pressure drop).
 
-- Diesel: one injection (no pilot, so the premixed spike of a no-pilot engine), one
+- Diesel: one injection or a pilot and a main one (no second pilot, split or post injection). The
+  cylinder is one zone, so a pilot warms the main spray only as much as it warms the whole charge;
+  in the real engine a close pilot leaves a hot pocket by the nozzle that can halve the main
+  delay without showing in the mean temperature (22PFL-0474, OSTI 2002191). One
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
@@ -682,7 +705,8 @@ pressures and temperatures around the turbo and the exhaust line, and the heat r
 ratio, valves and timing as BMW publishes them), imposes the measured boost, λ, rail
 pressure and charge temperature at each full-load speed, times the injection for the
 measured 50 % burn point and prints one measured and one modelled line (`ENERGY=1` adds
-the energy balance, `TRACE=1` where the pumping work goes). What it showed:
+the energy balance, `TRACE=1` where the pumping work goes, `TWEAK='{"pilot":1.5,"dwell":1000}'`
+a pilot injection, which the published data say nothing about). What it showed:
 
 - **Turbine**: the bench's flow, pressures and temperature give an effective nozzle area
   of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
@@ -998,7 +1022,7 @@ tests/           vitest
 ```
 
 New engines are configs (`EngineConfig`), new physics are new components or
-models. Roadmap: a crossover pipe between the banks, twin turbos, pilot injection,
+models. Roadmap: a crossover pipe between the banks, twin turbos,
 driving live on the fast model, real routes from a GPS track.
 
 ## Development

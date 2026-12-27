@@ -1,4 +1,5 @@
-import { cloneConfig, EngineConfig } from './config';
+import { cloneConfig, defaultPilot, EngineConfig } from './config';
+import { setPilot } from './ecu';
 import { usefulLift } from './valves';
 import { diagnoseGeometry, diagnoseRange, Diagnostic, RangeFinding, Severity } from './diagnostics';
 import { FUELS } from './thermo/fuels';
@@ -181,6 +182,15 @@ const REMEDIES: Record<string, Remedy> = {
         else if (c.diesel) c.diesel.injectionStart -= 2;
         return { deg: 2 };
       });
+    },
+  },
+  // A little fuel lit ahead of the main injection: less of it waits to burn at once.
+  addPilot: {
+    for: ['harshCombustion'],
+    apply: (e) => {
+      if (!isDiesel(e) || e.diesel?.pilot) return null;
+      const pilot = defaultPilot(e);
+      return edit(e, (c) => { setPilot(c, pilot); return { mg: pilot.quantity }; });
     },
   },
   dieselCompression: {

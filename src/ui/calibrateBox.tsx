@@ -285,7 +285,7 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
 /** How many cells of each map the calibration changed. */
 function countChanges(a: EcuConfig, b: EcuConfig): [string, number][] {
   const out: [string, number][] = [];
-  for (const k of ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as const) {
+  for (const k of ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'pilotQuantity', 'pilotDwell', 'egr', 'camIntake', 'camExhaust'] as const) {
     const ma = a[k], mb = b[k];
     if (!mb) continue;
     if (!ma) { out.push([k, mb.z.length]); continue; }

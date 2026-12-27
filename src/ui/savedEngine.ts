@@ -11,8 +11,9 @@ export function mergeDefaults<T>(base: T, saved: T): T {
 }
 
 /**
- * A saved engine on its preset. The racing breathing fields are left out when they were not
- * saved: their absence is a setting (road parts), not a gap to fill with the preset's.
+ * A saved engine on its preset. The racing breathing fields and the diesel pilot injection with its
+ * ECU maps are left out when they were not saved: their absence is a setting (road parts, a single
+ * injection), not a gap to fill with the preset's.
  */
 export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineConfig {
   const out = mergeDefaults(preset, saved);
@@ -20,5 +21,8 @@ export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineCo
   if (saved.intakeValve && !saved.intakeValve.port) delete out.intakeValve.port;
   if (saved.fuel && saved.fuel.airShare === undefined) delete out.fuel.airShare;
   if (saved.intake && saved.intake.filterDrop === undefined) delete out.intake.filterDrop;
+  if (saved.diesel && !saved.diesel.pilot) delete out.diesel!.pilot;
+  if (saved.ecu && !saved.ecu.pilotQuantity) delete out.ecu!.pilotQuantity;
+  if (saved.ecu && !saved.ecu.pilotDwell) delete out.ecu!.pilotDwell;
   return out;
 }

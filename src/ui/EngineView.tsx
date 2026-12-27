@@ -429,11 +429,13 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
         { x: cx + side * bowl.rx * 0.95, y: pistonY + bowl.ry * 0.35 },
         { x: cx + side * bowl.rx * 0.55, y: pistonY + bowl.ry * 0.85 },
       ]);
-      const grow = (angle: number) => Math.min(1, Math.max(0, (angle - diesel.injectionStart) / 5));
-      const injecting = theta >= diesel.injectionStart && theta <= diesel.injectionEnd;
-      const fading = theta > diesel.injectionEnd && theta < diesel.injectionEnd + 4;
-      if (injecting || fading) {
-        const f = grow(theta);
+      // The pilot is over too soon to reach the wall: a spray grows for as long as it is fed.
+      const sprays = diesel.pilot ? [diesel.pilot, diesel] : [diesel];
+      const reach = (s: (typeof sprays)[number], angle: number) => Math.min(1, Math.max(0, (Math.min(angle, s.injectionEnd + (s === diesel ? 5 : 1)) - s.injectionStart) / 5));
+      for (const s of sprays) {
+        const fading = theta > s.injectionEnd;
+        if (theta < s.injectionStart || theta >= s.injectionEnd + 4) continue;
+        const f = reach(s, theta);
         ctx.lineCap = 'round';
         for (const p of targets) {
           const end = { x: tip.x + (p.x - tip.x) * f, y: tip.y + (p.y - tip.y) * f };
@@ -449,9 +451,11 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
         }
         ctx.lineCap = 'butt';
       }
-      if (diesel.ignitionAngle !== undefined && theta >= diesel.ignitionAngle && xb < 0.995) {
-        const f = 0.8 * grow(Math.min(theta, diesel.injectionEnd));
-        const strength = theta < diesel.ignitionAngle + 4 ? 0.95 : 0.3 + 0.55 * (1 - xb);
+      // The flame sits on the last spray that has lit.
+      const lit = sprays.filter((s) => s.ignitionAngle !== undefined && theta >= s.ignitionAngle).pop();
+      if (lit && xb < 0.995) {
+        const f = 0.8 * reach(lit, Math.min(theta, lit.injectionEnd));
+        const strength = theta < lit.ignitionAngle! + 4 ? 0.95 : 0.3 + 0.55 * (1 - xb);
         for (const p of targets) {
           const fx = tip.x + (p.x - tip.x) * f, fy = tip.y + (p.y - tip.y) * f;
           const r = 5 + 8 * Math.sqrt(xb);

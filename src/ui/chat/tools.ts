@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
+import { compressorOf, displacedVolume, EngineConfig, PILOT_RANGE } from '../../core/config';
 import { diagnoseGeometry, diagnoseRange } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
@@ -36,7 +36,7 @@ export interface ChatContext {
 }
 
 /** ECU maps the chat can read and change, with the factor from stored to shown units and the row axis. */
-const ECU_MAPS = ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as const;
+const ECU_MAPS = ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'pilotQuantity', 'pilotDwell', 'egr', 'camIntake', 'camExhaust'] as const;
 type EcuMapId = (typeof ECU_MAPS)[number];
 const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge' | 'pedal'; min: number; max: number }> = {
   spark: { unit: 'deg BTDC', factor: 1, rows: 'charge', min: -30, max: 60 },
@@ -45,6 +45,8 @@ const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge
   boost: { unit: 'bar gauge at full pedal (the pedal scales it)', factor: 1e-5, min: 0, max: 4 },
   injection: { unit: 'deg BTDC, start of injection', factor: 1, rows: 'pedal', min: -20, max: 40 },
   smoke: { unit: 'richest lambda the smoke limiter allows', factor: 1, min: 1, max: 3 },
+  pilotQuantity: { unit: 'mg per injection, fuel of the diesel pilot injection (0: no pilot there; under 0.8 it is left out)', factor: 1, rows: 'pedal', min: 0, max: PILOT_RANGE.quantity },
+  pilotDwell: { unit: 'microseconds from the end of the pilot injection to the start of the main one', factor: 1, rows: 'pedal', min: PILOT_RANGE.minDwell, max: PILOT_RANGE.dwell },
   egr: { unit: '% of the charge (rate target)', factor: 100, rows: 'pedal', min: 0, max: EGR_MAX_RATE * 100 },
   camIntake: { unit: 'deg crank, intake advance', factor: 1, rows: 'pedal', min: 0, max: 70 },
   camExhaust: { unit: 'deg crank, exhaust retard', factor: 1, rows: 'pedal', min: 0, max: 70 },
@@ -398,7 +400,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         return n;
       });
       const kw = (torque: number, rpm: number) => r1((torque * rpm * Math.PI) / 30 / 1000);
-      const limits = limitsFor(goal);
+      const limits = limitsFor(goal, config);
       const kind = isDieselConfig(config) ? 'diesel' : 'petrol';
       return JSON.stringify({
         goal,

@@ -1,6 +1,6 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
+import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, defaultPilot, DIESEL_DATA, EngineConfig, PILOT_RANGE, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
-import { defaultEcu } from '../core/ecu';
+import { defaultEcu, setPilot } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
 import i18n from './i18n';
@@ -98,6 +98,8 @@ export const isDiesel = (s: UiState | EngineConfig) => !!FUELS[('config' in s ? 
 const petrolOnly = (s: UiState) => !isDiesel(s);
 const hasWallHeat = (s: UiState) => s.config.heatTransfer.model === 'woschni';
 const dieselOf = (s: UiState) => s.config.diesel ?? DEFAULT_DIESEL_INJECTION;
+const pilotOf = (s: UiState) => s.config.diesel?.pilot ?? defaultPilot(s.config);
+const hasPilot = (s: UiState) => isDiesel(s) && !!s.config.diesel?.pilot;
 /** The ECU's maps set spark, mixture, boost and injection timing (their sliders hide). */
 export const ecuOn = (s: UiState) => !!s.config.ecu?.enabled;
 const manual = (s: UiState) => !ecuOn(s);
@@ -218,6 +220,13 @@ export const PARAMS: ParamDef[] = [
   { ...slider('cetane', 'fuel', 35, 70, 1, 'CN', (s) => s.config.fuel.cetane ?? 52, (s, v) => (s.config.fuel.cetane = v)), visible: isDiesel },
   { ...slider('injectionStart', 'ecu', -10, 30, 0.5, '°', (s) => dieselOf(s).injectionStart, (s, v) => (s.config.diesel = { ...dieselOf(s), injectionStart: v }), 1), visible: (s) => isDiesel(s) && manual(s) },
   { ...slider('railPressure', 'ecu', 300, 2500, 50, 'bar', (s) => dieselOf(s).railPressure / 1e5, (s, v) => (s.config.diesel = { ...dieselOf(s), railPressure: v * 1e5 })), visible: isDiesel },
+  {
+    kind: 'select', key: 'pilot', group: 'ecu', visible: isDiesel, options: ['yes', 'no'],
+    get: (s) => (s.config.diesel?.pilot ? 'yes' : 'no'),
+    set: (s, v) => { if ((v === 'yes') !== !!s.config.diesel?.pilot) setPilot(s.config, v === 'yes' ? defaultPilot(s.config) : undefined); },
+  },
+  { ...slider('pilotQuantity', 'ecu', DIESEL_DATA.minInjection, PILOT_RANGE.quantity, 0.1, 'mg', (s) => pilotOf(s).quantity, (s, v) => setPilot(s.config, { ...pilotOf(s), quantity: v }), 1), visible: (s) => hasPilot(s) && !(ecuOn(s) && s.config.ecu!.pilotQuantity) },
+  { ...slider('pilotDwell', 'ecu', PILOT_RANGE.minDwell, PILOT_RANGE.dwell, 50, 'µs', (s) => pilotOf(s).dwell, (s, v) => setPilot(s.config, { ...pilotOf(s), dwell: v })), visible: (s) => hasPilot(s) && !(ecuOn(s) && s.config.ecu!.pilotDwell) },
   {
     kind: 'select', key: 'injection', group: 'fuel', visible: petrolOnly, options: ['vapour', 'port', 'airbox', 'direct'],
     get: (s) => (s.config.fuel.injection === 'port' && s.config.fuel.airShare !== undefined ? 'airbox' : s.config.fuel.injection ?? 'vapour'), set: setInjection,
@@ -348,6 +357,8 @@ tune('lambda', { typicalOf: (s) => (isDiesel(s) ? [1.2, 1.5] : [0.85, 1.05]) });
 tune('cetane', { typical: [46, 56] });
 tune('injectionStart', { typical: [-2, 20] });
 tune('railPressure', { typical: [1200, 2200] });
+tune('pilotQuantity', { typical: [1, 3] });
+tune('pilotDwell', { typical: [300, 1500] });
 tune('sparkAdvance', { typical: [-5, 40] });
 tune('octane', { typical: [91, 100] });
 tune('sootLoad', { typical: [0, 3] });

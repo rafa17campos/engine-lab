@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationBox, useCalibration } from './calibrateBox';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { defaultEgrMap, EcuConfig, flatCamMap, Map1D, Map2D } from '../core/ecu';
+import { defaultEgrMap, defaultPilotMaps, EcuConfig, flatCamMap, Map1D, Map2D } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
 import { CycleResult } from '../core/simulator';
 import { num } from './format';
 import { Intro } from './intro';
 
-export type MapId = 'spark' | 'lambda' | 'enrich' | 'boost' | 'injection' | 'smoke' | 'egr' | 'camIntake' | 'camExhaust';
+export type MapId = 'spark' | 'lambda' | 'enrich' | 'boost' | 'injection' | 'smoke' | 'pilotQuantity' | 'pilotDwell' | 'egr' | 'camIntake' | 'camExhaust';
 
 interface MapSpec {
   /** Shown value = stored × scale. */
@@ -26,13 +26,15 @@ const SPECS: Record<MapId, MapSpec> = {
   boost: { scale: 1e-5, step: 0.05, digits: 2 },
   injection: { scale: 1, step: 0.5, digits: 1, rows: 'pedal' },
   smoke: { scale: 1, step: 0.05, digits: 2 },
+  pilotQuantity: { scale: 1, step: 0.1, digits: 1, rows: 'pedal' },
+  pilotDwell: { scale: 1, step: 50, digits: 0, rows: 'pedal' },
   egr: { scale: 100, step: 5, digits: 0, rows: 'pedal' },
   camIntake: { scale: 1, step: 2, digits: 0, rows: 'pedal' },
   camExhaust: { scale: 1, step: 2, digits: 0, rows: 'pedal' },
 };
 
 export function availableMaps(ecu: EcuConfig | undefined): MapId[] {
-  return (['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as MapId[]).filter((m) => ecu?.[m]);
+  return (['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'pilotQuantity', 'pilotDwell', 'egr', 'camIntake', 'camExhaust'] as MapId[]).filter((m) => ecu?.[m]);
 }
 
 /** Every map as a grid of rows (1D maps: one row). */
@@ -120,6 +122,13 @@ export function EcuTab({ config, original, result, onChange, onEnable, calibrati
         {!!config.egr?.opening && !ecu.egr && (ecu.spark ?? ecu.injection) && (
           <button className="link" onClick={() => { onChange({ ...ecu, egr: defaultEgrMap((ecu.spark ?? ecu.injection)!.x, diesel) }); setMapId('egr'); }}>+ {t('ecu.addEgr')}</button>
         )}
+        {config.diesel?.pilot && ecu.injection && (!ecu.pilotQuantity || !ecu.pilotDwell) && (
+          <button className="link" onClick={() => {
+            const maps = defaultPilotMaps(config.diesel!.pilot!, ecu.injection!.x, ecu.revLimit);
+            onChange({ ...ecu, pilotQuantity: ecu.pilotQuantity ?? maps.pilotQuantity, pilotDwell: ecu.pilotDwell ?? maps.pilotDwell });
+            setMapId(ecu.pilotQuantity ? 'pilotDwell' : 'pilotQuantity');
+          }}>+ {t('ecu.addPilot')}</button>
+        )}
         {!diesel && !ecu.enrich && ecu.lambda && (
           <button className="link" onClick={() => { onChange({ ...ecu, enrich: topRow(ecu.lambda!) }); setMapId('enrich'); }}>+ {t('ecu.addEnrich')}</button>
         )}
@@ -132,7 +141,7 @@ export function EcuTab({ config, original, result, onChange, onEnable, calibrati
         original={original?.[id]}
         at={{ rpm: result.rpm, row: SPECS[id].rows === 'pedal' ? config.operating.throttle : result.ecu?.charge ?? 0 }}
         onChange={(m) => onChange({ ...ecu, [id]: m })}
-        onRemove={(id === 'enrich' || id === 'egr' || id === 'camIntake' || id === 'camExhaust') && !original?.[id] ? () => onChange({ ...ecu, [id]: undefined }) : undefined}
+        onRemove={(id === 'enrich' || id === 'egr' || id === 'camIntake' || id === 'camExhaust' || id === 'pilotQuantity' || id === 'pilotDwell') && !original?.[id] ? () => onChange({ ...ecu, [id]: undefined }) : undefined}
       />
       <CalibrationBox cal={calibration} config={liveConfig} onApply={onChange} />
     </div>
@@ -150,6 +159,8 @@ function LivePanel({ result, config }: { result: CycleResult; config: EngineConf
     rows.push([t('ecu.live.spark'), `${num(c.spark, 1)}°`]);
   }
   if (c.injectionStart !== undefined) rows.push([t('ecu.live.injection'), `${num(c.injectionStart, 1)}°`]);
+  if (c.pilotQuantity !== undefined) rows.push([t('ecu.live.pilotQuantity'), `${num(c.pilotQuantity, 1)} mg`]);
+  if (c.pilotDwell !== undefined) rows.push([t('ecu.live.pilotDwell'), `${num(c.pilotDwell, 0)} µs`]);
   rows.push([t(c.injectionStart !== undefined ? 'ecu.live.smoke' : 'ecu.live.lambda'), num(1 / c.phi, 2)]);
   if (c.camIntake !== undefined) rows.push([t('ecu.live.camIntake'), `${num(c.camIntake, 0)}°`]);
   if (c.camExhaust !== undefined) rows.push([t('ecu.live.camExhaust'), `${num(c.camExhaust, 0)}°`]);

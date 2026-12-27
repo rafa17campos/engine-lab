@@ -106,7 +106,7 @@ export function Inspector({ config, result, index }: { config: EngineConfig; res
   if (exOpen && tr.pressure[i] > 1.8 * tr.exhaustPortPressure[i]) notes.push(t('inspector.notes.blowdown'));
   const dz = result.diesel;
   if (dz) {
-    if (theta >= dz.injectionStart && theta <= dz.injectionEnd) notes.push(t('inspector.notes.injecting'));
+    if ([dz, dz.pilot].some((s) => s && theta >= s.injectionStart && theta <= s.injectionEnd)) notes.push(t('inspector.notes.injecting'));
     if (dz.ignitionAngle !== undefined && Math.abs(theta - dz.ignitionAngle) < 1.5) notes.push(t('inspector.notes.ignition'));
   } else if (Math.abs(theta - result.sparkAngle) < 1.5 && config.combustion.model === 'wiebe') notes.push(t('inspector.notes.spark'));
   if (xb > 0.005 && xb < 0.995) notes.push(t('inspector.notes.burning', { value: num(xb * 100, 0) }));
@@ -160,6 +160,7 @@ export function cycleEvents(config: EngineConfig, r: CycleResult): { id: string;
     { id: 'pMax', angle: r.pMaxAngle },
   ];
   if (r.diesel) {
+    if (r.diesel.pilot) list.push({ id: 'pilotStart', angle: r.diesel.pilot.injectionStart });
     list.push({ id: 'injectionStart', angle: r.diesel.injectionStart }, { id: 'injectionEnd', angle: r.diesel.injectionEnd });
     if (r.diesel.ignitionAngle !== undefined) list.push({ id: 'ignition', angle: r.diesel.ignitionAngle }, { id: 'ca10', angle: r.ca10 }, { id: 'ca50', angle: r.ca50 }, { id: 'ca90', angle: r.ca90 });
   } else if (config.combustion.model === 'wiebe') {
