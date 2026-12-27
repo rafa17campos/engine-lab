@@ -10,10 +10,12 @@ export class LiveAudio {
   private volume: GainNode | null = null;
   private pausing = 0;
   private opening: Promise<boolean> | null = null;
+  /** The page wants it running: a suspension on its way must not have the last word. */
+  private wanted = false;
   /** Last report of the audio thread: share of its time it needs, and its oversampling. */
   report: FromWorklet | null = null;
 
-  /** Told once if the device cannot keep up: the sound is off from then on. */
+  /** Told if the device cannot keep up: the sound is closed then, and `open` tries again. */
   constructor(private readonly onTooSlow: () => void) {}
 
   /** Browsers without an audio worklet (or a page not served securely) have no live sound. */
@@ -21,32 +23,41 @@ export class LiveAudio {
     return typeof AudioContext !== 'undefined' && typeof AudioWorkletNode !== 'undefined';
   }
 
-  /** From a click or a key: browsers only let sound start then. */
+  /**
+   * From a click, a key or a finger lifted, and every time: browsers only let sound start inside
+   * one of those (a finger coming down is not enough), so it is asked for here, before any wait.
+   */
   open(): Promise<boolean> {
-    this.opening ??= (async () => {
-      try {
-        const ctx = new AudioContext({ latencyHint: 'interactive' });
-        this.ctx = ctx;
-        await ctx.audioWorklet.addModule(workletUrl);
-        if (this.ctx !== ctx) return false;
-        const node = new AudioWorkletNode(ctx, 'live-engine', { numberOfInputs: 0, outputChannelCount: [1] });
-        this.node = node;
-        this.volume = ctx.createGain();
-        this.volume.gain.value = 0;
-        node.connect(softLimiter(ctx)).connect(this.volume).connect(ctx.destination);
-        node.port.onmessage = (ev: MessageEvent<FromWorklet>) => {
-          this.report = ev.data;
-          if (!ev.data.tooSlow) return;
-          this.close();
-          this.onTooSlow();
-        };
-        return true;
-      } catch (err) {
-        console.warn('live sound unavailable', err);
-        return false;
-      }
-    })();
+    window.clearTimeout(this.pausing);
+    this.wanted = true;
+    this.opening ??= this.make();
+    void this.ctx?.resume();
     return this.opening;
+  }
+
+  private async make(): Promise<boolean> {
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      await ctx.audioWorklet.addModule(workletUrl);
+      if (this.ctx !== ctx) return false;
+      const node = new AudioWorkletNode(ctx, 'live-engine', { numberOfInputs: 0, outputChannelCount: [1] });
+      this.node = node;
+      this.volume = ctx.createGain();
+      this.volume.gain.value = 0;
+      node.connect(softLimiter(ctx)).connect(this.volume).connect(ctx.destination);
+      node.port.onmessage = (ev: MessageEvent<FromWorklet>) => {
+        this.report = ev.data;
+        if (!ev.data.tooSlow) return;
+        this.close();
+        this.onTooSlow();
+      };
+      return true;
+    } catch (err) {
+      console.warn('live sound unavailable', err);
+      if (this.ctx === ctx) this.close();
+      return false;
+    }
   }
 
   private post(m: ToWorklet) { this.node?.port.postMessage(m); }
@@ -54,14 +65,15 @@ export class LiveAudio {
   /** Another engine's voice, from the state it is in. */
   voice(voice: LiveVoice, control: LiveControl) { this.post({ voice, control }); }
 
-  /** Where the engine is now; the sound gets there over `over` s (a frame). */
-  set(control: LiveControl, over: number) { this.post({ control, over }); }
+  /** Where the engine is now; the sound gets there over `over` s (a frame). A thread at rest is not told: it would only pile up. */
+  set(control: LiveControl, over: number) { if (this.ctx?.state === 'running') this.post({ control, over }); }
 
   /** Fade in (slowly the first time) and out; silent, the audio thread rests. */
   play(fade = 0.05) {
     const { ctx, volume } = this;
     if (!ctx || !volume) return;
     window.clearTimeout(this.pausing);
+    this.wanted = true;
     void ctx.resume();
     volume.gain.cancelScheduledValues(ctx.currentTime);
     volume.gain.setTargetAtTime(MASTER_GAIN, ctx.currentTime, fade);
@@ -69,11 +81,18 @@ export class LiveAudio {
 
   pause() {
     const { ctx, volume } = this;
-    if (!ctx || !volume) return;
+    this.wanted = false;
+    if (!ctx) return;
     window.clearTimeout(this.pausing);
+    // Still opening: nothing is heard yet.
+    if (!volume) { this.rest(ctx); return; }
     volume.gain.cancelScheduledValues(ctx.currentTime);
     volume.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
-    this.pausing = window.setTimeout(() => void ctx.suspend(), 250);
+    this.pausing = window.setTimeout(() => this.rest(ctx), 250);
+  }
+
+  private rest(ctx: AudioContext) {
+    void ctx.suspend().then(() => { if (this.wanted && this.ctx === ctx) void ctx.resume(); }).catch(() => {});
   }
 
   close() {

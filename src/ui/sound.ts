@@ -431,7 +431,7 @@ export class EngineSound {
       this.gain.gain.value = 0;
       this.shaper.connect(this.gain).connect(this.ctx.destination);
     }
-    void this.ctx.resume();
+    this.wake();
     return this.ctx;
   }
 
@@ -479,14 +479,7 @@ export class EngineSound {
     const ctx = this.ensure();
     this.pulling = true;
     const s = pullSound(points, config, ctx.sampleRate);
-    this.start(s.samples, playbackGain(s.level), false, () => {
-      this.pulling = false;
-      this.pullClock = null;
-      this.source = null;
-      onEnd?.();
-      if (this.loop) this.play(this.loop.point, this.loop.config);
-      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    });
+    this.start(s.samples, playbackGain(s.level), false, this.ending(ctx, onEnd));
     const rpms = points.map((p) => p.rpm);
     this.pullClock = { start: ctx.currentTime, traj: pullTrajectory(Math.min(...rpms), Math.max(...rpms)) };
   }
@@ -498,14 +491,7 @@ export class EngineSound {
     const ctx = this.ensure();
     this.pulling = true;
     const s = sequenceSound(points, starts, duration, config, ctx.sampleRate);
-    this.start(s.samples, playbackGain(s.level), false, () => {
-      this.pulling = false;
-      this.clip = null;
-      this.source = null;
-      onEnd?.();
-      if (this.loop) this.play(this.loop.point, this.loop.config);
-      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    });
+    this.start(s.samples, playbackGain(s.level), false, this.ending(ctx, onEnd));
     this.clip = { start: ctx.currentTime, duration };
   }
 
@@ -578,13 +564,54 @@ export class EngineSound {
     for (const src of st.sources) { src.onended = null; try { src.stop(now + 0.15); } catch { /* not started */ } }
   }
 
-  /** Silent for as long as something else is heard (real-time driving), then as it was. */
+  private hushed = false;
+
+  /**
+   * Silent for as long as something else is heard (real-time driving), then as it was: the steady
+   * sound goes on, whatever was asked of it meanwhile, but a run being played is over.
+   */
   hush(on: boolean) {
-    if (on) void this.ctx?.suspend(); else if (this.ctx?.state === 'suspended') void this.ctx.resume();
+    if (on === this.hushed) return;
+    this.hushed = on;
+    if (on) this.dropPull();
+    this.wake();
+  }
+
+  /** Running, or suspended while hushed. */
+  private wake() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.hushed) void ctx.resume();
+    // Suspending takes a moment, and by then it may no longer be wanted.
+    else void ctx.suspend().then(() => { if (!this.hushed) void ctx.resume(); }).catch(() => {});
   }
 
   stopPull() {
     if (this.pulling) this.source?.stop();
+  }
+
+  /** The end of the pull or the run being played, once. */
+  private endPull: (() => void) | null = null;
+
+  private ending(ctx: AudioContext, onEnd?: () => void): () => void {
+    this.endPull = () => {
+      this.pulling = false;
+      this.pullClock = null;
+      this.clip = null;
+      this.source = null;
+      onEnd?.();
+      if (this.loop) this.play(this.loop.point, this.loop.config);
+      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    };
+    return this.endPull;
+  }
+
+  /** End it now, without waiting for the audio thread to say so: suspended, it never does. */
+  private dropPull() {
+    if (!this.pulling || !this.source) return;
+    this.source.onended = null;
+    this.source.stop();
+    this.endPull?.();
   }
 
   stop() {
