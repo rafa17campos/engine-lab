@@ -440,7 +440,8 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'use_design': {
       const d = ctx.designs.get(String(input.design_id));
       if (!d) return fail('unknown design_id');
-      ctx.setUi((s) => ({ ...s, presetId: d.template, config: d.config }));
+      // Nothing of the engine it replaces: its other fuel, its friction and altitude (the design was worked out without).
+      ctx.setUi(() => ({ presetId: d.template, config: d.config, extras: { frictionScale: 1, altitude: 0 } }));
       return JSON.stringify({ loaded: input.design_id });
     }
     default:
