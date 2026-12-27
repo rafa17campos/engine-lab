@@ -340,6 +340,9 @@ const CAM_LATCH_ANGLE: f64 = 90.0;
 /// How far past its spark angle a cylinder still fires late when the spark moves earlier, deg.
 const LATE_SPARK_WINDOW: f64 = 45.0;
 
+/// The same for a diesel's start of injection, deg.
+const LATE_INJECTION_WINDOW: f64 = 45.0;
+
 fn crossed(a: f64, b: f64, target: f64) -> bool {
     let k = ((a - target) / 720.0).ceil();
     let t = target + 720.0 * k;
@@ -2289,8 +2292,12 @@ impl EngineSimulator {
         let la = a - off;
         let lb = b - off;
         let (inj_start, rail) = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION, |d| (d.injection_start, d.rail_pressure));
-        let soi = -inj_start;
-        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() && crossed(la, lb, soi) {
+        // A start moved earlier between cycles can land behind a cylinder that has not injected yet: it injects at once, late.
+        let start = -inj_start;
+        let late_by = wrap_cycle(la) - start;
+        let late = late_by > 1e-9 && late_by < LATE_INJECTION_WINDOW;
+        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() && (crossed(la, lb, start) || late) {
+            let soi = if late { wrap_cycle(la) } else { start };
             let m_fuel = self.direct_fuel_for(c, o);
             let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
             let dp = m::max(rail - self.p[i], 1e5);

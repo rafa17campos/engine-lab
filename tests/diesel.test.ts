@@ -5,6 +5,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
 import { simulate } from '../src/core/backend';
+import { EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
   const e = cloneConfig(PRESETS.psa_dw10cted4);
@@ -97,6 +98,65 @@ describe('diesel (compression ignition)', () => {
     // 0.6008; they multiply: 2.56 exp(0.3741) = 3.72 crank degrees (added, it would be 8.7).
     expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(3.72, 2);
   });
+
+  /**
+   * Fuel each cylinder gets at each firing (from one intake closing to the next), with the start of
+   * injection taken from a map that goes from 2 deg after TDC at 1900 rpm to 3 deg before at 2100.
+   */
+  const firings = (speeds: number[]) => {
+    const e = hdi(speeds[0], 0.5);
+    e.ecu = { ...e.ecu!, injection: { x: [1900, 2100], y: [0, 1], z: [[-2, 3], [-2, 3]] } };
+    const sim = new EngineSimulator(e, { trace: false, transient: true });
+    const inside = sim as any;
+    const fired: { cycle: number; fuel: number; asked?: number; soi?: number; injections: number }[] = [];
+    const open: ((typeof fired)[number] & { ivc: unknown; last?: unknown })[] = [];
+    let cycle = 0, at = -1;
+    const { dieselEvents, addLiquidFuel } = inside;
+    inside.addLiquidFuel = (o: number, m: number) => {
+      open[at].fuel += m;
+      addLiquidFuel.call(sim, o, m);
+    };
+    inside.dieselEvents = (c: number, ...rest: unknown[]) => {
+      const cyc = inside.cyc[c];
+      if (cyc.ivc && open[c]?.ivc !== cyc.ivc) {
+        if (open[c]) fired.push({ ...open[c], cycle });
+        open[c] = { ivc: cyc.ivc, cycle, fuel: 0, injections: 0 };
+      }
+      at = c;
+      dieselEvents.call(sim, c, ...rest);
+      const d = cyc.diesel;
+      if (d && d !== open[c].last) Object.assign(open[c], { last: d, soi: d.soi, asked: d.mFuel, injections: open[c].injections + 1 });
+    };
+    for (cycle = 0; cycle < speeds.length; cycle++) {
+      sim.setOperating(speeds[cycle], 0.5);
+      sim.step();
+    }
+    return fired;
+  };
+
+  it('a start of injection that moves to before TDC does not skip the cylinder already there: it injects at once', () => {
+    const fired = firings([1900, 1900, 2100, 2100]);
+    expect(fired.length).toBe(12);
+    for (const f of fired) {
+      expect(f.injections).toBe(1);
+      expect(f.asked!).toBeGreaterThan(1e-5);
+      expect(f.fuel / f.asked!).toBeCloseTo(1, 9);
+    }
+    // The one at firing TDC when the start moved injects there, and says so.
+    const late = fired.filter((f) => f.soi !== 2 && f.soi !== -3);
+    expect(late.length).toBe(1);
+    expect(late[0].soi!).toBeCloseTo(0, 6);
+  }, 120000);
+
+  it('a start of injection that moves to after TDC does not inject twice', () => {
+    const fired = firings([2100, 2100, 1900, 1900]);
+    expect(fired.length).toBe(12);
+    for (const f of fired) {
+      expect(f.injections).toBe(1);
+      expect(f.fuel / f.asked!).toBeCloseTo(1, 9);
+      expect([2, -3]).toContain(f.soi);
+    }
+  }, 120000);
 
   it('starts its textbook ladder from the air-standard Diesel cycle', () => {
     const e = hdi(2000);
