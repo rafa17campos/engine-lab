@@ -10,7 +10,7 @@ export class LiveAudio {
   private volume: GainNode | null = null;
   private pausing = 0;
   private opening: Promise<boolean> | null = null;
-  /** The page wants it running: a suspension on its way must not have the last word. */
+  /** The page wants it running. */
   private wanted = false;
   /** Last report of the audio thread: share of its time it needs, and its oversampling. */
   report: FromWorklet | null = null;
@@ -36,7 +36,7 @@ export class LiveAudio {
       // One that failed is not kept: the next time it is tried again.
       void opening.then((ok) => { if (!ok && this.opening === opening) this.opening = null; });
     }
-    void this.ctx?.resume();
+    if (this.ctx) this.settle(this.ctx);
     return this.opening;
   }
 
@@ -79,7 +79,7 @@ export class LiveAudio {
     if (!ctx || !volume) return;
     window.clearTimeout(this.pausing);
     this.wanted = true;
-    void ctx.resume();
+    this.settle(ctx);
     volume.gain.cancelScheduledValues(ctx.currentTime);
     volume.gain.setTargetAtTime(MASTER_GAIN, ctx.currentTime, fade);
   }
@@ -90,14 +90,19 @@ export class LiveAudio {
     if (!ctx) return;
     window.clearTimeout(this.pausing);
     // Still opening: nothing is heard yet.
-    if (!volume) { this.rest(ctx); return; }
+    if (!volume) { this.settle(ctx); return; }
     volume.gain.cancelScheduledValues(ctx.currentTime);
     volume.gain.setTargetAtTime(0, ctx.currentTime, 0.04);
-    this.pausing = window.setTimeout(() => this.rest(ctx), 250);
+    this.pausing = window.setTimeout(() => this.settle(ctx), 250);
   }
 
-  private rest(ctx: AudioContext) {
-    void ctx.suspend().then(() => { if (this.wanted && this.ctx === ctx) void ctx.resume(); }).catch(() => {});
+  /**
+   * Running or at rest, as the page wants it. Both take a while, and one asked for before the other
+   * has landed may do nothing: once there, it looks again. (Closed meanwhile, it ends in an error.)
+   */
+  private settle(ctx: AudioContext) {
+    const { wanted } = this;
+    (wanted ? ctx.resume() : ctx.suspend()).then(() => { if (this.ctx === ctx && this.wanted !== wanted) this.settle(ctx); }).catch(() => {});
   }
 
   close() {

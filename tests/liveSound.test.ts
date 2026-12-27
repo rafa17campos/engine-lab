@@ -175,7 +175,10 @@ describe('whether the device keeps up', () => {
   });
 });
 
-/** An audio context that only keeps its state; suspending takes a moment, as in a browser. */
+/**
+ * An audio context that only keeps its state. As in a browser, resuming and suspending take a moment
+ * (`slow`: more, as a sound card waking up), and suspending one that is not running yet does nothing.
+ */
 class Context {
   static last: Context;
   static made: Context[] = [];
@@ -187,8 +190,9 @@ class Context {
   destination = {};
   constructor() { Context.last = this; Context.made.push(this); }
   async close() { this.closed = true; }
-  async resume() { await null; this.state = 'running'; }
-  async suspend() { await null; await null; this.state = 'suspended'; }
+  static slow = 1;
+  async resume() { for (let i = 0; i < Context.slow; i++) await null; this.state = 'running'; }
+  async suspend() { const ran = this.state === 'running'; await null; await null; if (ran) this.state = 'suspended'; }
   private node = () => { const n = { gain: { value: 0, cancelScheduledValues() {}, setTargetAtTime() {} }, connect: (to: unknown) => to }; return n; };
   createGain = this.node;
   createWaveShaper = this.node;
@@ -225,6 +229,16 @@ describe('the app\'s own sound while driving', () => {
     s.hush(false);
     await settled();
     expect(Context.last.state).toBe('running');
+    // And the other way round: hushed again before the sound has come back.
+    s.hush(true);
+    await settled();
+    Context.slow = 6;
+    s.hush(false);
+    await null;
+    s.hush(true);
+    await settled();
+    Context.slow = 1;
+    expect(Context.last.state).toBe('suspended');
   });
 
   it('is silent from the start if it is first asked for while driving', async () => {
@@ -321,6 +335,26 @@ describe('opening and closing the live sound', () => {
     a.pause();
     vi.advanceTimersByTime(300);
     await rest();
+    expect(Context.last.state).toBe('suspended');
+  });
+
+  it('paused before the start has got anywhere, it ends at rest', async () => {
+    browser();
+    const a = new LiveAudio(() => {});
+    await opened(a);
+    a.pause();
+    vi.advanceTimersByTime(300);
+    await rest();
+    expect(Context.last.state).toBe('suspended');
+    // A sound card that takes longer to wake up than the pause to come.
+    Context.slow = 10;
+    void a.open();
+    await null;
+    a.pause();
+    vi.advanceTimersByTime(300);
+    await rest();
+    await rest();
+    Context.slow = 1;
     expect(Context.last.state).toBe('suspended');
   });
 
