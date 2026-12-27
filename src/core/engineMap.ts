@@ -105,15 +105,19 @@ export interface EngineMap {
  *    degrees, full load up to 3 %. Intake runners of 8 segments instead of 4.
  *    Steady points end on a step short enough for the waves in the runners: up to 6 % more
  *    filling below 2000 rpm, 10 % in the racing engines at 3000.
+ * 22 (diesel engines only): in the ignition delay the pressure term adds to the temperature term
+ *    again (19 had made them multiply): the independent sources print it so, and it is what measured
+ *    delays bear out (see ignitionDelayDegrees). The delay is about twice as long, so the fuel
+ *    lights later and more of it burns at once. Petrol engines keep 21.
  * Not counted: a diesel cylinder no longer misses its injection when the start moves from after to
  *    before TDC between cycles. Of what a map holds, only a turbo step whose injection map crosses
  *    TDC from one pedal to the other saw it, in its first cycle: in the DW10 with its stage 1
  *    calibration, at one of the three speeds, the time constant went from 0.501 to 0.498 s and the
  *    torque before the turbo from 205 to 208 N·m. The presets as they come do not cross it.
  */
-export const MAP_PHYSICS = 21;
+export const MAP_PHYSICS = 22;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_DIESEL = 21;
+const MAP_PHYSICS_DIESEL = 22;
 const MAP_PHYSICS_PETROL_TURBO = 21;
 const MAP_PHYSICS_NO_TURBO = 21;
 
