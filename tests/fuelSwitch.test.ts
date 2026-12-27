@@ -3,7 +3,7 @@ import { cloneConfig } from '../src/core/config';
 import { ecuCommand } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { mapKey } from '../src/core/engineMap';
-import { PARAMS, SelectDef, SliderDef, UiState } from '../src/ui/params';
+import { effectiveConfig, originalEcu, PARAMS, SelectDef, SliderDef, UiState } from '../src/ui/params';
 import { openSaved } from '../src/ui/savedEngine';
 
 const fuel = PARAMS.find((p) => p.key === 'fuelType') as SelectDef;
@@ -116,6 +116,21 @@ describe('switching the fuel', () => {
     fuel.set(p, 'gasoline');
     expect(octane.get(p)).toBe(98);
     expect(json(p.config.ecu!.enrich)).toBe(json(PRESETS.mazda_skyactiv_20.ecu!.enrich));
+  });
+
+  it('at altitude the maps of the switch are still the original ones to reset to', () => {
+    for (const id of ['psa_dw10cted4', 'vw_15etsi']) {
+      const s = state(id);
+      s.extras.altitude = 1500;
+      expect(json(originalEcu(s))).toBe(json(PRESETS[id].ecu));
+      fuel.set(s, other(id));
+      expect(json(originalEcu(s))).toBe(json(s.config.ecu));
+    }
+    // Worked out from the engine with the altitude in it, a petrol's are others.
+    const s = state('psa_dw10cted4');
+    s.extras.altitude = 1500;
+    fuel.set(s, 'gasoline');
+    expect(json(originalEcu({ ...s, config: effectiveConfig(s) }))).not.toBe(json(s.config.ecu));
   });
 
   it('a file or a saved state with a damaged other fuel opens without it, and switches', () => {

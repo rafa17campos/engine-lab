@@ -679,7 +679,7 @@ export function App() {
                   {tab === 'ecu' && (
                     <EcuTab
                       config={out?.config ?? config}
-                      original={original.config.ecu}
+                      ui={ui}
                       result={r}
                       onChange={setEcu}
                       calibration={calibration}
