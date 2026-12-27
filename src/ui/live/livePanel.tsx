@@ -7,12 +7,13 @@ import { PRESETS } from '../../core/engines/presets';
 import { advanceLive, askGear, liveModel, LiveState, startLive, topSpeed } from '../../core/liveDrive';
 import { FUELS } from '../../core/thermo/fuels';
 import { num } from '../format';
-import { mapHash } from '../mapCache';
+import { mapSums, sameSums } from '../mapCache';
+import { finishTyping } from '../numField';
 import { LiveAudio } from './liveAudio';
 import { History, Kind } from './history';
 import { drawDial, drawStrips, screenColors, ScreenColors, Strip } from './liveScreen';
 import { liveVoice } from './liveSynth';
-import measured from './precision.json';
+import { MEASURED, worstFuel } from './precision';
 import type { LiveSoundSource } from './soundPoints';
 
 /** How fast a key moves a pedal and a finger's pedal follows the finger, full travels per second. */
@@ -50,6 +51,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const vehicleKey = JSON.stringify(vehicle);
   const model = useMemo(() => liveModel(engine, map, vehicle), [map, vehicleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const turbo = map.turbo.length > 0;
+  const mapEnd = map.rpms[map.rpms.length - 1];
   const density = FUELS[engine.fuel.id].liquidDensity ?? 745;
 
   const [running, setRunning] = useState(false);
@@ -220,6 +222,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   /** From the click, the key or the finger itself: browsers let sound start nowhere else. */
   const openSound = () => { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); };
   const start = (scroll = true) => {
+    // A mass still being typed makes another car, and that a new start: first, not once under way.
+    finishTyping();
     if (wantSound) openSound();
     setStarted(true);
     setRunning(true);
@@ -305,7 +309,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   return (
     <section className="live">
       <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />
-      {!engine.ecu?.enabled && <p className="hint live-no-ecu">{t('live.noEcu', { map: num(map.rpms[map.rpms.length - 1]), end: num(model.revLimit) })}</p>}
+      {!engine.ecu?.enabled && <p className="hint live-no-ecu">{t(mapEnd < model.revLimit ? 'live.noEcu' : 'live.noEcuMapEnd', { map: num(mapEnd), end: num(model.revLimit) })}</p>}
       <div
         ref={stage}
         className={`live-stage card${running ? ' running' : ''}`}
@@ -384,14 +388,16 @@ const driven = ({ gear: _gear, mode: _mode, ...v }: Vehicle) => JSON.stringify(v
 /** Which model is running and how far it is from the full one, measured on this preset. */
 function LivePrecision({ map, vehicle, presetId }: { map: EngineMap; vehicle: Vehicle; presetId?: string }) {
   const { t } = useTranslation();
-  const p = presetId ? (measured.presets as Record<string, Measured | undefined>)[presetId] : undefined;
+  const p = presetId ? MEASURED[presetId] : undefined;
   // What does not hold of the figures here: another engine, another map of the same one, another vehicle.
   const but = useMemo(() => {
     if (!p || !presetId) return [];
-    const engine = map.key !== mapKey(PRESETS[presetId]) ? 'stock' : p.map !== mapHash(JSON.stringify(map)) ? 'older' : null;
+    const engine = map.key !== mapKey(PRESETS[presetId]) ? 'stock' : !sameSums(p.map, mapSums(map)) ? 'older' : null;
     return [engine, driven(vehicle) !== driven(defaultVehicle(presetId)) ? 'vehicle' : null].filter((x) => x !== null);
   }, [map, vehicle, presetId, p]);
   const answers = !!p && map.turbo.length > 0;
+  const worst = p && worstFuel(p);
+  const signed = (x: number) => `${x > 0 ? '+' : ''}${num(x, 1)}`;
   return (
     <details className="live-precision">
       <summary>
@@ -404,13 +410,10 @@ function LivePrecision({ map, vehicle, presetId }: { map: EngineMap; vehicle: Ve
           <li>{t('live.precision.torque', { torque: num(p.torque, 1), free: num(p.torqueFree, 1) })}</li>
           <li>{t('live.precision.speed', { full: num(p.speed[0], 0), live: num(p.speed[1], 0), timeFull: num(p.time[0], 2), timeLive: num(p.time[1], 2) })}</li>
           {answers && <li>{t('live.precision.response', { full: num(p.response[0], 2), live: num(p.response[1], 2) })}</li>}
-          <li>{t('live.precision.fuel', { fuel: `${p.fuel > 0 ? '+' : ''}${num(p.fuel, 1)}` })}</li>
+          <li>{t('live.precision.fuel', { fuel: signed(p.fuel), worst: signed(worst!.fuel), move: t(`live.precision.moves.${worst!.move}`) })}</li>
         </ul>
       )}
       <p>{t('live.precision.lost')}</p>
     </details>
   );
 }
-
-/** `map` is the hash of the map's whole content (see scripts/live-check.ts). */
-interface Measured { map: string; torque: number; torqueFree: number; speed: number[]; time: number[]; response: number[]; fuel: number }

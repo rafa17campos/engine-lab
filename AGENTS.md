@@ -29,10 +29,12 @@ failure.
   `engines/presets.ts`, `ecu.ts`, `calibrate.ts`, `drive.ts` (road test), `engineMap.ts`
   + `roadSim.ts` + `routes.ts` + `performance.ts` (the fast model behind the Routes tab),
   `liveDrive.ts` (driving in real time on the same map; its panel and sound in `src/ui/live/`, and
-  `precision.json` there, made by `scripts/live-check.ts` against the full model. After relearning
-  the maps, or changing `liveDrive.ts` or the default vehicles, `tests/livePrecision.test.ts`
-  fails until it is made again: `npx tsx scripts/live-check.ts all src/ui/live/precision.json`,
-  whose table goes in the README; with a list of presets instead of `all`, the others stay).
+  `precision.json` there, made by `scripts/live-check.ts` against the full model. If the maps,
+  `liveDrive.ts`, the default vehicles or the manoeuvres change, `tests/livePrecision.test.ts` fails,
+  names the presets whose figures no longer hold and gives the command to measure them again;
+  the rows it prints go in the README's table. Of `drive.ts` it only drives a short run of a one-cylinder
+  engine: after changing how it treats the turbo or the diesel, or how `live-check.ts` works its
+  figures out, measure again without waiting for the test: `npx tsx scripts/live-check.ts all src/ui/live/precision.json`).
 - `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
 - `rust/wave-lab/`: the one-dimensional pipes behind the Pipe waves tab and the Cycle tab's 1D check (`src/ui/waves/`). Rust only.
 - `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
