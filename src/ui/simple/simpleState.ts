@@ -37,13 +37,20 @@ export interface SimpleState {
   stock: { print: string; experiment: string | null } | null;
   /** The engine found saved with none of these notes. */
   old: string | null;
+  /**
+   * Entries of the list this version cannot read (an engine of a preset it does not have: another version
+   * wrote it), as they were saved. Neither shown nor loaded, only written back.
+   */
+  unread: unknown[];
 }
+/** How many of those are carried along, and how long each can be: an engine takes some 5000 characters. */
+const MAX_UNREAD = 20, MAX_UNREAD_LENGTH = 50_000;
 
 /** What of it is about the engine loaded, and so of the tab that has it. */
 export type AboutLoaded = Pick<SimpleState, 'applied' | 'stock' | 'old'>;
 export const aboutLoaded = ({ applied, stock, old }: SimpleState): AboutLoaded => ({ applied, stock, old });
 
-export const EMPTY: SimpleState = { own: [], open: null, removed: [], applied: null, stock: null, old: null };
+export const EMPTY: SimpleState = { own: [], open: null, removed: [], applied: null, stock: null, old: null, unread: [] };
 
 /** A number that no other tab comes up with. The first notes numbered the engines from one, tab by tab. */
 const unique = () => 2 ** 32 + Math.floor(Math.random() * 2 ** 52);
@@ -188,6 +195,9 @@ export function undoRemove(state: SimpleState, { entry, at, instead }: Removed, 
   return { state: there ? state : { ...state, own }, ui: instead === ui ? ownToLoad(there ?? entry) : ui };
 }
 
+const numberOf = (x: unknown): number | null => (isObject(x) && Number.isInteger(x.id) ? (x.id as number) : null);
+const sameEntry = (a: unknown, b: unknown) => (numberOf(a) === null ? JSON.stringify(a) === JSON.stringify(b) : numberOf(a) === numberOf(b));
+
 /** What `merge` makes of this tab's notes and those saved. */
 export interface Merged {
   state: SimpleState;
@@ -238,8 +248,12 @@ export function merge(ours: SimpleState, saved: SimpleState, seen: ReadonlySet<n
     const last = ours.own[i - 1]?.id;
     own.splice(own.findIndex((x) => x.id === (renumbered.get(last) ?? last)) + 1, 0, gone ? apart(o) : o);
   });
-  const same = removed.length === ours.removed.length && own.length === ours.own.length && own.every((o, i) => o === ours.own[i]);
-  return { state: same ? ours : { ...ours, own, removed, open: renumbered.get(ours.open ?? NaN) ?? ours.open }, renumbered, news };
+  // Those neither of the two can read: the other's, and ours that it does not have, unless it could and removed them.
+  const known = (x: unknown) => saved.unread.some((s) => sameEntry(s, x)) || [...own.map((o) => o.id), ...removed].includes(numberOf(x) ?? NaN);
+  const unread = [...saved.unread, ...ours.unread.filter((x) => !known(x))].slice(0, MAX_UNREAD);
+  if (unread.length > saved.unread.length) news = true;
+  const same = JSON.stringify(unread) === JSON.stringify(ours.unread) && removed.length === ours.removed.length && own.length === ours.own.length && own.every((o, i) => o === ours.own[i]);
+  return { state: same ? ours : { ...ours, own, removed, unread, open: renumbered.get(ours.open ?? NaN) ?? ours.open }, renumbered, news };
 }
 
 /** The engine loaded, under the number it has now. */
@@ -266,7 +280,7 @@ export const firstKnown = (text: string | null, state: SimpleState): Known => ({
 export function sync(known: Known, text: string | null, on: boolean, state: SimpleState, ui: Loaded): { known: Known; state: SimpleState; write: string | null; renumbered: Merged['renumbered'] } {
   const m = text === known.text ? null : merge(state, parseSimple(text), known.seen, on ? state.open : ui.mine);
   const now = m?.state ?? state;
-  const write = state !== known.state || m?.news ? JSON.stringify(now) : null;
+  const write = state !== known.state || m?.news ? written(now) : null;
   return { known: { text: write ?? text, state: now, seen: new Set([...known.seen, ...now.own.map((o) => o.rev)]) }, state: now, write, renumbered: m?.renumbered ?? new Map() };
 }
 
@@ -314,13 +328,22 @@ function parseAbout(s: Record<string, unknown>): AboutLoaded {
   };
 }
 
+/** An entry that cannot be read but has an engine in it. */
+function isUnread(x: unknown): boolean {
+  const e = isObject(x) && 'engine' in x ? x.engine : x;
+  return isObject(e) && typeof e.presetId === 'string' && isObject(e.config) && JSON.stringify(x).length <= MAX_UNREAD_LENGTH;
+}
+
 const parsed = (text: string | null): unknown => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
+
+/** The notes as they are saved: what could not be read goes back to the list, where a version that can will find it. */
+export const written = ({ unread, ...state }: SimpleState): string => JSON.stringify({ ...state, own: [...state.own, ...unread] });
 
 /** What was saved of the simple mode. Entry by entry: one that cannot be read does not take the rest with it. */
 export function parseSimple(text: string | null): SimpleState {
   const s = parsed(text);
   if (!isObject(s)) return EMPTY;
-  const own: OwnEngine[] = [];
+  const own: OwnEngine[] = [], unread: unknown[] = [];
   let open: number | null = null;
   const list = Array.isArray(s.own) ? (s.own as unknown[]) : [];
   const ids = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n) => Number.isInteger(n)) : []);
@@ -330,13 +353,13 @@ export function parseSimple(text: string | null): SimpleState {
     // Before they had a number, the list was of engines, and `open` a place in it.
     const numbered = isObject(o) && Number.isInteger(o.id) && !own.some((x) => x.id === o.id);
     const engine = engineOf(isObject(o) && 'engine' in o ? o.engine : o);
-    if (!engine) return;
+    if (!engine) { if (unread.length < MAX_UNREAD && isUnread(o)) unread.push(o); return; }
     const id = numbered ? ((o as Record<string, unknown>).id as number) : next++;
     if (s.open === (numbered ? id : i)) open = id;
     const stock = isObject(o) && o.stock === true;
     own.push({ id, rev: isObject(o) && Number.isInteger(o.rev) ? (o.rev as number) : 0, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true });
   });
-  return { own, open, removed: ids(s.removed), ...parseAbout(s) };
+  return { own, open, removed: ids(s.removed), ...parseAbout(s), unread };
 }
 
 /** The mode chosen before; without one, the simple mode only for someone with no engine saved. */

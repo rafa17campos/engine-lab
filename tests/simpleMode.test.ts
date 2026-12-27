@@ -11,7 +11,7 @@ import { controlRange, FLAT_OUT, SIMPLE_ENGINES } from '../src/ui/simple/engines
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, runExperiment, type SimpleState, startsSimple, sync, toComplete, track, undoExperiment, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
+import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, runExperiment, type SimpleState, startsSimple, sync, toComplete, track, undoExperiment, undoRemove, whileComplete, written } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
@@ -412,8 +412,9 @@ describe('reading what was saved of the simple mode', () => {
   });
 
   it('reads back what it writes', () => {
-    const s: SimpleState = { own: [good(3), good(1)], open: 1, removed: [2, 8], applied: { id: 'rev', from: { rpm: 3000, throttle: 1 } }, stock: { print: 'x', experiment: 'rev' }, old: 'y' };
-    expect(parseSimple(JSON.stringify(s))).toEqual(s);
+    const s: SimpleState = { own: [good(3), good(1)], open: 1, removed: [2, 8], applied: { id: 'rev', from: { rpm: 3000, throttle: 1 } }, stock: { print: 'x', experiment: 'rev' }, old: 'y', unread: [{ id: 4, rev: 40, engine: { presetId: 'from_tomorrow', config: { cylinders: 3 } } }] };
+    expect(parseSimple(written(s))).toEqual(s);
+    expect(written(parseSimple(written(s)))).toBe(written(s));
   });
 
   it('leaves out only the entries it cannot read, and still knows which was open', () => {
@@ -425,6 +426,17 @@ describe('reading what was saved of the simple mode', () => {
     expect(parseSimple(JSON.stringify({ own: [null, mine, engine('vw_15etsi')], open: 2, applied: null }))).toMatchObject({ open: 2, own: [{ id: 1 }, { id: 2, engine: { presetId: 'vw_15etsi' } }] });
     // Two with the same number: both stay.
     expect(new Set(parseSimple(JSON.stringify({ own: [good(1), good(1)], open: 1 })).own.map((o) => o.id)).size).toBe(2);
+  });
+
+  it('writes back the engines of presets it does not have, within reason', () => {
+    const unknown = (id: number, more = '') => ({ id, rev: id, engine: { presetId: 'from_tomorrow', config: { cylinders: 3, more } } });
+    const s = parseSimple(JSON.stringify({ own: [unknown(7), good(2), null, { id: 9 }, unknown(8, 'x'.repeat(60_000))], open: 7 }));
+    expect(s.own.map((o) => o.id)).toEqual([2]);
+    expect(s.open).toBeNull();
+    expect(s.unread).toEqual([unknown(7)]);
+    // Whatever is done meanwhile.
+    expect(parseSimple(written(removeOwn(track(s, engine('vw_15etsi', (e) => { e.cylinders.bore = 0.08; })), 2)!.state)).unread).toEqual([unknown(7)]);
+    expect(parseSimple(JSON.stringify({ own: Array.from({ length: 50 }, (_, i) => unknown(i + 1)) })).unread).toHaveLength(20);
   });
 
   it('reads the notes that counted the engines from one', () => {
@@ -492,7 +504,7 @@ describe('two tabs open at once', () => {
     };
     /** One opened with what is saved: the engine and the notes of whichever tab wrote each last. */
     const reload = () => { const s = resume({ mode: 'simple', notes: text, about, engine: loaded }, JSON.parse(loaded!)); return tab(s.ui, true, s.state); };
-    return { tab, reload, saved: () => bores(parseSimple(text).own).sort((a, b) => a - b), ids: () => parseSimple(text).own.map((o) => o.id), writes: () => writes };
+    return { tab, reload, text: () => text!, write: (s: string) => { text = s; }, saved: () => bores(parseSimple(text).own).sort((a, b) => a - b), ids: () => parseSimple(text).own.map((o) => o.id), writes: () => writes };
   };
   /** Lets both hear of what the other writes until neither has anything to add. */
   const talk = (b: ReturnType<typeof browser>, ...tabs: { hear: () => void }[]) => {
@@ -526,6 +538,35 @@ describe('two tabs open at once', () => {
     tab.run('premium');
     tab.undoRun();
     expect(tab.ui().config.operating.rpm).toBe(3300);
+  });
+
+  it('neither tab erases an engine that this version cannot read', () => {
+    const entry = (id: number) => ({ id, rev: 10 * id, stock: false, old: false, engine: { presetId: 'from_tomorrow', config: { bore: id } } });
+    const raw = (text: string) => (JSON.parse(text).own as { id: number; engine: { presetId: string } }[]).filter((o) => o.engine.presetId === 'from_tomorrow').map((o) => o.id);
+    const b = browser(JSON.stringify({ own: [entry(5)], open: 5 })), one = b.tab(originalEngine('yamaha_sr500')), two = b.tab(originalEngine('vw_15etsi'));
+    one.load(bore(95));
+    two.edit(80);
+    talk(b, one, two);
+    expect(b.saved()).toEqual([80, 95]);
+    expect(raw(b.text())).toEqual([5]);
+    expect([...one.list(), ...two.list()].sort()).toEqual([80, 80, 95, 95]);
+    // A tab of another version saves one more; one of an earlier version, none.
+    const notes = JSON.parse(b.text());
+    b.write(JSON.stringify({ ...notes, own: [...notes.own, entry(6)] }));
+    talk(b, one, two);
+    expect(raw(b.text())).toEqual([5, 6]);
+    b.write(JSON.stringify(notes));
+    talk(b, one, two);
+    expect(raw(b.text())).toEqual([5, 6]);
+    // And one that can read it takes it off.
+    const now = JSON.parse(b.text());
+    b.write(JSON.stringify({ ...now, own: now.own.filter((o: { id: number }) => o.id !== 5), removed: [5] }));
+    talk(b, one, two);
+    one.complete();
+    one.edit(97);
+    talk(b, one, two);
+    expect(raw(b.text())).toEqual([6]);
+    expect(b.saved()).toEqual([80, 97]);
   });
 
   it('a tab with an empty list does not erase the engine saved in another', () => {

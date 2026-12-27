@@ -88,6 +88,8 @@ failure.
   say so in the README.
 - **Presets are data.** A new engine is an `EngineConfig` in `engines/presets.ts`. New
   physics goes into a new component or submodel, not into special cases for one preset.
+  Preset ids are stored in visitors' browsers and in the files they export: one renamed or
+  removed is an engine of theirs that no longer opens.
 - **The chat uses keys the visitor brings (BYOK).** The key stays in the visitor's browser
   and goes only to the provider they choose. Never add a server, a proxy, telemetry or a
   stored key.
