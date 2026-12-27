@@ -8,6 +8,10 @@ import type { EngineMap } from '../core/engineMap';
 import { EngineSound, SoundPoint } from './sound';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
+import { LearnProgress } from './progress';
+import type { useRoad } from './roadTab';
+import { LivePanel } from './live/livePanel';
+import { useLiveSound } from './live/soundPoints';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)';
 const DURATIONS = [3, 5, 8, 12, 20];
@@ -49,6 +53,8 @@ const BOXES: Gearbox[] = ['fixed', 'manual', 'amt', 'dct', 'seamless', 'dog', 'c
 const boxTimes = (b: Gearbox) => (b === 'fixed' || b === 'cvt' ? [] : [...GEARBOXES[b].times].sort((x, y) => x - y));
 const geared = (b: Gearbox) => b !== 'fixed' && b !== 'cvt';
 
+export type DriveView = 'live' | 'full';
+
 /** The test's settings and results live in the app, so they survive switching tabs. */
 export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string, sound: React.MutableRefObject<EngineSound | null>, revLimit?: number) {
   const defaultShiftRpm = () => Math.round(((revLimit ?? 6000) * 0.75) / 100) * 100;
@@ -58,7 +64,10 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
   const [pedal, setPedal] = useState<PedalPoint[]>(() => pedalPreset('floor', 8));
   const [startRpm, setStartRpm] = useState(1500);
   const [data, setData] = useState<DriveData | null>(null);
+  // Real time or full model, once chosen; until then, real time if the engine has a map.
+  const [view, setView] = useState<DriveView | null>(null);
   useEffect(() => {
+    setView(null);
     setVehicle(defaultVehicle(presetId));
     setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
     setData(null);
@@ -69,6 +78,8 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
    * (which saves the sweep), and the CVT's line of least fuel comes from it.
    */
   const run = (config: EngineConfig, map?: EngineMap | null) => {
+    // A map that finishes learning meanwhile must not take the test off the screen.
+    setView('full');
     const car = vehicle.mode === 'car';
     const fullLoad = map ? map.rpms.map((rpm, i) => ({ rpm, torque: map.points[i][map.pedals.length - 1].torque })) : undefined;
     const spec: DriveSpec = {
@@ -144,7 +155,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
-  return { vehicle, setVehicle, shift, setShift, duration, setDuration, pedal, setPedal, startRpm, setStartRpm, data, run, stop, busy: sim.drive.busy || sim.prep.busy, play, playAt };
+  return { view, setView, vehicle, setVehicle, shift, setShift, duration, setDuration, pedal, setPedal, startRpm, setStartRpm, data, run, stop, busy: sim.drive.busy || sim.prep.busy, play, playAt };
 }
 
 /** Index of the cycle running at time t. */
@@ -157,7 +168,78 @@ function sampleAt(samples: DriveSample[], t: number): number {
   return lo;
 }
 
-export function DriveTab({ drive, config, stale, engineMap }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null }) {
+/**
+ * Two ways to drive: in real time on the learned map, or a pedal drawn beforehand through the full
+ * model. Without a map of this very engine there is no real time until it is learned.
+ */
+export function DriveTab({ drive, config, stale, road, presetId, sound }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; road: ReturnType<typeof useRoad>; presetId: string; sound: React.MutableRefObject<EngineSound | null> }) {
+  const { t } = useTranslation();
+  const map = road.status === 'ready' ? road.map : null;
+  const view: DriveView = drive.view ?? (road.status === 'ready' || road.status === 'checking' ? 'live' : 'full');
+  const learn = () => { drive.setView('live'); road.learn(); };
+  const liveSound = useLiveSound(road.soundPool, config, view === 'live' ? map : null);
+  return (
+    <div className="tab-body drive-tab">
+      <div className="toolbar live-views">
+        <div className="seg" role="group" aria-label={t('live.views.label')}>
+          {(['live', 'full'] as const).map((k) => (
+            <button key={k} className={view === k ? 'active' : ''} aria-pressed={view === k} onClick={() => drive.setView(k)}>{t(`live.views.${k}`)}</button>
+          ))}
+        </div>
+        <span className="hint">{t(`live.views.${view}Help`)}</span>
+      </div>
+      {view === 'full' && !map && road.status !== 'checking' && (
+        <p className="hint">{road.status === 'learning' ? t('live.noMap.learning') : <>{t('live.noMap.short')} <button className="link small" onClick={learn}>{t('live.noMap.learn')}</button></>}</p>
+      )}
+      {view === 'live' && road.status === 'checking' && <p className="hint" role="status">{t('live.noMap.checking')}</p>}
+      {view === 'live' && !map && road.status !== 'checking' && (
+        <div className={`learn-box ${road.status}`}>
+          <div>
+            <strong>{t(road.status === 'learning' ? 'live.noMap.learning' : 'live.noMap.title')}</strong>
+            {road.progress && <LearnProgress {...road.progress} />}
+            <div className="hint">{t('live.noMap.text')}</div>
+          </div>
+          {road.status === 'learning'
+            ? <button onClick={road.cancelLearn}>■ {t('live.noMap.cancel')}</button>
+            : <button className="primary" onClick={learn}>{t('live.noMap.learn')}</button>}
+          <button onClick={() => drive.setView('full')}>{t('live.noMap.full')}</button>
+          {road.learnError && <span className="warn-text">⚠ {road.learnError}</span>}
+        </div>
+      )}
+      {view === 'live' && map && (
+        <>
+          <LivePanel engine={config} map={map} vehicle={drive.vehicle} sound={liveSound} presetId={presetId} onAudible={(on) => sound.current?.hush(on)} />
+          <details className="drive-more">
+            <summary>{t('live.vehicle')}</summary>
+            <VehicleFields vehicle={drive.vehicle} onChange={drive.setVehicle} mass />
+          </details>
+        </>
+      )}
+      {view === 'full' && <FullDrive drive={drive} config={config} stale={stale} engineMap={map} />}
+    </div>
+  );
+}
+
+/** The vehicle's figures that change how it drives. */
+function VehicleFields({ vehicle: v, onChange, mass }: { vehicle: Vehicle; onChange: (v: Vehicle) => void; mass?: boolean }) {
+  const { t } = useTranslation();
+  const field = (key: 'mass' | 'engineInertia' | 'dragArea' | 'wheelRadius', label: string, unit: string, min: number, max: number, step: number) => (
+    <label>{t(label)} <input type="number" className="num-input" min={min} max={max} step={step} value={v[key]} onChange={(e) => Number(e.target.value) > 0 && onChange({ ...v, [key]: Number(e.target.value) })} /> {unit}</label>
+  );
+  return (
+    <>
+      <div className="toolbar">
+        {mass && field('mass', 'drive.mass', 'kg', 50, 5000, 10)}
+        {field('engineInertia', 'drive.inertia', 'kg·m²', 0.005, 2, 0.01)}
+        {field('dragArea', 'drive.dragArea', 'm²', 0.1, 3, 0.05)}
+        {field('wheelRadius', 'drive.wheel', 'm', 0.15, 0.6, 0.01)}
+      </div>
+      <p className="hint">{t('drive.inertiaHelp')}</p>
+    </>
+  );
+}
+
+function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null }) {
   const { t } = useTranslation();
   const { vehicle: v, setVehicle, data } = drive;
   const turbo = !!config.turbo?.enabled;
@@ -250,7 +332,7 @@ export function DriveTab({ drive, config, stale, engineMap }: { drive: ReturnTyp
   const running = Math.max(elapsed - (data?.setupSeconds ?? 0), 0);
 
   return (
-    <div className="tab-body drive-tab">
+    <>
       <Intro text={t('drive.intro')} />
       <div className="toolbar drive-setup">
         <div className="seg" role="group" aria-label={t('drive.mode')}>
@@ -331,12 +413,7 @@ export function DriveTab({ drive, config, stale, engineMap }: { drive: ReturnTyp
         </label>
         <details className="drive-more">
           <summary>{t('drive.moreVehicle')}</summary>
-          <div className="toolbar">
-            <label>{t('drive.inertia')} <input type="number" className="num-input" min={0.005} max={2} step={0.01} value={v.engineInertia} onChange={(e) => Number(e.target.value) > 0 && set({ engineInertia: Number(e.target.value) })} /> kg·m²</label>
-            <label>{t('drive.dragArea')} <input type="number" className="num-input" min={0.1} max={3} step={0.05} value={v.dragArea} onChange={(e) => Number(e.target.value) > 0 && set({ dragArea: Number(e.target.value) })} /> m²</label>
-            <label>{t('drive.wheel')} <input type="number" className="num-input" min={0.15} max={0.6} step={0.01} value={v.wheelRadius} onChange={(e) => Number(e.target.value) > 0 && set({ wheelRadius: Number(e.target.value) })} /> m</label>
-          </div>
-          <p className="hint">{t('drive.inertiaHelp')}</p>
+          <VehicleFields vehicle={v} onChange={setVehicle} />
         </details>
       </div>
 
@@ -432,7 +509,7 @@ export function DriveTab({ drive, config, stale, engineMap }: { drive: ReturnTyp
           <LineChart {...common} hideXLabel={false} title={t('drive.pedalTitle')} series={series.pedal} unit="%" yDomain={[0, 100]} />
         </div>
       )}
-    </div>
+    </>
   );
 }
 
