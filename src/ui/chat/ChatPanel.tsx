@@ -139,6 +139,8 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     }
   };
   const stop = () => { abort.current?.abort(); sim.chat.cancel(); };
+  // Taken off the screen with a turn going on (the simple mode was opened): nobody would see what it does.
+  useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
   const reset = () => {
     stop();
     chatId.current = newChatId();

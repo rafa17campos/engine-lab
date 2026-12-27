@@ -436,7 +436,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'use_design': {
       const d = ctx.designs.get(String(input.design_id));
       if (!d) return fail('unknown design_id');
-      ctx.setUi((s) => ({ ...s, presetId: d.template, config: d.config }));
+      ctx.setUi((s) => ({ presetId: d.template, config: d.config, extras: s.extras }));
       return JSON.stringify({ loaded: input.design_id });
     }
     default:

@@ -96,13 +96,18 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   };
 
   // Driving with the map is quick: redo it whenever something changes.
+  const driven = useRef<unknown[]>([]);
   useEffect(() => {
-    if (!map) return;
+    if (idle || !map) return;
+    // Back from `idle` with nothing changed: the result is still good.
+    const now = [map, vehicle, route];
+    if (now.every((x, i) => x === driven.current[i])) return;
+    driven.current = now;
     const spec = route;
     sim.road.run({ kind: 'road', config, map, vehicle, route: spec }, (m) => {
       if (m.kind === 'road') setResult({ results: m.results, seconds: m.seconds, route: spec });
     });
-  }, [map, vehicle, route]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [map, vehicle, route, idle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps
