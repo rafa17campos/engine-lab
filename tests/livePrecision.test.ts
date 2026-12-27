@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { changed, evidence, type Evidence, fullSample, moves, pace, shippedMap, TABLE_HEAD, tableCells } from '../scripts/live-moves';
+import { asked, changed, cycleSample, driveSample, evidence, type Evidence, moves, movesHash, pace, shippedMap, TABLE_HEAD, tableCells } from '../scripts/live-moves';
 import { cloneConfig } from '../src/core/config';
+import type { DriveSpec } from '../src/core/drive';
 import { PRESETS } from '../src/core/engines/presets';
 import { LIVE } from '../src/core/liveDrive';
 import { ROAD } from '../src/core/roadSim';
@@ -11,12 +12,10 @@ import { mapSums, sameSums } from '../src/ui/mapCache';
 
 /** The panel says how far real time is from the full model: those figures must be of what it drives on. */
 describe('the measured precision of real-time driving', () => {
-  let full: number[] = [];
   beforeAll(() => {
     initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
-    full = fullSample();
   });
-  const now = (id: string, map = shippedMap(id)): Evidence => evidence(id, cloneConfig(PRESETS[id]), map, full);
+  const now = (id: string, map = shippedMap(id)): Evidence => evidence(id, cloneConfig(PRESETS[id]), map);
 
   it('is there for every engine, and for no other', () => {
     expect(Object.keys(MEASURED).sort()).toEqual(Object.keys(PRESETS).sort());
@@ -54,10 +53,31 @@ describe('the measured precision of real-time driving', () => {
     expect(changed(was, now(id, map))).toEqual(['another map', 'the live model drives differently']);
     having(LIVE, 'workDelay', { spark: 380, diesel: 90 }, () => expect(changed(was, now(id))).toEqual(['the live model drives differently']));
     expect(changed(was, { ...was, moves: '' })).toEqual(['other manoeuvres or vehicle']);
-    expect(changed(was, { ...was, full: full.map((x, i) => (i === 1 ? x * 1.0005 : x)) })).toEqual(['the full model drives differently']);
-    // What the full model drives there: the change of gear and the overrun.
-    expect(full[4]).toBe(2);
+    expect(changed(was, { ...was, full: was.full.map((x, i) => (i === 1 ? x * 1.0005 : x)) })).toEqual(['the full model drives differently']);
+    // What the full model drives there: the change of gear; and what the turbo ones run on their own.
+    expect(driveSample()[4]).toBe(2);
+    for (const [k, p] of Object.entries(PRESETS)) expect(cycleSample(k).length, k).toBe(p.turbo?.enabled ? 3 : 0);
     expect(moves(pace(id)).gears.changes).toBe(true);
+  });
+
+  it('what the full model is asked for: another car, pedal or gear change is another, other tyres are not', () => {
+    const map = shippedMap(id);
+    const other = (change: (specs: DriveSpec[]) => void) => { const specs = structuredClone(asked(id, PRESETS[id], map)); change(specs); return movesHash(specs); };
+    const was = other(() => {});
+    expect(was).toBe(now(id).moves);
+    const gears = MOVES.indexOf('gears'), tip = MOVES.indexOf('tip');
+    const others = [
+      other((s) => { for (const x of s) x.vehicle.mass += 1; }),
+      other((s) => { s[tip].pedal[2].pedal += 0.01; }),
+      other((s) => { s[tip].pedal[2].t += 0.01; }),
+      other((s) => { s[gears].shift!.time! += 0.01; }),
+      other((s) => { s[tip].startRpm += 10; }),
+      other((s) => { s[tip].duration += 0.1; }),
+    ];
+    expect(new Set([was, ...others]).size).toBe(1 + others.length);
+    expect(other((s) => { for (const { vehicle: v } of s) { v.traction = 2; v.grip = 2; v.downforceArea = 3; } })).toBe(was);
+    // The map has its own place in the evidence.
+    expect(other((s) => { s[gears].shift!.fullLoad![3].torque += 1; })).toBe(was);
   });
 
   it('stays good if what those manoeuvres do not use changes: the launch, the box at part pedal, the wheels', () => {

@@ -27,7 +27,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { LIVE } from '../src/core/liveDrive';
 import { initWasmSync } from '../src/core/wasmSim';
 import { MOVES, type Measured } from '../src/ui/live/precision';
-import { both, evidence, fullSample, type Move, moves, pace, shippedMap, TABLE_HEAD, tableCells } from './live-moves';
+import { both, evidence, type Move, moves, pace, shippedMap, TABLE_HEAD, tableCells } from './live-moves';
 
 initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
 
@@ -164,12 +164,11 @@ async function main() {
   if (out) {
     const round = (x: number, d = 2) => Number(x.toFixed(d));
     const rel = (p: number[]) => round(100 * (p[1] / p[0] - 1), 1);
-    const full = fullSample();
     const presets = Object.fromEntries(ids.map((id): [string, Measured] => {
       const r = results[id];
       const all = Object.values(r);
       return [id, {
-        ...evidence(id, cloneConfig(PRESETS[id]), shippedMap(id), full),
+        ...evidence(id, cloneConfig(PRESETS[id]), shippedMap(id)),
         torque: round(Math.sqrt((['floor', 'tip', 'part', 'gears'] as const).reduce((a, n) => a + r[n].torque ** 2, 0) / 4), 1),
         torqueFree: round(r.neutral.torque, 1),
         speed: r.gears.end.map((x) => round(x, 1)), time: r.gears.time!.map((x) => round(x)),
