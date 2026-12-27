@@ -46,6 +46,13 @@ export const PERFORMANCE = {
   traction: 0.6,
 };
 
+/** Engine speed to pull away at, rpm: where the engine pulls hardest, low in the range. */
+export function launchSpeed(map: EngineMap, idle: number, revLimit: number): number {
+  let best = idle + 500;
+  for (let n = idle + 500; n <= Math.min(0.6 * revLimit, 4500); n += 50) if (torqueAt(map, n, 1) > torqueAt(map, best, 1)) best = n;
+  return best;
+}
+
 export function performanceSheet(e: EngineConfig, map: EngineMap, v: Vehicle): PerformanceSheet {
   const G = v.gears, r = v.wheelRadius, eta = v.drivelineEfficiency, g = DRIVE.gravity;
   const rho = e.ambient.pressure / (287 * e.ambient.temperature);
@@ -57,9 +64,7 @@ export function performanceSheet(e: EngineConfig, map: EngineMap, v: Vehicle): P
   const full = (n: number) => (n >= revLimit ? 0 : torqueAt(map, n, 1));
   const resist = (u: number) => v.mass * g * v.rollingResistance + 0.5 * rho * v.dragArea * u * u;
   const rpmAt = (u: number, k: number) => ((u * G[k]) / r) * 30 / Math.PI;
-  // Launch where the engine pulls hardest, low in the range.
-  let launchRpm = idle + 500;
-  for (let n = idle + 500; n <= Math.min(0.6 * revLimit, 4500); n += 50) if (torqueAt(map, n, 1) > torqueAt(map, launchRpm, 1)) launchRpm = n;
+  const launchRpm = launchSpeed(map, idle, revLimit);
   const dt = PERFORMANCE.dt;
   const grip = (v.traction ?? PERFORMANCE.traction) * v.mass * g;
 
