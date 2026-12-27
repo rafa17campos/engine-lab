@@ -1914,10 +1914,11 @@ export class EngineSimulator {
     const inj = e.diesel ?? DEFAULT_DIESEL_INJECTION;
     // A start moved earlier between cycles can land behind a cylinder that has not injected yet (a
     // four-cylinder has one at firing TDC as the cycle starts): it injects at once, late, and still
-    // before the start it was waiting for.
+    // before the start it was waiting for. The new start may also be right where the cylinder is, which
+    // `crossed` leaves to the step that ended there: a start that has not moved injected in that one.
     const start = -inj.injectionStart;
     const lateBy = wrapCycle(la) - start;
-    const late = lateBy > 1e-9 && lateBy < LATE_INJECTION_WINDOW;
+    const late = lateBy > -1e-9 && lateBy < LATE_INJECTION_WINDOW;
     if (cyc.ivc && !cyc.diesel && (crossed(la, lb, start) || late)) {
       const soi = late ? wrapCycle(la) : start;
       const mFuel = this.directFuelFor(c, o);
