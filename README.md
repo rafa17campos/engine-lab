@@ -869,6 +869,12 @@ passed, so the result does not depend on the screen's frame rate.
   (`src/ui/live/liveSynth.ts`) with its state carried on, so it follows the pedal instead of a
   finished run. The exhaust pulses are full-pedal cycles of the full model at the map's speeds,
   computed once per engine while one already drives, silently until they are ready.
+  In Chrome on a desktop computer with several cores that takes 1 to 3 s for the naturally aspirated road engines, 7 to 10 s
+  for the turbo and racing ones. A second of sound costs 7 to 37 ms of computing (up to 0.2 s on a processor four times
+  slower); past half of real time it gives up its oversampling, past 70 % it turns itself off and says so. From the pedal to a
+  louder engine, 13 to 50 ms plus the 40 ms of the sound output; the diesel, whose air does not
+  change with the pedal, 0.13 s.
+- **Drawing.** Outside React, on canvases: some 0.4 ms of script a frame, 60 frames a second.
 
 How much that loses, measured by driving the same manoeuvres with both models
 (`npx tsx scripts/live-check.ts all src/ui/live/precision.json`; the panel shows these figures for
