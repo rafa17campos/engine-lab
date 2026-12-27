@@ -906,7 +906,7 @@ pull. Fuel is the total of all of them, and the run it comes out worst in: `floo
 | VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
 | VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
 | VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
-| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.55 | 1.21 / 0.95 | +2.2 % | +13.6 %, tip |
+| PSA DW10CTED4 (diesel) | 0.0 % | 12.1 % | 21.2 % | 101 / 103 | 5.81 / 5.57 | 1.21 / 0.95 | +2.0 % | +12.6 %, tip |
 | Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
 | Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
 | Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
@@ -922,7 +922,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 
 - Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.6 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
-- With half pedal in and out, the diesel burns 13.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- With half pedal in and out, the diesel burns 12.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
   which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
 - In neutral the engine picks up sooner, so it burns more at first and less once it is at its limiter, already cut while the
@@ -936,7 +936,7 @@ What a map cannot hold:
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.
 - The boost overshoot. Flooring the pedal, the full model's turbo goes past its settled pressure for a second or so
-  (the diesel to 1.9 bar, against 1.1 on the map) and the pull with it; the map only has the settled one.
+  (the diesel to 1.9 bar, against 1.2 on the map) and the pull with it; the map only has the settled one.
 - What lies between its eleven engine speeds. The CA2006 has a deep dip near 7900 rpm (90 N·m at a quarter pedal)
   that falls between two of them, where the map reads 155; hence its 15 % at a steady pedal.
 - The waves of each cycle and knock as it happens.
