@@ -858,12 +858,13 @@ passed, so the result does not depend on the screen's frame rate.
   one crank turn after its charge was decided (from the middle of the intake stroke to the middle of
   the power stroke), a quarter of a turn after the injection in a diesel. An idle governor
   gives the fuel that holds the idle speed and fades to a full cut 350 rpm above it.
-  Without the ECU there is no limiter, as in the road test, and the box changes up as late as a mean piston
-  speed of 20 m/s. The map may end before that: past its last speed the torque stays as it is there, and at
-  the end of both the fuel is cut, because nothing is known of the engine beyond. The changes come at the
-  same engine speeds as in the full model (the 1.4 TSI, flat out from first, changes at 2.29 and 6.76 s, against 2.30 and
-  6.96), but an engine that fades past its map does not fade here: the diesel, whose map ends at 4800 rpm and which changes near 6700,
-  gets there in 3.08 s against 4.42 and is at 128 km/h after 12 s against 112
+  Without the ECU there is no limiter, as in the road test: the map goes on to a mean piston speed of 20 m/s (or to the
+  switched-off limit, if that is further), the box changes up as late as there, and there the fuel is cut, because
+  nothing is known of the engine beyond. The changes come at the same engine speeds as in the full model. Flat out from
+  first for 12 s, the 1.4 TSI changes at 2.33 and 6.92 s, against 2.30 and 6.96, and both end at 143 km/h. The diesel, with its
+  limiter at 4800 rpm and its map up to 6800, fades past the limiter as the full model does, and both change first near 5200 rpm; but it
+  gets there in 2.13 s against 3.11, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
+  is at 121 km/h after 12 s against 116
   (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
   passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
