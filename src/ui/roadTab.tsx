@@ -43,6 +43,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   const [result, setResult] = useState<{ results: Record<ShiftStrategy, RoadResult>; seconds: number; route: RouteSpec } | null>(null);
   const [strategy, setStrategy] = useState<ShiftStrategy>('driver');
   const key = useMemo(() => mapKey(config), [config]);
+  const keyNow = useRef(key);
+  keyNow.current = key;
 
   useEffect(() => {
     setVehicle(defaultVehicle(presetId));
@@ -86,7 +88,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
       () => {
         const m = assembleMap(c, results, (performance.now() - startedAt) / 1000);
         saveMap(m);
-        setMap(m);
+        // The one in hand stays if another engine is on screen by now; this one is kept for when it is back.
+        setMap((now) => (now?.key === keyNow.current && m.key !== now.key ? now : m));
         setProgress(null);
       },
       (msg) => { setLearnError(msg); setProgress(null); },
