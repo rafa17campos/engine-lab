@@ -4,7 +4,7 @@ import { ecuCommand } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { mapKey } from '../src/core/engineMap';
 import { PARAMS, SelectDef, SliderDef, UiState } from '../src/ui/params';
-import { mergeConfig } from '../src/ui/savedEngine';
+import { openSaved } from '../src/ui/savedEngine';
 
 const fuel = PARAMS.find((p) => p.key === 'fuelType') as SelectDef;
 const octane = PARAMS.find((p) => p.key === 'octane') as SliderDef;
@@ -12,7 +12,7 @@ const state = (id: string): UiState => ({ presetId: id, config: cloneConfig(PRES
 const other = (id: string) => (PRESETS[id].fuel.id === 'diesel' ? 'gasoline' : 'diesel');
 const json = (x: unknown) => JSON.stringify(x);
 /** Saved and opened again, as the app does it. */
-const reload = (s: UiState): UiState => { const saved = JSON.parse(json(s)); return { ...saved, config: mergeConfig(PRESETS[s.presetId], saved.config) }; };
+const reload = (s: UiState): UiState => openSaved(JSON.parse(json(s)))!;
 
 describe('switching the fuel', () => {
   it('there and back leaves every preset as it was, to the letter: its maps and calibrations are found by it', () => {
@@ -91,5 +91,25 @@ describe('switching the fuel', () => {
     expect(json(s.config.ecu)).toBe(json(PRESETS.psa_dw10cted4.ecu));
     fuel.set(s, 'gasoline');
     expect(s.config.ecu!.spark).toBeDefined();
+  });
+
+  it('a file or a saved state with a damaged other fuel opens without it, and switches', () => {
+    const good = state('psa_dw10cted4');
+    fuel.set(good, 'gasoline');
+    expect(json(reload(good).otherFuel)).toBe(json(good.otherFuel));
+    const { fuel: f, diesel, ecu } = good.otherFuel!;
+    const damaged: unknown[] = [
+      'diesel', 7, null, [], {}, { fuel: null }, { fuel: { id: 'diesel' } }, { fuel: { ...f, id: 'constructor' }, diesel, ecu }, { fuel: { ...f, octane: '25' }, diesel, ecu },
+      { fuel: f, diesel: null, ecu }, { fuel: f, diesel: {}, ecu }, { fuel: f, diesel, ecu: null }, { fuel: f, diesel, ecu: { ...ecu, revLimit: null } },
+      { fuel: f, diesel, ecu: { ...ecu, injection: 'none' } }, { fuel: f, diesel, ecu: { ...ecu, injection: { ...ecu!.injection, z: [[1]] } } }, { fuel: f, diesel, ecu: { ...ecu, smoke: { x: [1000], z: [] } } },
+    ];
+    for (const otherFuel of damaged) {
+      const s = openSaved({ ...JSON.parse(json(good)), otherFuel } as UiState)!;
+      expect(s.otherFuel).toBeUndefined();
+      expect(json(s.config)).toBe(json(good.config));
+      expect(() => fuel.set(s, 'diesel')).not.toThrow();
+      expect(s.config.ecu!.injection).toBeDefined();
+    }
+    expect(openSaved({ presetId: 'none', config: good.config })).toBeUndefined();
   });
 });
