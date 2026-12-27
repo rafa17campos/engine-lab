@@ -1,6 +1,6 @@
 import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
-import { defaultEcu, ecuForFuel } from '../core/ecu';
+import { defaultEcu, EcuConfig, ecuForFuel } from '../core/ecu';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
@@ -147,6 +147,15 @@ function setFuel(s: UiState, id: string) {
   if (!isDiesel(s) && c.fuel.octane < PETROL_OCTANE[0]) c.fuel = { ...c.fuel, octane: FUELS[id].defaultOctane };
   if (ecu) c.ecu = ecuForFuel(c, ecu, kept?.ecu);
   s.otherFuel = left;
+}
+
+/**
+ * The ECU to go back to from the engine as edited (the app's altitude not in it, as when it was switched):
+ * the preset's or, running on the other fuel, that one with the default maps for this fuel.
+ */
+export function originalEcu(s: UiState): EcuConfig | undefined {
+  const shipped = PRESETS[s.presetId].ecu;
+  return shipped && !!shipped.injection !== isDiesel(s) ? ecuForFuel(s.config, shipped) : shipped;
 }
 
 /**
