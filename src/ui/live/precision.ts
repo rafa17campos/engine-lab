@@ -27,7 +27,7 @@ export interface Measured {
 
 export const MEASURED = measured.presets as unknown as Record<string, Measured | undefined>;
 
-/** The manoeuvre whose fuel comes out furthest from the full model's: the total hides it, some go up and some down. */
+/** The manoeuvre whose fuel comes out furthest from the full model's: in the total, those that go up hide those that go down. */
 export function worstFuel(p: Measured): { move: MoveName; fuel: number } {
   const move = MOVES.reduce((a, b) => (Math.abs(p.manoeuvres[b].fuel) > Math.abs(p.manoeuvres[a].fuel) ? b : a));
   return { move, fuel: p.manoeuvres[move].fuel };
