@@ -44,7 +44,7 @@ export function surgeMargin(e: EngineConfig, tb: TurboResult): number | undefine
 /** Compressor flow over the flow at the end of its measured speed lines the choke warning starts at. */
 export const CHOKE_WARN = 1;
 
-export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115, diesel: 185 }, smokeLambda: 1.2 };
+export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115, diesel: 185 }, smokeLambda: 1.2, pressureRise: 15 };
 
 export const SEVERITY_ORDER: Severity[] = ['impossible', 'stall', 'damage', 'warning', 'info'];
 /** A note rather than a problem: the engine runs and holds up. */
@@ -135,7 +135,7 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
     const lambda = Math.min(r.emissions.lambda, dz.trappedLambda ?? Infinity);
     if (lambda < LOAD_WARN.smokeLambda) out.push({ id: 'smoke', severity: 'warning', values: { lambda } });
     const rise = dz.maxPressureRise / 1e5;
-    if (rise > 15) out.push({ id: 'harshCombustion', severity: 'warning', values: { rise } });
+    if (rise > LOAD_WARN.pressureRise) out.push({ id: 'harshCombustion', severity: 'warning', values: { rise } });
   }
 
   const egt = r.meanExhaustTemperature - 273.15;

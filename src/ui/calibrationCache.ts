@@ -4,8 +4,9 @@
  * hash of the engine's map key, the goal and the calibration rules' version; the key itself
  * is checked on load.
  */
-import { CALIBRATION_RULES } from '../core/calibrate';
+import { calibrationRules } from '../core/calibrate';
 import type { BoostResult, CalibrationGoal, CellResult } from '../core/calibrate';
+import type { EngineConfig } from '../core/config';
 import type { EcuConfig } from '../core/ecu';
 import { mapHash } from './mapCache';
 
@@ -23,8 +24,10 @@ export interface ShippedCalibration {
   quick?: true;
 }
 
+/** `key`: the engine's `mapKey`, its physics version and its config as JSON, which says which fuel's rules count. */
 export function calibrationHash(key: string, goal: CalibrationGoal): string {
-  return mapHash(`${goal}|rules ${CALIBRATION_RULES}|${key}`);
+  const e = JSON.parse(key.slice(key.indexOf(':') + 1)) as EngineConfig;
+  return mapHash(`${goal}|rules ${calibrationRules(e)}|${key}`);
 }
 
 let index: Promise<Set<string>> | null = null;

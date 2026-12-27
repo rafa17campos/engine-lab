@@ -25,7 +25,7 @@
  * Jobs are independent (a worker pool runs them): first the boost by rpm, then the cells
  * with that boost. `assembleEcu` turns the results into maps on the ECU's own axes.
  */
-import { cloneConfig, compressorOf, DEFAULT_DIESEL_INJECTION, EngineConfig } from './config';
+import { cloneConfig, compressorOf, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, EngineConfig } from './config';
 import { diagnoseResult, isNote, LOAD_WARN, surgeMargin } from './diagnostics';
 import { ecuCommand, EcuConfig, lookup1D, lookup2D, Map2D } from './ecu';
 import { runPoint, soundState, sparkSweep } from './analysis';
@@ -39,8 +39,13 @@ import type { CycleResult, WarmStart } from './simulator';
  * The engine's maps do not depend on them (those go by MAP_PHYSICS).
  * 2: stage 1 takes the compressor up to its maker's maximum speed (was 5 m/s under); a diesel's
  *    full-pedal cell starts from the injection start its boost was chosen with.
+ * One number per fuel, as with MAP_PHYSICS, so a change to one search leaves the other's files.
+ * Both are at 2 with the pilot injection in: an engine without a pilot is searched exactly as before,
+ * and no file was made for one with it.
  */
-export const CALIBRATION_RULES = 2;
+const CALIBRATION_RULES_PETROL = 2;
+const CALIBRATION_RULES_DIESEL = 2;
+export const calibrationRules = (e: EngineConfig): number => (isDieselConfig(e) ? CALIBRATION_RULES_DIESEL : CALIBRATION_RULES_PETROL);
 
 export type CalibrationGoal = 'economy' | 'power' | 'stage1';
 export const CALIBRATION_GOALS: CalibrationGoal[] = ['economy', 'power', 'stage1'];
@@ -86,6 +91,13 @@ export const CALIBRATION = {
   boostRefine: 2,
   /** Cam phaser positions tried (intake advance, exhaust retard), deg, up to each phaser's range. */
   cams: [0, 15, 30, 45],
+  /**
+   * Pilot injection tried (diesel with one): its fuel, mg per litre of cylinder, and then its gap to
+   * the main injection, us. In a half-litre cylinder 0 to 3 mg, around the 1.5 mg and the 2-3 mm3 of
+   * the studies `defaultPilot` goes by; the gaps, those they sweep (80 to 1200 us) and a longer one.
+   */
+  pilotPerLitre: [0, 2, 3.1, 4.5, 6],
+  pilotDwells: [300, 600, 1000, 1500],
   /** EGR rate targets tried (the ECU's loop moves the valve to each, as far as it can). */
   egr: [0, 0.1, 0.2, 0.3],
   /** Smallest gain (share of torque or of fuel per kWh) that changes a value the map already has. */
@@ -134,7 +146,18 @@ export const STAGE1_LIMITS: Limits = {
   warnings: new Set(['exhaustWarm']),
   bmep: { petrol: 29, diesel: 31 }, pMax: { petrol: 137, diesel: 200 }, smokeLambda: 1.15, tipBelow: 0,
 };
-export const limitsFor = (goal: CalibrationGoal): Limits => (goal === 'stage1' ? STAGE1_LIMITS : STOCK_LIMITS);
+/**
+ * The limits for an engine: the goal's and, for a diesel with a pilot injection, the noise. That is what a
+ * pilot is for, so past the diagnosis's warning (pressure rise) is out of bounds, stage 1 included.
+ * Without one there is little a map can do about it, and the noise stays a note.
+ */
+export function limitsFor(goal: CalibrationGoal, e?: EngineConfig): Limits {
+  const limits = goal === 'stage1' ? STAGE1_LIMITS : STOCK_LIMITS;
+  return e?.diesel?.pilot && isDieselConfig(e) ? { ...limits, warnings: new Set([...limits.warnings, NOISE]) } : limits;
+}
+const NOISE = 'harshCombustion';
+/** The same limits, noise aside: noise breaks nothing, so where no setting is quiet the rest still decides. */
+const noiseAside = (limits: Limits): Limits => (limits.warnings.has(NOISE) ? { ...limits, warnings: new Set([...limits.warnings].filter((id) => id !== NOISE)) } : limits);
 /**
  * What the operating point is, not what the calibration does: an engine on overrun (pedal
  * shut at speed) brakes and fills with residual gas whatever the maps say.
@@ -161,6 +184,7 @@ export function withinLimits(e: EngineConfig, r: CycleResult, margin = false, li
   const kind = isDieselConfig(e) ? 'diesel' : 'petrol';
   const k = margin ? 1 - CALIBRATION.loadMargin : 1;
   if (r.bmep / 1e5 > limits.bmep[kind] * k || r.pMax / 1e5 > limits.pMax[kind] * k) return false;
+  if (limits.warnings.has(NOISE) && r.diesel && r.diesel.maxPressureRise / 1e5 > LOAD_WARN.pressureRise * k) return false;
   if (kind === 'diesel' && Math.min(r.emissions.lambda, r.diesel?.trappedLambda ?? Infinity) < limits.smokeLambda / k) return false;
   return !diagnoseResult(e, r).some((d) => !POINT_IDS.has(d.id) && !HARDWARE_IDS.has(d.id) && (!isNote(d.severity) || limits.warnings.has(d.id)));
 }
@@ -334,6 +358,9 @@ export interface CellResult {
   camIntake?: number;
   camExhaust?: number;
   egr?: number;
+  /** Pilot injection chosen (diesel with one): fuel, mg, and gap to the main injection, us. */
+  pilotQuantity?: number;
+  pilotDwell?: number;
   before: CellOutcome;
   after: CellOutcome;
 }
@@ -341,7 +368,7 @@ export interface CellResult {
 /** One cell: rpm × pedal, with the ECU's other maps as they are (boost already calibrated). */
 export function calibrateCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellResult {
   const cell = isDieselConfig(e) ? dieselCell : petrolCell;
-  const limits = limitsFor(goal);
+  const limits = limitsFor(goal, e);
   if (runsQuick() && pedal < 0.999) {
     try {
       const found = cell(e, rpm, pedal, goal, { limits, onLimit: () => { throw LIMIT_DECIDED; } });
@@ -520,6 +547,56 @@ function petrolCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   return { rpm, pedal, charge: after.ecu?.charge ?? charge0, spark, lambda, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(finalE, after, limits) };
 }
 
+/**
+ * What a diesel cell's search keeps to with these candidates: where none is within the noise limit, the
+ * rest of the limits. (Only an engine with a pilot has a noise limit: for the others, nothing changes.)
+ */
+function quietIfAny<T>(search: Search, cands: Cand<T>[], current?: Cand<T>): Search {
+  const loose = noiseAside(search.limits);
+  if (loose === search.limits || cands.some((c) => withinLimits(c.e, c.r, c !== current, search.limits))) return search;
+  search.onLimit?.();
+  return { ...search, limits: loose };
+}
+
+/** The engine with this pilot injection at its cell, whatever its maps say. */
+function withPilot(c0: EngineConfig, quantity: number, dwell: number): EngineConfig {
+  const c = cloneConfig(c0);
+  c.ecu = { ...c.ecu!, pilotQuantity: undefined, pilotDwell: undefined };
+  c.diesel = { ...c.diesel!, pilot: { quantity, dwell } };
+  return c;
+}
+
+/**
+ * The pilot injection of a cell: its fuel, then its gap to the main injection. It takes the best torque
+ * within the limits, noise included; where nothing is quiet enough, the quietest within the rest. The one
+ * the maps have now stays unless another pays, as everywhere.
+ */
+function calibratePilot(from: Cand<number>, rpm: number, pedal: number, search: Search): { best: Cand<number>; quantity: number; dwell: number } {
+  const cmd = ecuCommand(from.e, from.e.ecu!, rpm, pedal, from.r.ecu?.charge ?? 1, 0);
+  const cyl = from.e.cylinders;
+  const litres = (Math.PI / 4) * cyl.bore ** 2 * cyl.stroke * 1e3;
+  const sweep = (e: EngineConfig, now: number, values: number[], at: (v: number) => EngineConfig): Cand<number> => {
+    const run = runner();
+    const cands = values.map((v) => { const c = at(v); return { value: v, e: c, ...run(c) }; });
+    const current = nearest(cands, now);
+    const kept = quietIfAny(search, cands, current);
+    if (kept === search) return pick(search, cands, (c) => c.r.torque, (a, b) => a < b, current);
+    const ok = cands.filter((c) => withinLimits(c.e, c.r, true, kept.limits));
+    return ok.length ? ok.reduce((a, b) => (b.r.diesel!.maxPressureRise < a.r.diesel!.maxPressureRise ? b : a)) : { value: now, e, r: from.r, state: from.state };
+  };
+  const quantity0 = cmd.pilotQuantity ?? from.e.diesel!.pilot!.quantity, dwell0 = cmd.pilotDwell ?? from.e.diesel!.pilot!.dwell;
+  const start = withPilot(from.e, quantity0, dwell0);
+  let best = sweep(start, quantity0, CALIBRATION.pilotPerLitre.map((q) => Math.round(q * litres * 10) / 10), (q) => withPilot(from.e, q, dwell0));
+  const quantity = best.value;
+  let dwell = dwell0;
+  // No pilot here: the gap is whatever the map had.
+  if (quantity >= DIESEL_DATA.minInjection) {
+    best = sweep(best.e, dwell0, CALIBRATION.pilotDwells, (d) => withPilot(from.e, quantity, d));
+    dwell = best.value;
+  }
+  return { best, quantity, dwell };
+}
+
 function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal, search: Search): CellResult {
   const { limits } = search;
   const start = at(e, rpm, pedal);
@@ -547,7 +624,8 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
       const c = withSoi(base, soiAt(d, from));
       return { value: soiAt(d, from), e: c, ...run(c) };
     });
-    return pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
+    const current = nearest(cands, from);
+    return pick(quietIfAny(search, cands, current), cands, (c) => c.r.torque, (a, b) => a < b, current);
   };
   // Fuel and timing first, then the EGR with them (unlike petrol, the diesel maps go by pedal,
   // not by the charge the EGR moves). Taken the other way, the EGR was chosen on the map's
@@ -570,17 +648,19 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
     const dist = (v: { l: number; soi: number }) => Math.abs(v.l - smoke0) + Math.abs(v.soi - soi0) / 100;
     const current = cands.reduce((a, b) => (dist(b.value) < dist(a.value) ? b : a));
     // Safest: the leanest limit, then the latest start.
-    const chosen = pick(search, cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
+    const chosen = pick(quietIfAny(search, cands, current), cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
     smoke = chosen.value.l;
     best = { value: chosen.value.soi, e: chosen.e, r: chosen.r };
   } else {
     best = timing(start, soi0);
   }
-  const breathing = calibrateBreathing(e, best.e, best.r, rpm, pedal, power, search);
-  // With the EGR chosen (it moves the charge), the timing once more around the one found.
-  best = timing(breathing.base, best.value);
+  const breathing = calibrateBreathing(e, best.e, best.r, rpm, pedal, power, quietIfAny(search, [best], best));
+  // The pilot with the charge it burns in, and before the last timing: it moves the burn.
+  const pilot = e.diesel?.pilot && ecu.pilotQuantity && ecu.pilotDwell ? calibratePilot({ value: 0, e: breathing.base, r: breathing.result }, rpm, pedal, search) : undefined;
+  // With the EGR and the pilot chosen, the timing once more around the one found.
+  best = timing(pilot?.best.e ?? breathing.base, best.value);
   const after = inFull(best.e);
-  return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
+  return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, ...(pilot ? { pilotQuantity: pilot.quantity, pilotDwell: pilot.dwell } : {}), before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
 }
 
 /** The lambda the ECU's maps give (petrol): lambda map by charge, enrichment near full pedal. */
@@ -633,6 +713,8 @@ export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellR
   if (ecu.camIntake && cells.some((c) => c.camIntake !== undefined)) ecu.camIntake = byPedal(ecu.camIntake, (c) => c.camIntake);
   if (ecu.camExhaust && cells.some((c) => c.camExhaust !== undefined)) ecu.camExhaust = byPedal(ecu.camExhaust, (c) => c.camExhaust);
   if (ecu.egr && cells.some((c) => c.egr !== undefined)) ecu.egr = byPedal(ecu.egr, (c) => c.egr);
+  if (ecu.pilotQuantity && cells.some((c) => c.pilotQuantity !== undefined)) ecu.pilotQuantity = byPedal(ecu.pilotQuantity, (c) => c.pilotQuantity);
+  if (ecu.pilotDwell && cells.some((c) => c.pilotDwell !== undefined)) ecu.pilotDwell = byPedal(ecu.pilotDwell, (c) => c.pilotDwell);
   if (isDieselConfig(e)) {
     if (ecu.injection) {
       const m = ecu.injection;
@@ -676,5 +758,5 @@ export function assembleEcu(e: EngineConfig, boosts: BoostResult[], cells: CellR
  */
 export function checkCell(e: EngineConfig, rpm: number, pedal: number, goal: CalibrationGoal): CellOutcome {
   const c = at(e, rpm, pedal);
-  return outcome(c, inFull(c), limitsFor(goal));
+  return outcome(c, inFull(c), limitsFor(goal, e));
 }
