@@ -718,3 +718,69 @@ button.link.small { font-size: 12.5px; }
   .wave-table th, .wave-table td { padding-right: 8px; }
   .wave-table tbody th { min-width: 90px; }
 }
+
+/* ------------------------------------------------------------ driving in real time */
+.live-views .hint { flex: 1; min-width: 220px; }
+.live { display: flex; flex-direction: column; gap: 8px; }
+.live-precision { font-size: 13px; line-height: 1.5; max-width: 100ch; }
+.live-precision summary { cursor: pointer; }
+.live-precision ul { margin: 6px 0; padding-left: 20px; }
+.live-precision p { margin: 6px 0; color: var(--text-secondary); }
+.live-stage {
+  display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); grid-template-areas: 'cluster charts' 'controls charts' 'buttons charts' 'note charts';
+  gap: 10px 20px; padding: 14px 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; scroll-margin-top: 8px;
+}
+.live-stage.running { border-color: var(--accent); }
+.live-cluster { grid-area: cluster; min-width: 0; }
+.live-dial { position: relative; }
+.live-dial canvas { display: block; width: 100%; height: 232px; }
+.live-readout { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 16px; pointer-events: none; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.live-speed { color: var(--text-secondary); font-size: 13px; }
+.live-speed b { color: var(--text-primary); font-size: 42px; letter-spacing: -0.02em; }
+.live-gear b { display: inline-block; min-width: 38px; padding: 0 8px; margin: 3px 0; text-align: center; font-size: 24px; border: 1px solid var(--axis); border-radius: 8px; }
+.live-rpm { color: var(--text-secondary); font-size: 13px; }
+.live-rpm b { color: var(--text-primary); font-size: 16px; }
+.live-go { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); min-height: 44px; padding: 8px 26px; font-size: 16px; border-radius: 999px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.live-lights { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.live-light { padding: 3px 2px; border: 1px solid var(--border); border-radius: 6px; text-align: center; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.live-light[data-on='1'] { font-weight: 700; color: var(--surface-1); background: var(--text-primary); border-color: var(--text-primary); }
+.live-light.limiter[data-on='1'] { background: var(--critical); border-color: var(--critical); color: #fff; }
+.live-figures { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+.live-figures dt { font-size: 12px; color: var(--text-secondary); }
+.live-figures dd { margin: 0; color: var(--text-secondary); font-size: 13px; }
+.live-figures b { color: var(--text-primary); font-size: 18px; }
+.live-note { margin: 0; min-height: 1.45em; line-height: 1.45; }
+.live-controls { grid-area: controls; display: grid; grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr); gap: 10px; height: 156px; }
+.live-pad { position: relative; overflow: hidden; border: 1px solid var(--axis); border-radius: 12px; background: var(--surface-2); touch-action: none; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 10px 4px; }
+.live-pad-bar { position: absolute; inset: 0; transform: scaleY(0); transform-origin: bottom; background: color-mix(in oklab, var(--series-1) 40%, transparent); }
+.live-pad.brake .live-pad-bar { background: color-mix(in oklab, var(--series-2) 40%, transparent); }
+.live-pad-name { position: relative; font-weight: 600; }
+.live-pad-value { position: relative; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.live-gears { display: flex; flex-direction: column; gap: 6px; }
+.live-gears button { flex: 1; min-height: 44px; padding: 0; font-weight: 600; touch-action: manipulation; }
+.live-buttons { grid-area: buttons; display: flex; flex-wrap: wrap; gap: 8px; }
+.live-buttons button { min-height: 44px; touch-action: manipulation; }
+.live-stage > .live-note { grid-area: note; }
+.live-charts { grid-area: charts; display: block; width: 100%; height: 100%; min-height: 420px; }
+.live-keys, .live-touch { margin: 0; max-width: 100ch; }
+.live-touch { display: none; }
+@media (hover: none) { .live-keys { display: none; } .live-touch { display: block; } }
+@media (max-width: 1100px) {
+  .live-stage { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'cluster' 'controls' 'buttons' 'note' 'charts'; padding: 10px; gap: 8px; }
+  .live-dial canvas { height: 200px; }
+  .live-charts { height: 340px; min-height: 0; }
+  .live-charts.five { height: 420px; }
+  .live-controls { height: 172px; }
+}
+/* The parameters button would sit on top of the pedals. */
+@media (max-width: 900px) { body:has(.live-stage.running) .sheet-button { display: none; } }
+/* A phone on its side: a pedal under each thumb, the dial between them. */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 1100px) {
+  .live-stage { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px) minmax(0, 1fr); grid-template-areas: 'left cluster right' 'left gears right' 'buttons buttons buttons' 'note note note' 'charts charts charts'; }
+  .live-controls { display: contents; }
+  .live-pad.brake { grid-area: left; }
+  .live-pad.gas { grid-area: right; }
+  .live-gears { grid-area: gears; flex-direction: row-reverse; }
+  .live-dial canvas { height: 170px; }
+  .live-cluster .live-figures { display: none; }
+}

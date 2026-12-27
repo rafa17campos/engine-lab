@@ -686,7 +686,7 @@ export function App() {
                   )}
                   {tab === 'road' && <RoadTab road={road} config={config} />}
                   {tab === 'doctor' && <DoctorTab doctor={doctor} repair={repair} config={config} onRepair={applyRepair} stale={!!doctor.data && configKey(doctor.data.config) !== configKey(config)} />}
-                  {tab === 'drive' && <DriveTab drive={drive} config={config} engineMap={road.status === 'ready' ? road.map : null} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
+                  {tab === 'drive' && <DriveTab drive={drive} config={config} road={road} presetId={ui.presetId} sound={sound} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
                   {tab === 'ladder' && <LadderTab result={r} ladder={out!.ladder} />}
                   {tab === 'dyno' && (
                     <DynoTab

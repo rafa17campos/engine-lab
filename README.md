@@ -24,8 +24,10 @@ English or Spanish. The tabs:
   cycle), **Balance** (free forces and moments, crank torque).
 - **ECU**: the maps as editable heat maps, live readouts, and automatic calibration for a
   goal (economy, power, stage 1), with precalculated results for the presets.
-- **Live pedal**: the engine with free speed, cycle by cycle, against a car in gear or in
-  neutral, with gear changes and six gearbox types, played back with sound.
+- **Live pedal**: drive the engine in a car in real time, on its learned map: pedals, gears
+  (automatic or by hand) and sound, with the keyboard or with two thumbs on a phone. Or the full
+  model: draw the pedal and the engine runs cycle by cycle with free speed, in gear or in neutral,
+  with gear changes and six gearbox types, then plays back with sound.
 - **Performance & economy**: 0-100 km/h, elasticity, top speed, and routes (WLTP, NEDC, a
   mountain pass, a cruise, a circuit) driven three ways for consumption, CO₂ and
   pollutants; the drive can be listened to.
@@ -310,7 +312,8 @@ tools used in industry before 1D gas dynamics):
   Computed in a worker
   (slower than real time, see below), then played back at real speed with sound,
   charts and gauges in step. The sound synthesiser takes each cycle's own exhaust
-  pulses, so turbo lag, fuel cuts and knock retard are heard as computed.
+  pulses, so turbo lag, fuel cuts and knock retard are heard as computed. The tab's other
+  half, driving in real time, runs on the learned map: see [Driving in real time](#driving-in-real-time).
 - **Diagnosis** (`src/core/diagnostics.ts`, Diagnosis tab): the plausibility checks of each
   point (would it exist, run, or break) run at full pedal across the speed range on the
   worker pool, and are put together: each problem once, at its worst, with the speeds where
@@ -530,7 +533,8 @@ and that a stock engine lands in the range of real naturally aspirated engines
   50-70 ms (three or four cylinders, turbo or not) and 130-190 ms (Formula 1 V8-V12) on one core at
   steps of 0.5° (1440 of RK4), and 2 to 5 times that in the last cycles of a point at low rpm; the TypeScript
   simulator takes about three times as long. The live pedal is therefore in real time for the single, 1 to 4×
-  slower for the cars, 5-8× for the motorcycle and 18-25× for the Formula 1 engines.
+  slower for the cars, 5-8× for the motorcycle and 18-25× for the Formula 1 engines
+  (hence the learned map for driving in real time).
   An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
   event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
   against the fixed 0.5°: 1.5-3× faster near the top of each engine's range, but 1.2-2.5×
@@ -838,6 +842,36 @@ learned map instead (`src/core/engineMap.ts`,
   speeds proportional to the pedal: their efficiency is flat across the speeds a CVT can
   choose from.
 
+### Driving in real time
+
+The Live pedal tab drives on the same map (`src/core/liveDrive.ts`), for the engines that have one:
+the presets bring theirs, a changed engine is learned first, and a map of another engine or of older
+physics is never used. The state moves in fixed steps of 1 ms, as many as fit in the time that has
+passed, so the result does not depend on the screen's frame rate.
+
+- **Engine.** Torque, fuel, boost and exhaust temperature from the map at the engine speed and
+  pedal; the motoring torque with the fuel cut (limiter with 100 rpm of hysteresis, overrun); the
+  turbo as in the routes, a first-order lag from what the engine gives at once. An idle governor
+  gives the fuel that holds the idle speed and fades to a full cut 350 rpm above it.
+- **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
+  passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
+  performance figures. Engine and car are two bodies while it slips, one when it has locked.
+- **Gears.** By hand or automatic, with the drive open for the change time: 0.3 s and a clutch that
+  slips back in, or on the racing cars 0.05 s of cut and dogs. Changing down the throttle blips. A lower gear
+  that would take the engine past its limit is refused: the wheels would drag it there, and
+  no limiter can stop that, since cutting the fuel does not slow an engine the car is pushing.
+  The automatic box changes up at the best points of the road test at full pedal and earlier the
+  lighter the pedal, and down when the lower gear is well under its own point.
+- **Tyres.** The driven wheels pass at most the vehicle's traction share of its weight (and
+  downforce) and the engine is held back to it, as traction control does; the brakes, all the grip. No reversing.
+- **Sound.** The same synthesis as the rest of the app, a sample at a time in an audio worklet
+  (`src/ui/live/liveSynth.ts`) with its state carried on, so it follows the pedal instead of a
+  finished run. The exhaust pulses are full-pedal cycles of the full model at the map's speeds,
+  computed once per engine while one already drives, silently until they are ready.
+
+What a map cannot hold is lost: the waves of each cycle, knock as it happens, and the intake
+filling and emptying as the pedal moves (without a turbo, the torque follows the pedal at once).
+
 The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp`
 package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
 start and catalyst light-off, start-stop, gear-shift indicators of the regulation.
@@ -983,6 +1017,7 @@ src/core/        physics, no UI dependencies
   drive.ts         road test: free engine speed against a vehicle or in neutral
   engineMap.ts     the fast model: maps learned from the full model
   roadSim.ts       routes driven on the map: driver, gear strategies, brakes, consumption
+  liveDrive.ts     driving on the map in real time: a pure step from state and pedals to state
   performance.ts   0–100, 400 m, 80–120, top speed and gradeability from the map
   routes.ts        WLTP, NEDC, mountain pass, cruise and circuit routes (wltc.ts: the WLTC trace)
   backend.ts       picks the simulator: Rust/Wasm when loaded, TypeScript otherwise
@@ -994,13 +1029,14 @@ public/calibrations/  precalculated ECU calibrations of the presets, one per goa
 src/ui/          React app, workers (sweeps and calibration split across a pool), charts, drawings,
                  sound, translations (en, es)
   chat/            the chat assistant: providers (Anthropic, OpenRouter) and its tools on the app
+  live/            the real-time driving panel, its sound (an audio worklet) and its measured precision
 scripts/         map learning, preset calibration, checks and benchmarks (npx tsx scripts/<name>.ts)
 tests/           vitest
 ```
 
 New engines are configs (`EngineConfig`), new physics are new components or
 models. Roadmap: a crossover pipe between the banks, twin turbos, pilot injection,
-driving live on the fast model, real routes from a GPS track.
+real routes from a GPS track.
 
 ## Development
 

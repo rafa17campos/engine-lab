@@ -27,7 +27,10 @@ failure.
 - `src/core/`: physics, with no UI imports. `simulator.ts` (volume network, ODE, cycle
   convergence), `models/` (combustion, heat transfer, friction, knock), `thermo/`,
   `engines/presets.ts`, `ecu.ts`, `calibrate.ts`, `drive.ts` (road test), `engineMap.ts`
-  + `roadSim.ts` + `routes.ts` + `performance.ts` (the fast model behind the Routes tab).
+  + `roadSim.ts` + `routes.ts` + `performance.ts` (the fast model behind the Routes tab),
+  `liveDrive.ts` (driving in real time on the same map; its panel and sound in `src/ui/live/`, and
+  `precision.json` there, made by `scripts/live-check.ts` against the full model: run it again
+  after relearning the maps).
 - `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
 - `rust/wave-lab/`: the one-dimensional pipes behind the Pipe waves tab and the Cycle tab's 1D check (`src/ui/waves/`). Rust only.
 - `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
