@@ -1,8 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SIMPLE_ENGINES } from './engines';
-import type { OwnEngine } from './simpleState';
-import type { Removed } from './useSimpleMode';
+import type { OwnEngine, Removed } from './simpleState';
 
 const UNDO = '.simple-removed button';
 
@@ -49,7 +48,7 @@ export const EngineCards = memo(function EngineCards({ current, own, open, remov
   if (removed) mine.splice(removed.at, 0, (
     <div key="removed" className="simple-card simple-removed">
       <span role="status">{t('simple.cards.removed', { name: name(removed.entry) })}</span>
-      <button onClick={() => { next.current = `[data-own="${removed.entry.id}"]`; onUndo(); }}>↺ {t('simple.cards.undo')}</button>
+      <button aria-label={t('simple.cards.undoName', { name: name(removed.entry) })} onClick={() => { next.current = `[data-own="${removed.entry.id}"]`; onUndo(); }}>↺ {t('simple.cards.undo')}</button>
     </div>
   ));
   return (

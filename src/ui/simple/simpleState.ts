@@ -16,6 +16,8 @@ export type Loaded = UiState & { mine?: number };
 /** An engine that is not one of the cards as it comes. */
 export interface OwnEngine {
   id: number;
+  /** Changes with the engine (not with where it runs): how a tab knows that another one has edited it. */
+  rev: number;
   engine: Loaded;
   /** A preset without a card, as it comes. */
   stock: boolean;
@@ -32,8 +34,8 @@ export interface SimpleState {
   own: OwnEngine[];
   /** The one on screen, by its id. */
   open: number | null;
-  /** The id for the next one: never one used before. */
-  next: number;
+  /** The ids of those taken off the list, for the other tabs that still have them on theirs. */
+  removed: number[];
   /** The experiment whose change the engine carries, and the operating point to go back to. */
   applied: { id: string; from: { rpm: number; throttle: number } } | null;
   /**
@@ -45,7 +47,10 @@ export interface SimpleState {
   old: string | null;
 }
 
-export const EMPTY: SimpleState = { own: [], open: null, next: 1, applied: null, stock: null, old: null };
+export const EMPTY: SimpleState = { own: [], open: null, removed: [], applied: null, stock: null, old: null };
+
+/** A number that no other tab comes up with. The first notes numbered the engines from one, tab by tab. */
+const unique = () => 2 ** 32 + Math.floor(Math.random() * 2 ** 52);
 
 /** The engine without where it is running. */
 const print = (s: UiState) => JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras]);
@@ -70,12 +75,28 @@ export function experimentStatus(ui: UiState, applied: SimpleState['applied']): 
 /** An engine that is none of the cards as it comes, nor one with an experiment on. */
 export const isOwn = (ui: UiState, applied: SimpleState['applied']) => !isCard(ui) || !(isStock(ui) || experimentStatus(ui, applied));
 
-/** Notes down an engine as it comes: all that is remembered while the complete mode is on. */
-export function note(state: SimpleState, ui: UiState): SimpleState {
+/** Notes down an engine as it comes. */
+function note(state: SimpleState, ui: UiState): SimpleState {
   const experiment = experimentStatus(ui, state.applied) ? state.applied!.id : null;
   if (!experiment && !isStock(ui)) return state;
   const now = print(ui);
   return state.stock?.print === now && state.stock.experiment === experiment ? state : { ...state, stock: { print: now, experiment } };
+}
+
+/** The list with one of its engines as it is now. */
+function update(state: SimpleState, at: number, ui: Loaded): SimpleState {
+  const o = state.own[at];
+  if (o.engine === ui) return state;
+  const same = sameEngine(o.engine, ui);
+  const entry: OwnEngine = { id: o.id, rev: same ? o.rev : unique(), engine: ui, stock: isStock(ui), old: same ? o.old : print(ui) === state.old };
+  return { ...state, own: state.own.map((x, i) => (i === at ? entry : x)) };
+}
+
+/** What is remembered while the complete mode is on: an engine as it comes, and the edits of one of the visitor's own. */
+export function follow(before: SimpleState, ui: Loaded): SimpleState {
+  const state = note(before, ui);
+  const at = state.own.findIndex((o) => o.id === ui.mine);
+  return at >= 0 && isOwn(ui, state.applied) ? update(state, at, ui) : state;
 }
 
 /**
@@ -89,21 +110,112 @@ export function track(before: SimpleState, ui: Loaded): SimpleState {
   if (!isOwn(ui, applied)) return state.open === null ? state : { ...state, open: null };
   const itself = state.own.findIndex((o) => o.id === ui.mine);
   const at = itself >= 0 ? itself : state.own.findIndex((o) => sameEngine(o.engine, ui));
-  if (at >= 0 && state.own[at].engine === ui) return state.open === state.own[at].id ? state : { ...state, open: state.own[at].id };
-  const entry: OwnEngine = { id: at >= 0 ? state.own[at].id : state.next, engine: ui, stock: isStock(ui), old: print(ui) === state.old };
-  if (at < 0) return { ...state, own: [entry, ...state.own], open: entry.id, next: state.next + 1 };
-  return { ...state, own: state.own.map((o, i) => (i === at ? entry : o)), open: entry.id };
+  if (at < 0) {
+    const entry: OwnEngine = { id: unique(), rev: unique(), engine: ui, stock: isStock(ui), old: print(ui) === state.old };
+    return { ...state, own: [entry, ...state.own], open: entry.id };
+  }
+  const now = update(state, at, ui), { id } = now.own[at];
+  return now.open === id ? now : { ...now, open: id };
 }
 
 /** One of the visitor's own, to load: carrying its number, so that its edits are known as such. */
 export const ownToLoad = (o: OwnEngine): Loaded => ({ ...o.engine, mine: o.id });
 
-/** The engine on screen as the complete mode gets it: with its number if it is one of the visitor's own. */
+/** The simple mode's engine as the complete mode gets it: with its number if it is one of the visitor's own. */
 export function toComplete(state: SimpleState, ui: Loaded): Loaded {
-  if (ui.mine === (state.open ?? undefined)) return ui;
+  const own = (id: number | null | undefined) => state.own.find((o) => o.id === id && sameEngine(o.engine, ui));
+  const mine = (own(ui.mine) ?? own(state.open))?.id;
+  if (ui.mine === mine) return ui;
   const { mine: _, ...engine } = ui;
-  return state.open === null ? engine : { ...engine, mine: state.open };
+  return mine === undefined ? engine : { ...engine, mine };
 }
+
+/** One of the visitor's own taken off the list, and where it was. */
+export interface Removed { entry: OwnEngine; at: number; /** What goes on screen instead, if it was the one there. */ instead: Loaded | null }
+
+export function removeOwn(state: SimpleState, id: number): { state: SimpleState; removed: Removed } | null {
+  const at = state.own.findIndex((o) => o.id === id), gone = state.own[at];
+  if (!gone) return null;
+  const instead = state.open === id ? originalEngine(SIMPLE_ENGINES.find((e) => e.id === gone.engine.presetId)?.id ?? SIMPLE_ENGINES[0].id) : null;
+  return {
+    state: { ...state, own: state.own.filter((o) => o !== gone), removed: [...state.removed, id], open: instead ? null : state.open },
+    // Under another number if it comes back: the other tabs take that one off their lists.
+    removed: { entry: { ...gone, id: unique() }, at, instead },
+  };
+}
+
+/** The list with it back, and the engine to put on screen: that one, unless something else has been done since. */
+export function undoRemove(state: SimpleState, { entry, at, instead }: Removed, ui: Loaded): { state: SimpleState; ui: Loaded } {
+  const own = [...state.own];
+  own.splice(at, 0, entry);
+  return { state: { ...state, own }, ui: instead === ui ? ownToLoad(entry) : ui };
+}
+
+/** What `merge` makes of this tab's notes and those saved. */
+export interface Merged {
+  state: SimpleState;
+  /** This tab's engines that are now another entry, by the number they had. */
+  renumbered: Map<number, number>;
+  /** Whether it has something that is not in those saved. */
+  news: boolean;
+}
+
+/**
+ * This tab's list brought together with the one saved, which another tab may have written since. `seen`:
+ * the revisions this tab has read or written before, so any other is somebody else's work; `shown`: the
+ * engine on this tab's screen. Nobody's engine is lost: one edited in both tabs, or edited in one and on
+ * the screen of the other, becomes two, and only what a tab says it removed is taken off.
+ */
+export function merge(ours: SimpleState, saved: SimpleState, seen: ReadonlySet<number>, shown: number | null | undefined): Merged {
+  const removed = [...new Set([...saved.removed, ...ours.removed])];
+  const renumbered = new Map<number, number>();
+  let news = removed.length > saved.removed.length;
+  const own: OwnEngine[] = [];
+  const apart = (o: OwnEngine): OwnEngine => {
+    const entry = { ...o, id: unique(), rev: unique() };
+    renumbered.set(o.id, entry.id);
+    news = true;
+    return entry;
+  };
+  for (const s of saved.own) {
+    const o = ours.own.find((x) => x.id === s.id);
+    if (ours.removed.includes(s.id)) {
+      // Removed here. Edited there in the meantime, it stays, as another.
+      if (seen.has(s.rev)) news = true;
+      else own.push(apart(s));
+    } else if (!o) own.push(s);
+    else if (o.rev === s.rev) own.push(o.id === shown || JSON.stringify(o.engine.config.operating) === JSON.stringify(s.engine.config.operating) ? o : s);
+    else if (seen.has(s.rev)) { own.push(o); news = true; }
+    else if (seen.has(o.rev) && o.id !== shown) own.push(s);
+    else own.push(apart(o), s);
+  }
+  ours.own.forEach((o, i) => {
+    if (saved.own.some((s) => s.id === o.id)) return;
+    const gone = saved.removed.includes(o.id);
+    if (gone && seen.has(o.rev) && o.id !== shown) return;
+    // Saved there under another number, as it was being edited when it was removed: it is that one.
+    const twin = gone && own.find((x) => sameEngine(x.engine, o.engine));
+    if (twin) { renumbered.set(o.id, twin.id); return; }
+    news = true;
+    // In its place: after the one it follows here.
+    const last = ours.own[i - 1]?.id;
+    own.splice(own.findIndex((x) => x.id === (renumbered.get(last) ?? last)) + 1, 0, gone ? apart(o) : o);
+  });
+  const same = removed.length === ours.removed.length && own.length === ours.own.length && own.every((o, i) => o === ours.own[i]);
+  return { state: same ? ours : { ...ours, own, removed, open: renumbered.get(ours.open ?? NaN) ?? ours.open }, renumbered, news };
+}
+
+/** The engine loaded, under the number it has now. */
+export const renumber = (ui: Loaded, renumbered: Merged['renumbered']): Loaded => {
+  const mine = renumbered.get(ui.mine ?? NaN);
+  return mine === undefined ? ui : { ...ui, mine };
+};
+
+/**
+ * Changes to the engine that only count while the complete mode is on: what it left going (a guide, the
+ * chat, a file being read) can finish with the simple one on screen.
+ */
+export const whileComplete = <T>(simple: () => boolean, set: (s: T) => void) => (s: T) => { if (!simple()) set(s); };
 
 const as = (presetId: string, at: UiState, experiment: string | null = null): UiState => {
   const x = EXPERIMENTS[presetId]?.find((e) => e.id === experiment && e.change);
@@ -143,10 +255,9 @@ export function parseSimple(text: string | null): SimpleState {
   const own: OwnEngine[] = [];
   let open: number | null = null;
   const list = Array.isArray(s.own) ? (s.own as unknown[]) : [];
-  // Numbers first, so that one given here to an entry without it is not another's.
-  let next = 1;
-  for (const o of list) if (isObject(o) && Number.isInteger(o.id)) next = Math.max(next, (o.id as number) + 1);
-  if (Number.isInteger(s.next)) next = Math.max(next, s.next as number);
+  const ids = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n) => Number.isInteger(n)) : []);
+  // An entry without a number gets one here, not another's, and the same in every tab that reads it.
+  let next = 1 + Math.max(0, ...ids(list.map((o) => isObject(o) && o.id)), ...ids(s.removed));
   list.forEach((o, i) => {
     // Before they had a number, the list was of engines, and `open` a place in it.
     const numbered = isObject(o) && Number.isInteger(o.id) && !own.some((x) => x.id === o.id);
@@ -155,11 +266,11 @@ export function parseSimple(text: string | null): SimpleState {
     const id = numbered ? ((o as Record<string, unknown>).id as number) : next++;
     if (s.open === (numbered ? id : i)) open = id;
     const stock = isObject(o) && o.stock === true;
-    own.push({ id, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true });
+    own.push({ id, rev: isObject(o) && Number.isInteger(o.rev) ? (o.rev as number) : 0, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true });
   });
   const a = s.applied, k = s.stock;
   return {
-    own, open, next,
+    own, open, removed: ids(s.removed),
     applied: isObject(a) && typeof a.id === 'string' && isPoint(a.from) ? { id: a.id, from: { rpm: a.from.rpm, throttle: a.from.throttle } } : null,
     stock: isObject(k) && typeof k.print === 'string' ? { print: k.print, experiment: typeof k.experiment === 'string' ? k.experiment : null } : null,
     old: typeof s.old === 'string' ? s.old : null,
@@ -171,7 +282,7 @@ export function startsSimple(chosen: string | null, engineSaved: boolean): boole
   return chosen === null ? !engineSaved : chosen === 'simple';
 }
 
-export interface Start { on: boolean; state: SimpleState; ui: Loaded }
+export interface Start { on: boolean; state: SimpleState; ui: Loaded; /** The notes as they were saved. */ notes: string | null }
 
 /**
  * How the app opens, from what was saved: the mode chosen, the simple mode's notes and the engine, both
@@ -180,19 +291,21 @@ export interface Start { on: boolean; state: SimpleState; ui: Loaded }
  * turn it into one of the visitor's own.
  */
 export function resume(saved: { mode: string | null; notes: string | null; engine: string | null }, ui: Loaded): Start {
-  const on = startsSimple(saved.mode, saved.engine !== null);
-  let state = parseSimple(saved.notes);
+  const on = startsSimple(saved.mode, saved.engine !== null), { notes } = saved;
+  let state = parseSimple(notes);
   let raw: UiState | null = null;
   try { raw = JSON.parse(saved.engine ?? 'null') as UiState | null; } catch { /* the app starts afresh too */ }
-  if (!raw?.config) return { on, state, ui };
+  if (!raw?.config) return { on, state, ui, notes };
+  // What the app filled in as it read it is not a change, of an engine as it comes or of any other.
+  const was = print(raw);
+  if (state.old === was) state = { ...state, old: print(ui) };
   if (!state.stock) {
     // Nothing noted of this engine. The simple mode's first notes said at least when one was the visitor's.
-    if (on && saved.notes !== null && state.open === null && isCard(ui)) state = { ...state, stock: { print: print(raw), experiment: state.applied?.id ?? null } };
+    if (on && notes !== null && state.open === null && state.old === null && isCard(ui)) state = { ...state, stock: { print: was, experiment: state.applied?.id ?? null } };
     // Any other cannot be told from one changed by hand: it is kept, as it is.
-    else if (saved.notes === null && !isStock(ui)) return { on, state: { ...state, old: print(ui) }, ui };
+    else if (notes === null && !isStock(ui)) return { on, state: { ...state, old: print(ui) }, ui, notes };
   }
-  if (state.stock?.print !== print(raw)) return { on, state, ui };
-  // What the app filled in as it read it is not a change either.
+  if (state.stock?.print !== was) return { on, state, ui, notes };
   const noted = { ...state, stock: { ...state.stock, print: print(ui) } };
-  return { on, state: noted, ui: on ? asToday(noted, ui) : ui };
+  return { on, state: noted, ui: on ? asToday(noted, ui) : ui, notes };
 }

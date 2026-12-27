@@ -4,15 +4,18 @@ import { PRESETS } from '../src/core/engines/presets';
 import type { CycleResult } from '../src/core/simulator';
 import i18n from '../src/ui/i18n';
 import { originalEngine } from '../src/ui/originalEngine';
+import { defaultEcu } from '../src/core/ecu';
+import { changed, designed, repaired, withEcu } from '../src/ui/edits';
 import { effectiveConfig, PARAMS } from '../src/ui/params';
 import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { asToday, EMPTY, experimentStatus, isOwn, type Loaded, ownToLoad, parseSimple, resume, type SimpleState, startsSimple, toComplete, track } from '../src/ui/simple/simpleState';
+import { asToday, EMPTY, experimentStatus, follow, isOwn, type Loaded, merge, ownToLoad, parseSimple, removeOwn, renumber, resume, type SimpleState, startsSimple, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
+const param = (key: string) => PARAMS.find((p) => p.key === key)!;
 const engine = (id: string, change?: (e: EngineConfig) => void): Loaded => { const s = originalEngine(id); change?.(s.config); return s; };
 /** The text in that language and no other (i18n.exists falls back to English). */
 const text = (lng: string, key: string) => i18n.getResource(lng, 'translation', key) as string | undefined;
@@ -71,10 +74,11 @@ describe('what the simple mode remembers', () => {
 
   it('keeps an engine of the visitor when a card is picked, and brings it back', () => {
     const opened = track(EMPTY, edited);
-    expect(opened).toMatchObject({ open: 1, own: [{ id: 1, engine: edited }] });
+    const { id } = opened.own[0];
+    expect(opened).toMatchObject({ open: id, own: [{ engine: edited }] });
     const card = track(opened, engine('vw_15etsi'));
-    expect(card).toMatchObject({ open: null, own: [{ id: 1 }] });
-    expect(track(card, ownToLoad(card.own[0]))).toMatchObject({ open: 1, own: [{ id: 1 }] });
+    expect(card).toMatchObject({ open: null, own: [{ id }] });
+    expect(track(card, ownToLoad(card.own[0]))).toMatchObject({ open: id, own: [{ id }] });
     // Nothing new, nothing to write.
     expect(track(opened, edited)).toBe(opened);
   });
@@ -89,12 +93,14 @@ describe('what the simple mode remembers', () => {
     const before = track(EMPTY, edited);
     return track(before, there(toComplete(before, edited)));
   };
-  const copy = (s: Loaded): Loaded => JSON.parse(JSON.stringify(s));
 
   it('replaces a saved engine by its own edits', () => {
-    // As the sliders do it, on a copy; and as the ECU, a calibration or a repair, on a new object.
-    expect(bores(trip((ui) => { const n = copy(ui); n.config.cylinders.bore = 0.097; return n; }))).toEqual([97]);
-    expect(bores(trip((ui) => ({ ...ui, config: { ...ui.config, cylinders: { ...ui.config.cylinders, bore: 0.098 } } })))).toEqual([98]);
+    // The sliders, the ECU's settings (and a calibration, which goes there) and a repair.
+    expect(bores(trip((ui) => changed(ui, param('bore'), 97)))).toEqual([97]);
+    const ecu = trip((ui) => withEcu(ui, { ...defaultEcu(ui.config), revLimit: 5000 }));
+    expect(ecu.own).toHaveLength(1);
+    expect(ecu.own[0].engine.config.ecu!.revLimit).toBe(5000);
+    expect(trip((ui) => changed(repaired(ui, []), param('bore'), 98)).own).toHaveLength(1);
   });
 
   it('keeps it beside any other engine, even one of the same preset', () => {
@@ -103,11 +109,13 @@ describe('what the simple mode remembers', () => {
     expect(bores(other)).toEqual([97, 95]);
     expect(other.open).toBe(other.own[0].id);
     // Reset and nothing more: the card.
-    expect(trip(() => engine('yamaha_sr500'))).toMatchObject({ open: null, own: [{ id: 1 }] });
+    const reset = trip(() => engine('yamaha_sr500'));
+    expect(reset.open).toBeNull();
+    expect(bores(reset)).toEqual([95]);
     // A design, as the panel loads it.
-    expect(bores(trip(() => ({ ...originalEngine('yamaha_sr500'), config: bore(99).config })))).toEqual([99, 95]);
+    expect(bores(trip(() => designed('yamaha_sr500', bore(99).config)))).toEqual([99, 95]);
     // One seen before is found again, not repeated.
-    expect(track(other, edited)).toMatchObject({ open: 1, own: [{ id: 2 }, { id: 1 }] });
+    expect(track(other, edited)).toMatchObject({ open: other.own[1].id, own: [{ id: other.own[0].id }, { id: other.own[1].id }] });
   });
 
   it('tells the chat\'s edits from the engines it designs', async () => {
@@ -126,18 +134,77 @@ describe('what the simple mode remembers', () => {
   it('does not take an edit of a card for one of the engine that was on screen before it', () => {
     const opened = track(EMPTY, edited);
     // Put back by hand to what it was: the card, and what is changed from there on is another engine.
-    const byHand = { ...engine('yamaha_sr500'), mine: 1 };
+    const byHand = { ...engine('yamaha_sr500'), mine: opened.own[0].id };
     const card = track(opened, byHand);
     expect(card.open).toBeNull();
     const there = toComplete(card, byHand);
     expect(bores(track(card, { ...there, config: bore(97).config }))).toEqual([97, 95]);
   });
 
-  it('never gives a number twice', () => {
+  it('keeps up in the complete mode with the edits of an engine of theirs, whatever is loaded after it', () => {
+    const before = track(EMPTY, edited), there = toComplete(before, edited);
+    let state = follow(before, there);
+    state = follow(state, changed(there, param('bore'), 97));
+    expect(bores(state)).toEqual([97]);
+    // A preset, a reset, a guide, a file: another engine, and the first one stays as it was left.
+    state = follow(state, engine('vw_15etsi'));
+    state = follow(state, bore(99));
+    expect(bores(state)).toEqual([97]);
+    expect(bores(track(state, engine('vw_15etsi')))).toEqual([97]);
+    // Back by hand to the engine of the card, it is theirs no more: what was saved stays.
+    expect(bores(follow(before, { ...engine('yamaha_sr500'), mine: there.mine }))).toEqual([95]);
+    // Nothing new, nothing to write.
+    const same = follow(before, there);
+    expect(follow(same, there)).toBe(same);
+  });
+
+  it('gives the complete mode the number of the engine it gets, though it is not yet the one drawn', () => {
     const two = track(track(EMPTY, edited), bore(97));
-    const removed = { ...two, own: two.own.filter((o) => o.id !== 2), open: null };
-    expect(track(removed, bore(98)).own.map((o) => o.id)).toEqual([3, 1]);
-    expect(track(parseSimple(JSON.stringify(removed)), bore(98)).own.map((o) => o.id)).toEqual([3, 1]);
+    // The card of the first one just pressed, the second still open.
+    expect(toComplete(two, ownToLoad(two.own[1])).mine).toBe(two.own[1].id);
+    expect(toComplete(two, { ...two.own[0].engine }).mine).toBe(two.own[0].id);
+    expect(toComplete(two, engine('vw_15etsi')).mine).toBeUndefined();
+  });
+
+  it('takes one off the list, and puts it back where it was', () => {
+    const three = track(track(track(EMPTY, edited), bore(97)), bore(99)), [, middle] = three.own;
+    expect(removeOwn(three, 12345)).toBeNull();
+    // One that is not on screen: nothing else moves.
+    const x = removeOwn(three, middle.id)!, ui = three.own[0].engine;
+    expect(bores(x.state)).toEqual([99, 95]);
+    expect(x.state).toMatchObject({ open: three.open, removed: [middle.id] });
+    expect(x.removed).toMatchObject({ at: 1, instead: null });
+    const back = undoRemove(x.state, x.removed, ui);
+    expect(bores(back.state)).toEqual([99, 97, 95]);
+    expect(back.ui).toBe(ui);
+    // Not under the number the other tabs have been told to take off.
+    expect(back.state.removed).not.toContain(back.state.own[1].id);
+  });
+
+  it('puts the card in the place of the one on screen, and only takes that place back if nothing else has', () => {
+    const one = track(EMPTY, edited), x = removeOwn(one, one.own[0].id)!;
+    expect(x.removed.instead).toEqual(originalEngine('yamaha_sr500'));
+    const state = track(x.state, x.removed.instead!);
+    expect(state).toMatchObject({ open: null, own: [] });
+    const back = undoRemove(state, x.removed, x.removed.instead!);
+    expect(back.ui.config).toBe(edited.config);
+    expect(track(back.state, back.ui)).toMatchObject({ open: back.state.own[0].id, own: [{ stock: false }] });
+    const other = engine('vw_15etsi');
+    expect(undoRemove(state, x.removed, other).ui).toBe(other);
+    // One of a preset without a card leaves its place to the first card.
+    const toyota = track(EMPTY, engine('toyota_1kr'));
+    expect(removeOwn(toyota, toyota.open!)!.removed.instead!.presetId).toBe(SIMPLE_ENGINES[0].id);
+  });
+
+  it('lets nothing of the complete mode change the engine once the simple one is on', () => {
+    let simple = false, ui = 0;
+    const set = whileComplete<number>(() => simple, (x) => { ui = x; });
+    set(1);
+    expect(ui).toBe(1);
+    // The same function, still held by a run that ends later.
+    simple = true;
+    set(2);
+    expect(ui).toBe(1);
   });
 
   it('knows an experiment by its change, not as an engine of the visitor', () => {
@@ -151,7 +218,8 @@ describe('what the simple mode remembers', () => {
     // Touched in the complete mode, it is theirs; and the experiment is over.
     after.config.cylinders.compressionRatio += 1;
     expect(experimentStatus(after, applied)).toBeNull();
-    expect(track({ ...EMPTY, applied }, after)).toMatchObject({ own: [{ engine: after }], open: 1, applied: null });
+    const theirs = track({ ...EMPTY, applied }, after);
+    expect(theirs).toMatchObject({ own: [{ engine: after }], open: theirs.own[0].id, applied: null });
   });
 
   it('gives an experiment that only moves the engine up once it is moved again', () => {
@@ -220,7 +288,10 @@ describe('opening the app again', () => {
     const s = open(null, null, before());
     expect(s).toMatchObject({ on: false, ui: read(before()) });
     const later = open('complete', s.state, s.ui);
-    expect(track(later.state, asToday(later.state, later.ui))).toMatchObject({ own: [{ old: true, stock: false }], open: 1 });
+    const kept = track(later.state, asToday(later.state, later.ui));
+    expect(kept).toMatchObject({ own: [{ old: true, stock: false }] });
+    // Looked at again after others, with whatever a later version fills in, it still is.
+    expect(track({ ...kept, old: null }, { ...ownToLoad(kept.own[0]) }).own[0].old).toBe(true);
     // Changed after that, it is theirs with no doubt.
     const n = read(before()); n.config.cylinders.stroke += 0.002;
     expect(track(later.state, n).own[0].old).toBe(false);
@@ -235,23 +306,36 @@ describe('opening the app again', () => {
     expect(track(own.state, own.ui)).toMatchObject({ open: 1, own: [{ id: 1 }] });
   });
 
+  it('carries an engine saved without notes over to a version that fills in more of it', () => {
+    // Noted down by the version before, as it read it; this one reads a field more.
+    const print = (s: Loaded) => JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras]);
+    const notes = { ...EMPTY, old: print(before()) };
+    const s = open('complete', notes, before());
+    expect(s.state.old).toBe(print(read(before())));
+    expect(track(s.state, asToday(s.state, s.ui)).own).toMatchObject([{ old: true, stock: false }]);
+    // Nor does the simple mode take it for a card nobody touched, for want of a note that says so.
+    const simple = open('simple', notes, before());
+    expect(simple.state.stock).toBeNull();
+    expect(track(simple.state, simple.ui).own).toMatchObject([{ old: true, stock: false }]);
+  });
+
   it('brings a preset without a card kept as it comes up to date too', () => {
     const toyota = engine('toyota_1kr', (e) => { e.cylinders.bore += 0.001; });
-    const s = open('simple', noted(toyota, null, { own: [{ id: 4, engine: toyota, stock: true, old: false }], open: 4, next: 5 }), toyota);
+    const s = open('simple', noted(toyota, null, { own: [{ id: 4, rev: 9, engine: toyota, stock: true, old: false }], open: 4 }), toyota);
     expect(track(s.state, s.ui)).toMatchObject({ open: 4, own: [{ id: 4, stock: true, engine: { config: PRESETS.toyota_1kr } }] });
   });
 });
 
 describe('reading what was saved of the simple mode', () => {
   const mine = engine('yamaha_sr500', (e) => { e.cylinders.bore = 0.095; });
-  const good = (id: number) => ({ id, engine: mine, stock: false, old: false });
+  const good = (id: number) => ({ id, rev: 10 * id, engine: mine, stock: false, old: false });
 
   it('starts afresh with nothing, or nothing it can read', () => {
     for (const x of [null, '', '{', 'null', '3', '[]', '{}', '{"own":3,"open":"x","applied":[],"stock":1}']) expect(parseSimple(x), String(x)).toEqual(EMPTY);
   });
 
   it('reads back what it writes', () => {
-    const s: SimpleState = { own: [good(3), good(1)], open: 1, next: 7, applied: { id: 'rev', from: { rpm: 3000, throttle: 1 } }, stock: { print: 'x', experiment: 'rev' }, old: 'y' };
+    const s: SimpleState = { own: [good(3), good(1)], open: 1, removed: [2, 8], applied: { id: 'rev', from: { rpm: 3000, throttle: 1 } }, stock: { print: 'x', experiment: 'rev' }, old: 'y' };
     expect(parseSimple(JSON.stringify(s))).toEqual(s);
   });
 
@@ -260,11 +344,20 @@ describe('reading what was saved of the simple mode', () => {
     const s = parseSimple(JSON.stringify({ own: [...bad, good(2), ...bad, good(5)], open: 5, applied: { id: 'rev' } }));
     expect(s.own.map((o) => o.id)).toEqual([2, 5]);
     expect(s).toMatchObject({ open: 5, applied: null });
-    expect(s.next).toBeGreaterThan(5);
     // In the first notes `open` was a place in the list.
     expect(parseSimple(JSON.stringify({ own: [null, mine, engine('vw_15etsi')], open: 2, applied: null }))).toMatchObject({ open: 2, own: [{ id: 1 }, { id: 2, engine: { presetId: 'vw_15etsi' } }] });
     // Two with the same number: both stay.
     expect(new Set(parseSimple(JSON.stringify({ own: [good(1), good(1)], open: 1 })).own.map((o) => o.id)).size).toBe(2);
+  });
+
+  it('reads the notes that counted the engines from one', () => {
+    const { rev: _, ...first } = good(1);
+    const s = parseSimple(JSON.stringify({ own: [{ ...first, id: 2 }, first], open: 2, next: 3, applied: null, stock: null, old: null }));
+    expect(s).toEqual({ ...EMPTY, own: [{ ...first, id: 2, rev: 0 }, { ...first, rev: 0 }], open: 2 });
+    // And a new one is none of those, nor the third that another tab may have.
+    const { id } = track(s, engine('vw_15etsi', (e) => { e.cylinders.bore = 0.08; })).own[0];
+    expect(id).toBeGreaterThan(3);
+    expect(Number.isSafeInteger(id)).toBe(true);
   });
 
   it('fills in what is missing of an engine', () => {
@@ -272,6 +365,178 @@ describe('reading what was saved of the simple mode', () => {
     expect(s.own[0].engine.extras).toEqual({ frictionScale: 1, altitude: 500 });
     expect(s.own[0].engine.config).toMatchObject({ cylinders: { bore: 0.095, stroke: PRESETS.yamaha_sr500.cylinders.stroke }, operating: PRESETS.yamaha_sr500.operating });
     expect(effectiveConfig(s.own[0].engine).ambient.pressure).toBeGreaterThan(9e4);
+  });
+});
+
+describe('two tabs open at once', () => {
+  const bore = (mm: number) => engine('yamaha_sr500', (e) => { e.cylinders.bore = mm / 1000; });
+  const bores = (own: SimpleState['own']) => own.map((o) => Math.round(o.engine.config.cylinders.bore * 1000));
+
+  /**
+   * A browser's storage and the tabs that share it, each doing what the hook does: `follow` or `track`
+   * on every render, and the notes brought together with those saved before they are written.
+   */
+  const browser = (saved: string | null = null) => {
+    let text = saved, writes = 0;
+    const tab = (first: Loaded, on = true) => {
+      let ui = first, notes: SimpleState = parseSimple(text), simple = on, known = text, last: SimpleState | null = null;
+      const seen = new Set(notes.own.map((o) => o.rev));
+      const settle = () => {
+        for (let i = 0; ; i++) {
+          if (i > 9) throw new Error('never settles');
+          const state = simple ? track(notes, ui) : follow(notes, ui);
+          const m = text === known ? null : merge(state, parseSimple(text), seen, simple ? state.open : ui.mine);
+          const now = m?.state ?? state;
+          known = text;
+          if (state !== last || m?.news) { text = known = JSON.stringify(now); writes++; }
+          last = now;
+          for (const o of now.own) seen.add(o.rev);
+          if (m) ui = renumber(ui, m.renumbered);
+          if (notes === now) return;
+          notes = now;
+        }
+      };
+      const act = (f: () => void) => { f(); settle(); };
+      settle();
+      return {
+        /** Told that the other one has written. */
+        hear: settle,
+        load: (s: Loaded) => act(() => { ui = s; }),
+        pick: (mm: number) => act(() => { ui = ownToLoad(notes.own.find((o) => Math.round(o.engine.config.cylinders.bore * 1000) === mm)!); }),
+        edit: (mm: number) => act(() => { ui = changed(ui, param('bore'), mm); }),
+        move: (rpm: number) => act(() => { ui = changed(ui, param('rpm'), rpm); }),
+        complete: () => act(() => { ui = toComplete(notes, ui); simple = false; }),
+        remove: (mm: number) => act(() => { const x = removeOwn(notes, notes.own.find((o) => Math.round(o.engine.config.cylinders.bore * 1000) === mm)!.id)!; notes = x.state; if (x.removed.instead) ui = x.removed.instead; }),
+        list: () => bores(notes.own),
+        ui: () => ui,
+        shown: () => Math.round(ui.config.cylinders.bore * 1000),
+      };
+    };
+    return { tab, saved: () => bores(parseSimple(text).own).sort((a, b) => a - b), ids: () => parseSimple(text).own.map((o) => o.id), writes: () => writes };
+  };
+  /** Lets both hear of what the other writes until neither has anything to add. */
+  const talk = (b: ReturnType<typeof browser>, ...tabs: { hear: () => void }[]) => {
+    for (let i = 0; ; i++) {
+      const n = b.writes();
+      for (const t of tabs) t.hear();
+      if (b.writes() === n) return;
+      if (i > 5) throw new Error('they never stop writing');
+    }
+  };
+
+  it('a tab with an empty list does not erase the engine saved in another', () => {
+    for (const told of [false, true]) {
+      const b = browser(), one = b.tab(originalEngine('yamaha_sr500')), two = b.tab(originalEngine('yamaha_sr500'));
+      two.load(bore(95));
+      if (told) one.hear();
+      one.load(engine('vw_15etsi'));
+      expect(b.saved()).toEqual([95]);
+      expect(one.list()).toEqual([95]);
+      expect(one.ui().presetId).toBe('vw_15etsi');
+    }
+  });
+
+  it('never gives two engines the same number', () => {
+    const b = browser(), one = b.tab(originalEngine('yamaha_sr500')), two = b.tab(originalEngine('yamaha_sr500'));
+    one.load(bore(95));
+    two.load(bore(97));
+    expect(b.saved()).toEqual([95, 97]);
+    expect(new Set(b.ids()).size).toBe(2);
+    talk(b, one, two);
+    // Opened again with either of them loaded, it is that one, and the other stays.
+    for (const mm of [95, 97]) {
+      const again = b.tab(one.shown() === mm ? one.ui() : two.ui());
+      expect(again.shown()).toBe(mm);
+      again.move(4000);
+      expect(b.saved()).toEqual([95, 97]);
+    }
+  });
+
+  it('keeps both when the same engine is edited in the two', () => {
+    for (const told of [false, true]) {
+      const b = browser(), one = b.tab(bore(95)), two = b.tab(originalEngine('yamaha_sr500'));
+      two.pick(95);
+      one.complete();
+      two.complete();
+      one.edit(96);
+      if (told) talk(b, one, two);
+      two.edit(98);
+      talk(b, one, two);
+      // Told in time, the second one had already set its own apart as it was.
+      expect(b.saved()).toEqual([96, 98]);
+      expect([one.shown(), two.shown()]).toEqual([96, 98]);
+      // From here on each edits its own.
+      one.edit(100);
+      two.edit(101);
+      talk(b, one, two);
+      expect(b.saved()).toEqual([100, 101]);
+    }
+  });
+
+  it('follows an engine edited in the other tab if it is not on the screen of this one', () => {
+    const b = browser(), one = b.tab(bore(95)), two = b.tab(originalEngine('vw_15etsi'));
+    one.complete();
+    for (const mm of [96, 97, 98]) one.edit(mm);
+    talk(b, one, two);
+    expect(two.list()).toEqual([98]);
+    expect(b.saved()).toEqual([98]);
+  });
+
+  it('is not misled by what the other wrote before hearing of the last edits', () => {
+    const b = browser(), one = b.tab(bore(95)), two = b.tab(originalEngine('yamaha_sr500'));
+    two.pick(95);
+    one.complete();
+    one.edit(96);
+    two.hear();
+    // Two steps of a slider go by before the first tab gets word of the second's.
+    one.edit(97);
+    one.edit(98);
+    talk(b, one, two);
+    expect(b.saved()).toEqual([95, 98]);
+    expect([one.shown(), two.shown()]).toEqual([98, 95]);
+  });
+
+  it('takes off the list what the other removes, and nothing else', () => {
+    const b = browser(), one = b.tab(bore(95));
+    one.load(bore(97));
+    one.load(engine('vw_15etsi'));
+    const two = b.tab(engine('vw_15etsi'));
+    one.remove(95);
+    expect(b.saved()).toEqual([97]);
+    // Not even if the other writes before hearing of it.
+    two.load(bore(99));
+    expect(b.saved()).toEqual([97, 99]);
+    talk(b, one, two);
+    expect(one.list().sort()).toEqual([97, 99]);
+    expect(two.list().sort()).toEqual([97, 99]);
+  });
+
+  it('does not take away the engine on the screen of the other, nor one it has just edited', () => {
+    const b = browser(), one = b.tab(bore(95)), two = b.tab(originalEngine('vw_15etsi'));
+    two.remove(95);
+    talk(b, one, two);
+    expect(one.shown()).toBe(95);
+    expect(b.saved()).toEqual([95]);
+    // Edited there before this one knew.
+    one.complete();
+    two.hear();
+    const c = b.tab(originalEngine('vw_15etsi'));
+    one.edit(96);
+    c.remove(95);
+    talk(b, one, two, c);
+    expect(b.saved()).toEqual([96]);
+    expect(one.shown()).toBe(96);
+  });
+
+  it('writes nothing for what it only hears of, and agrees on the order', () => {
+    const b = browser(), one = b.tab(bore(95)), two = b.tab(bore(97)), three = b.tab(engine('vw_15etsi'));
+    talk(b, one, two, three);
+    const n = b.writes();
+    one.move(4000);
+    talk(b, one, two, three);
+    expect(b.writes()).toBe(n + 1);
+    expect(two.list()).toEqual(one.list());
+    expect(three.list()).toEqual(one.list());
   });
 });
 

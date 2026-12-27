@@ -12,6 +12,7 @@ import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { mergeConfig, mergeDefaults } from './savedEngine';
+import { changed, designed, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import type { Loaded } from './simple/simpleState';
@@ -29,7 +30,6 @@ import { DesignPanel, useDesign } from './designPanel';
 // The chat (and the Anthropic SDK with it) loads only when opened.
 const ChatPanel = lazy(() => import('./chat/ChatPanel'));
 const WavesTab = lazy(() => import('./waves/wavesTab'));
-import { replay } from '../core/repair';
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
@@ -97,13 +97,6 @@ function referenceAt(reference: UiState, at: EngineConfig): EngineConfig {
   return c;
 }
 
-/** The engine with one of its parameters changed. */
-function changed(s: Loaded, p: ParamDef, v: number | string): Loaded {
-  const n: Loaded = JSON.parse(JSON.stringify(s));
-  (p.set as (s: UiState, v: number | string) => void)(n, v);
-  return n;
-}
-
 export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
@@ -166,7 +159,7 @@ export function App() {
     const z = ecu.spark.z.map((row, jj) => row.map((c, ii) => (ii === i && jj === j ? v : c)));
     setEcu({ ...ecu, spark: { ...ecu.spark, z } });
   };
-  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => ({ ...s, config: { ...s.config, ecu } })), [setUi]);
+  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => withEcu(s, ecu)), [setUi]);
 
   // ---- reference engine for the "what changed" chips: the preset as it comes, or one the
   // user pinned. It runs at the current operating point, so moving rpm or pedal shows no change.
@@ -307,8 +300,7 @@ export function App() {
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
   const design = useDesign(sim);
-  // The repair's changes go onto the engine being edited (not the run copy with the app's conditions).
-  const applyRepair = (remedies: string[]) => setUi((s) => ({ ...s, config: replay(s.config, remedies) }));
+  const applyRepair = (remedies: string[]) => setUi((s) => repaired(s, remedies));
 
   // ---- spark sweep
   const [spark, setSpark] = useState<SparkData | null>(null);
@@ -559,7 +551,7 @@ export function App() {
 
       {designOpen && (
         <DesignPanel design={design} onClose={() => { design.reset(); setDesignOpen(false); }}
-          onUse={(c, template) => setUi({ ...initialState(template), config: c })} />
+          onUse={(c, template) => setUi(designed(template, c))} />
       )}
 
       {aboutOpen && (

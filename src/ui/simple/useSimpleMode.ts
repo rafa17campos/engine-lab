@@ -1,9 +1,8 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originalEngine } from '../originalEngine';
 import type { UiState } from '../params';
-import { SIMPLE_ENGINES } from './engines';
 import { EXPERIMENTS, experimentAfter } from './experiments';
-import { asToday, experimentStatus, isOwn, type Loaded, note, type OwnEngine, ownToLoad, resume, type Start, toComplete, track } from './simpleState';
+import { asToday, experimentStatus, follow, isOwn, type Loaded, merge, ownToLoad, parseSimple, type Removed, removeOwn as takeOff, renumber, resume, type SimpleState, type Start, toComplete, track, undoRemove as putBack, whileComplete } from './simpleState';
 
 const MODE_STORAGE = 'engine-lab-mode';
 const STATE_STORAGE = 'engine-lab-simple';
@@ -13,9 +12,6 @@ const write = (key: string, value: string) => { try { localStorage.setItem(key, 
 
 /** The mode, its notes and the engine to open with. `ui`: the engine as the app reads it from `engineStorage`, before it saves it. */
 export const startApp = (engineStorage: string, ui: UiState): Start => resume({ mode: read(MODE_STORAGE), notes: read(STATE_STORAGE), engine: read(engineStorage) }, ui);
-
-/** One of the visitor's own taken off the list, and where it was. */
-export interface Removed { entry: OwnEngine; at: number; /** What went on screen instead, if it was the one there. */ instead: Loaded | null }
 
 /**
  * Whether the app shows the simple mode, and what its screen does to the engine loaded, which both
@@ -27,17 +23,38 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   const [removed, setRemoved] = useState<Removed | null>(null);
   // Brought up to date as it is read, so no render shows the engine loaded against an old memory.
   const { state, own, experiment } = useMemo(() => {
-    const state = on ? track(saved, ui) : note(saved, ui);
+    const state = on ? track(saved, ui) : follow(saved, ui);
     return { state, own: on && isOwn(ui, state.applied), experiment: on ? experimentStatus(ui, state.applied) : null };
   }, [on, saved, ui]);
   useEffect(() => { if (state !== saved) setSaved(state); }, [state, saved]);
   useEffect(() => write(MODE_STORAGE, on ? 'simple' : 'complete'), [on]);
-  useEffect(() => write(STATE_STORAGE, JSON.stringify(state)), [state]);
+
+  // Every tab of the app saves its notes in the same place. What another one has written is brought in
+  // before writing over it, and as it is written, so that no tab loses an engine of another's.
+  const [heard, setHeard] = useState(0);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => { if (e.key === STATE_STORAGE || e.key === null) setHeard((n) => n + 1); };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  /** What is saved as far as this tab knows, the state it goes with and the revisions read or written so far. */
+  const known = useRef({ text: start.notes, state: null as SimpleState | null, seen: new Set(start.state.own.map((o) => o.rev)) });
+  useEffect(() => {
+    const k = known.current, text = read(STATE_STORAGE);
+    const m = text === k.text ? null : merge(state, parseSimple(text), k.seen, on ? state.open : ui.mine);
+    const now = m?.state ?? state;
+    k.text = text;
+    if (state !== k.state || m?.news) write(STATE_STORAGE, k.text = JSON.stringify(now));
+    k.state = now;
+    for (const o of now.own) k.seen.add(o.rev);
+    if (now !== state) setSaved(now);
+    if (m?.renumbered.size) setUi((s) => renumber(s, m.renumbered));
+  }, [state, heard]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The mode as of now, for what finishes later than the render it was started in.
   const onNow = useRef(on);
-  /** Changes the engine for the complete mode: what it left going (a guide, the chat, a file) no longer can once this one is on. */
-  const fromComplete = useCallback((s: SetStateAction<Loaded>) => { if (!onNow.current) setUi(s); }, [setUi]);
+  /** Changes the engine for the complete mode. */
+  const fromComplete = useMemo(() => whileComplete((): boolean => onNow.current, setUi), [setUi]);
 
   // The button pressed is gone with its screen: the keyboard and the screen reader go to the title of the new one.
   const title = useRef<HTMLHeadingElement>(null);
@@ -49,27 +66,25 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     switched.current = true;
     setRemoved(null);
     setOn(simple);
-    setUi(simple ? asToday(state, ui) : toComplete(state, ui));
+    // From the engine as it is by then: a change may still be on its way.
+    setUi((now) => (simple ? asToday(state, now) : toComplete(state, now)));
     window.scrollTo(0, 0);
-  }, [setUi, state, ui]);
+  }, [setUi, state]);
 
   const pickEngine = useCallback((id: string) => setUi(originalEngine(id)), [setUi]);
   const pickOwn = useCallback((id: number) => { const o = state.own.find((x) => x.id === id); if (o) setUi(ownToLoad(o)); }, [setUi, state]);
   const removeOwn = useCallback((id: number) => {
-    const at = state.own.findIndex((o) => o.id === id), entry = state.own[at];
-    if (!entry) return;
-    const instead = state.open === id ? originalEngine(SIMPLE_ENGINES.find((e) => e.id === entry.engine.presetId)?.id ?? SIMPLE_ENGINES[0].id) : null;
-    setRemoved({ entry, at, instead });
-    setSaved({ ...state, own: state.own.filter((o) => o.id !== id), open: instead ? null : state.open });
-    if (instead) setUi(instead);
+    const x = takeOff(state, id);
+    if (!x) return;
+    setRemoved(x.removed);
+    setSaved(x.state);
+    if (x.removed.instead) setUi(x.removed.instead);
   }, [setUi, state]);
   const undoRemove = useCallback(() => {
     if (!removed) return;
-    const own = [...state.own];
-    own.splice(removed.at, 0, removed.entry);
-    setSaved({ ...state, own });
-    // Back on screen too, unless something else has been done since.
-    if (removed.instead === ui) setUi(ownToLoad(removed.entry));
+    const x = putBack(state, removed, ui);
+    setSaved(x.state);
+    setUi(x.ui);
     setRemoved(null);
   }, [setUi, state, removed, ui]);
 
