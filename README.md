@@ -850,7 +850,9 @@ passed, so the result does not depend on the screen's frame rate.
 
 - **Engine.** Torque, fuel, boost and exhaust temperature from the map at the engine speed and
   pedal; the motoring torque with the fuel cut (limiter with 100 rpm of hysteresis, overrun); the
-  turbo as in the routes, a first-order lag from what the engine gives at once. An idle governor
+  turbo as in the routes, a first-order lag from what the engine gives at once. The work comes out
+  one crank turn after its charge was decided (from the middle of the intake stroke to the middle of
+  the power stroke), a quarter of a turn after the injection in a diesel. An idle governor
   gives the fuel that holds the idle speed and fades to a full cut 350 rpm above it.
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
   passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the

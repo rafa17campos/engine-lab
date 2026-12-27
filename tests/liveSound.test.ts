@@ -77,8 +77,8 @@ describe('live sound', () => {
       const firing = (rpm / 120) * e.cylinders.count;
       // It repeats every firing, and not half way between two.
       const lag = RATE / firing;
-      let best = 0;
-      for (let l = Math.floor(lag * 0.7); l <= Math.ceil(lag * 1.3); l++) if (likeness(out, l) > likeness(out, best || l)) best = l;
+      let best = Math.floor(lag * 0.7);
+      for (let l = best + 1; l <= Math.ceil(lag * 1.3); l++) if (likeness(out, l) > likeness(out, best)) best = l;
       expect(Math.abs(best / lag - 1), `${id}: ${RATE / best} Hz, firing ${firing} Hz`).toBeLessThan(0.02 + 1 / lag);
       expect(likeness(out, best)).toBeGreaterThan(0.7);
     }

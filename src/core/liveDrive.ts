@@ -18,6 +18,9 @@
  *
  *  - Turbo: the pedal the turbo can hold up yet follows the pedal pressed with the measured time
  *    constant, never below the one the engine answers at once (what `immediate` and `tau` are).
+ *  - Work comes out later than it goes in: the middle of the power stroke is one crank turn after
+ *    the middle of the intake stroke, where the air and the fuel are decided; in a diesel, a quarter
+ *    turn after the injection. So the torque follows the pedal, and the cuts, that much later.
  *  - Clutch: automatic. It opens when the engine would drop to near idle, so the engine does not
  *    stall. Pulling away it passes more torque the faster the engine turns, from nothing near idle
  *    to the full-pedal torque at the launch speed (a centrifugal clutch does the same), so the
@@ -34,10 +37,12 @@
  *  - Idle: below the lightest pedal of the map the torque goes with the fuel (the Willans line, as
  *    in roadSim); the idle governor feeds what holds the idle speed and fades to a full cut above it.
  *
- * What a map cannot hold is lost: the waves of each cycle, knock as it happens, the intake filling.
+ * What a map cannot hold is lost: the waves of each cycle, knock as it happens, the first cycles
+ * after the pedal moves (intake filling, mixture and boost control), what is between its speeds.
  * scripts/live-check.ts measures how much against the full model.
  */
 import { EngineConfig } from './config';
+import { FUELS } from './thermo/fuels';
 import { clutchCapacity, DRIVE, GEARBOXES, roadForce, shiftPlanFrom, Vehicle } from './drive';
 import { EngineMap, idleRpm, immediatePedal, lookup, MapPoint, motoringTorque, pedalFor, torqueAt } from './engineMap';
 import { launchSpeed, PERFORMANCE } from './performance';
@@ -59,6 +64,9 @@ export const LIVE = {
   autoDown: 0.75,
   /** Seconds a comfort change has to be due before it is made: a foot coming down passes through light pedal. */
   autoDwell: 0.4,
+  /** Crank angle from deciding a charge to the middle of its power stroke, deg: spark ignition (from
+   * the middle of the intake stroke) and diesel (from the injection, near the top of the stroke). */
+  workDelay: { spark: 360, diesel: 90 },
 };
 
 export type LiveBox = 'manual' | 'dog';
@@ -80,6 +88,8 @@ export interface LiveModel {
   /** Best change-up point out of each gear at full pedal, rpm. */
   up: number[];
   clutch: number;
+  /** LIVE.workDelay of this engine. */
+  workDelay: number;
   rhoAir: number;
   /** Vehicle mass with its rotating parts, kg. */
   mass: number;
@@ -119,6 +129,8 @@ export interface LiveState {
   distance: number;
   /** Pedal the turbo can hold up at this moment. */
   spool: number;
+  /** The work on its way through the strokes, as torque over the motoring one, N·m: decided, ..., coming out. */
+  work: [number, number, number, number];
   limiting: boolean;
   /** Why there is no fuel now. */
   cut?: 'limiter' | 'overrun' | 'shift';
@@ -170,6 +182,7 @@ export function liveModel(e: EngineConfig, map: EngineMap, vehicle: Vehicle, opt
     launchTorque: Math.max(torqueAt(map, launchRpm, 1), 1),
     up: shiftPlanFrom(e, vehicle, fullLoad).up,
     clutch: clutchCapacity(e),
+    workDelay: FUELS[e.fuel.id].compressionIgnition ? LIVE.workDelay.diesel : LIVE.workDelay.spark,
     rhoAir: e.ambient.pressure / (287 * e.ambient.temperature),
     mass: vehicle.mass * (1 + (options.rotatingMass ?? ROAD.rotatingMass)),
     traction: vehicle.traction ?? PERFORMANCE.traction,
@@ -184,6 +197,8 @@ export const rpmInGear = (m: LiveModel, speed: number, gear: number): number => 
 export function startLive(m: LiveModel, at?: { gear: number; rpm: number; pedal: number } | { neutral: true; rpm: number; pedal: number }): LiveState {
   const moving = at && 'gear' in at;
   const rpm = at?.rpm ?? m.idle;
+  const settled = enginePoint(m, rpm, at?.pedal ?? m.idleCommand);
+  const work = settled.torque - motoringTorque(m.map, rpm);
   return {
     t: 0, rest: 0, automatic: true,
     phase: !at ? 'launch' : moving ? 'locked' : 'neutral',
@@ -191,9 +206,10 @@ export function startLive(m: LiveModel, at?: { gear: number; rpm: number; pedal:
     phaseT: 0, sinceShift: 10, due: 0,
     rpm, speed: moving ? (rpm / RPM) * m.vehicle.wheelRadius / m.vehicle.gears[at.gear] : 0, distance: 0,
     spool: Math.max(at?.pedal ?? 0, immediatePedal(m.map, rpm).pedal),
+    work: [work, work, work, work],
     limiting: false, cutTime: 0, tractionControl: false,
     throttle: at?.pedal ?? m.idleCommand, torque: 0, accel: 0, fuelRate: 0, fuel: 0,
-    boost: 0, exhaustT: lookup(m.map, rpm, at?.pedal ?? m.idleCommand).exhaustT, airShare: 0,
+    boost: Math.max(settled.boost, 0), exhaustT: settled.exhaustT, airShare: 0,
     energy: { engine: 0, clutch: 0, driveline: 0, road: 0, brake: 0 },
   };
 }
@@ -292,6 +308,9 @@ export function stepLive(m: LiveModel, before: LiveState, input: LiveInput, dt =
   const n: LiveState = { ...s, energy: { ...s.energy }, t: s.t + dt, phaseT: s.phaseT + dt, sinceShift: s.sinceShift + dt };
   const omega = s.rpm / RPM;
   const g = G[s.gear] / r;
+  // Seconds in each of the stages the work goes through (stages rather than a sharp delay: the
+  // cylinders are at different strokes, and each gives its work over half a turn).
+  const stage = m.workDelay / (6 * s.rpm) / s.work.length;
 
   // The throttle: the driver's, lifted while a driver's clutch is out, or the blip of a change down.
   let pedal = asked < DRIVE.overrunPedal ? 0 : asked;
@@ -299,17 +318,24 @@ export function stepLive(m: LiveModel, before: LiveState, input: LiveInput, dt =
   const wanted = (s.speed * G[s.next]) / r;
   if (s.phase === 'open') {
     if (box.lift || !goingUp) pedal = 0;
-    // The torque that brings the engine to the lower gear's speed in a few cycles (as in drive.ts).
-    if (!goingUp && omega < wanted) pedal = pedalFor(map, s.rpm, (je * (wanted - omega) * s.rpm) / (120 * DRIVE.blipCycles));
+    // The torque that brings the engine to the lower gear's speed in a few cycles (as in drive.ts),
+    // beyond what the work already on its way will do.
+    if (!goingUp && omega < wanted) {
+      const need = je * (wanted - omega) - stage * s.work.reduce((a, w) => a + w, 0);
+      pedal = pedalFor(map, s.rpm, (need * s.rpm) / (120 * DRIVE.blipCycles));
+    }
   }
-  const over = s.rpm - m.idle;
+  // The governor reckons with the work on its way, or it would hunt.
+  const motoring = motoringTorque(map, s.rpm);
+  const coming = s.phase === 'locked' ? 0 : (stage * s.work.reduce((a, w) => a + w + motoring, 0) * RPM) / je;
+  const over = s.rpm + coming - m.idle;
   const governor = over > 0 ? m.idleCommand * Math.max(1 - over / DRIVE.overrunResume, 0) : Math.min(m.idleCommand - DRIVE.idleKp * over, DRIVE.idleMax);
   const command = Math.max(pedal, governor);
 
   // Fuel cuts: the limiter with its hysteresis, the overrun, the racing box's.
   n.limiting = s.rpm >= m.revLimit || (s.limiting && s.rpm >= m.revLimit - DRIVE.limiterHysteresis);
   // A cut near idle would stall the engine: quickshifters leave it out there.
-  n.cut = n.limiting ? 'limiter' : s.phase === 'open' && box.cut && goingUp && over > DRIVE.overrunResume ? 'shift' : command === 0 ? 'overrun' : undefined;
+  n.cut = n.limiting ? 'limiter' : s.phase === 'open' && box.cut && goingUp && s.rpm > m.idle + DRIVE.overrunResume ? 'shift' : command === 0 ? 'overrun' : undefined;
   const demand = n.cut ? 0 : command;
 
   // Turbo: what it holds up already, and on its way to what the pedal asks for.
@@ -318,7 +344,11 @@ export function stepLive(m: LiveModel, before: LiveState, input: LiveInput, dt =
   n.spool = lag.tau > 0 ? held + (Math.max(demand, lag.pedal) - held) * (1 - Math.exp(-dt / lag.tau)) : 1;
   n.throttle = Math.min(demand, held);
   const point = enginePoint(m, s.rpm, n.throttle);
-  let torque = n.cut ? motoringTorque(map, s.rpm) : point.torque;
+  const follow = dt / (dt + stage);
+  let given = n.cut ? 0 : point.torque - motoring;
+  n.work = [...s.work];
+  for (let i = 0; i < n.work.length; i++) given = n.work[i] += (given - n.work[i]) * follow;
+  let torque = motoring + given;
 
   // What the tyres pass: the driven ones forwards, all of them braking.
   const load = v.mass * DRIVE.gravity + 0.5 * m.rhoAir * (v.downforceArea ?? 0) * s.speed * s.speed;
@@ -424,7 +454,9 @@ export function stepLive(m: LiveModel, before: LiveState, input: LiveInput, dt =
   n.torque = torque;
   n.fuelRate = n.cut ? 0 : point.fuel;
   n.fuel += n.fuelRate * dt;
-  n.boost = n.cut ? 0 : Math.max(point.boost, 0);
+  // The boost settles with the turbo, not with the pedal.
+  const boost = n.cut ? 0 : Math.max(lookup(map, s.rpm, command).boost, 0);
+  n.boost = s.boost + (boost - s.boost) * (lag.tau > 0 ? 1 - Math.exp(-dt / lag.tau) : 1);
   n.exhaustT = point.exhaustT;
   const top = lookup(map, s.rpm, 1).air;
   n.airShare = top > 0 ? Math.min(Math.max(point.air / top, 0), 1.2) : 1;
