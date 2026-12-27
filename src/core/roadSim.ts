@@ -21,7 +21,7 @@
  * Pulling away, the clutch slips with the engine held at a launch speed. At a standstill
  * the engine idles in neutral.
  */
-import { EngineConfig } from './config';
+import { EngineConfig, rangeEnd } from './config';
 import { EngineMap, immediatePedal, lookup, motoringTorque, pedalFor, torqueAt } from './engineMap';
 import { Route, routeLength } from './routes';
 import { DRIVE, Vehicle } from './drive';
@@ -159,14 +159,16 @@ export function simulateRoad(e: EngineConfig, map: EngineMap, vehicle: Vehicle, 
   const co2PerKgFuel = (44.0095 * fuelSpec.c) / (12.011 * fuelSpec.c + 1.008 * fuelSpec.h + 15.999 * (fuelSpec.o ?? 0));
   const turbo = !!e.turbo?.enabled;
   const pCal = e.ambient.pressure;
-  const revLimit = e.ecu?.revLimit ?? map.rpms[map.rpms.length - 1];
+  const revLimit = rangeEnd(e);
+  // The driver goes by the red line, which stays where it was with the ECU off: only the limiter goes.
+  const redLine = Math.min(e.ecu?.revLimit ?? revLimit, revLimit);
   const idle = Math.max(DRIVE.idleRpm, map.rpms[0]);
   const idlePedal = pedalFor(map, idle, 0);
   const idlePoint = lookup(map, idle, idlePedal);
   const launch = idle + 300;
   const lugging = Math.max(idle * 1.25, launch);
-  const shiftRpm = ROAD.shiftShare * revLimit;
-  const sportRpm = ROAD.sportShare * revLimit;
+  const shiftRpm = ROAD.shiftShare * redLine;
+  const sportRpm = ROAD.sportShare * redLine;
   const v = vehicle;
   const G = v.gears;
   const r = v.wheelRadius;
@@ -267,7 +269,7 @@ export function simulateRoad(e: EngineConfig, map: EngineMap, vehicle: Vehicle, 
         const press = torqueNeed(gear - 1) / Math.max(sigmaTorque(map, n, 1, sigma), 1e-9);
         const [p0, p1] = ROAD.sportPedal;
         const f = Math.min(1, Math.max(0, (press - p0) / (p1 - p0)));
-        ceiling = (ROAD.shiftShare + (ROAD.sportTop - ROAD.shiftShare) * f) * revLimit;
+        ceiling = (ROAD.shiftShare + (ROAD.sportTop - ROAD.shiftShare) * f) * redLine;
       }
       const works = (k: number) => {
         const n = rpmIn(k);

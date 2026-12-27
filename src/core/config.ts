@@ -469,6 +469,15 @@ export function topRpm(e: EngineConfig): number {
   return e.ecu?.enabled ? e.ecu.revLimit : (20 * 60) / (2 * e.cylinders.stroke);
 }
 
+/**
+ * Last speed the maps, the performance figures and the routes cover: the rev limit. Switching the
+ * ECU off takes the limiter away, not range from the engine: up to `topRpm`, where the road test
+ * ends its change-up points, and no less than with it on (racing engines go past 20 m/s).
+ */
+export function rangeEnd(e: EngineConfig): number {
+  return e.ecu?.enabled ? e.ecu.revLimit : Math.max(topRpm(e), e.ecu?.revLimit ?? 0);
+}
+
 /** Crank angle of each cylinder's firing TDC (see layout.ts). */
 export const firingOffsets = layoutFiringOffsets;
 

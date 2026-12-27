@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { defaultVehicle, Vehicle } from '../core/drive';
-import { assembleMap, EngineMap, jobWeight, lookup, mapJobs, mapKey, MapJobResult } from '../core/engineMap';
+import { assembleMap, EngineMap, jobWeight, lookup, mapFits, mapJobs, mapKey, MapJobResult } from '../core/engineMap';
 import { CircuitSegment, DEFAULT_ROUTE, lapLength, RouteId, RouteSpec } from '../core/routes';
 import { RoadResult, RoadSample, SHIFT_STRATEGIES, ShiftStrategy } from '../core/roadSim';
 import { performanceSheet, PerformanceSheet } from '../core/performance';
@@ -53,7 +53,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
     setChecking(true);
     loadMap(key).then((m) => {
       if (!live) return;
-      if (m) setMap(m);
+      if (m && mapFits(config, m)) setMap(m);
       setChecking(false);
     });
     return () => { live = false; };
