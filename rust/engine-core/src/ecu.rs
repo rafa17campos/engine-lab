@@ -44,6 +44,8 @@ pub struct EcuCommand {
     pub phi: f64,
     pub boost: Option<f64>,
     pub injection_start: Option<f64>,
+    pub pilot_quantity: Option<f64>,
+    pub pilot_dwell: Option<f64>,
     pub egr: Option<f64>,
     pub cam_intake: Option<f64>,
     pub cam_exhaust: Option<f64>,
@@ -59,6 +61,14 @@ pub fn ecu_command(e: &EngineConfig, ecu: &EcuConfig, diesel: bool, rpm: f64, pe
     if diesel {
         if let Some(map) = &ecu.injection {
             cmd.injection_start = Some(lookup2d(map, rpm, pedal));
+        }
+        if e.diesel.as_ref().map_or(false, |d| d.pilot.is_some()) {
+            if let Some(map) = &ecu.pilot_quantity {
+                cmd.pilot_quantity = Some(m::max(lookup2d(map, rpm, pedal), 0.0));
+            }
+            if let Some(map) = &ecu.pilot_dwell {
+                cmd.pilot_dwell = Some(m::max(lookup2d(map, rpm, pedal), 0.0));
+            }
         }
         if let Some(map) = &ecu.smoke {
             cmd.phi = 1.0 / m::max(lookup1d(map, rpm), 0.5);

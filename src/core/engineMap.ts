@@ -105,6 +105,8 @@ export interface EngineMap {
  *    degrees, full load up to 3 %. Intake runners of 8 segments instead of 4.
  *    Steady points end on a step short enough for the waves in the runners: up to 6 % more
  *    filling below 2000 rpm, 10 % in the racing engines at 3000.
+ * The diesel pilot injection did not bump it: without one the simulator does the same operations as
+ *    before, and an engine with one has it in its config, so in its key: no older map can match.
  */
 export const MAP_PHYSICS = 21;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */

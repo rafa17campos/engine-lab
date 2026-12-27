@@ -155,6 +155,21 @@ pub struct DieselResult {
     pub flame_temperature: Num,
     /** Lambda in the cylinder: trapped oxygen over the fuel injected (see the TS side). */
     pub trapped_lambda: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pilot: Option<PilotResult>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PilotResult {
+    pub injection_start: Num,
+    pub injection_end: Num,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ignition_angle: Option<Num>,
+    pub ignition_delay: Num,
+    pub ignition_delay_ms: Num,
+    pub premixed_fraction: Num,
+    pub fuel: Num,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -181,6 +196,10 @@ pub struct EcuResult {
     pub boost: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub injection_start: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pilot_quantity: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pilot_dwell: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egr: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]

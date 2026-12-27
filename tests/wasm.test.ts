@@ -126,6 +126,32 @@ describe('Rust/Wasm simulator', () => {
     rs.free();
   });
 
+  // With maps the pilot changes along the transient; 20 mg is more than the pedal asks for, and 6000 us
+  // before the main injection at 4500 rpm is before the intake closes; 0 us makes them one after the other.
+  for (const [name, rpm, pedal, quantity, dwell] of [['fixed', 2000, 1, 1.5, 800], ['too big', 1500, 0.05, 20, 500], ['too soon', 4500, 0.5, 1.5, 6000], ['no gap', 2000, 1, 2, 0], ['maps', 1800, 0.7, 1.5, 800]] as const) {
+    it(`injects a pilot like the TypeScript one: ${name}`, () => {
+      const e = cloneConfig(PRESETS.psa_dw10cted4);
+      e.operating = { rpm, throttle: pedal };
+      e.diesel = { ...e.diesel!, pilot: { quantity, dwell } };
+      if (name === 'maps') e.ecu = { ...e.ecu!, pilotQuantity: { x: [1000, 3000], y: [0, 1], z: [[2, 0], [3, 1]] }, pilotDwell: { x: [1000, 3000], y: [0, 1], z: [[1500, 300], [700, 900]] } };
+      const opts = { trace: true, transient: true };
+      const ts = new EngineSimulator(cloneConfig(e), opts);
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      for (let i = 0; i < 4; i++) {
+        for (const s of [ts, rs]) {
+          s.fuelCut = i === 3;
+          s.fuelScale = i === 1 ? 0.5 : 1;
+          s.setOperating(rpm * (1 + 0.04 * i), i === 2 ? 0.2 : pedal);
+        }
+        const r = ts.step(i > 0);
+        if (i === 0) expect(r.diesel!.pilot).toBeDefined();
+        expect(rs.step(i > 0)).toEqual(r);
+      }
+      expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+      rs.free();
+    });
+  }
+
   it('blends the full-pedal mixture map like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.yamaha_sr500);
     e.ecu = { ...e.ecu!, enrich: { x: [1000, 7000], z: [0.85, 0.95] } };

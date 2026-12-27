@@ -10,7 +10,10 @@
  * (84 x 90 mm, 16.5), valves and timing; the turbine, the exhaust line, the friction and the
  * injector flow come from the bench data itself (see n57 below), manifolds are the DW10's scaled.
  * ENERGY=1 adds the energy balance, TRACE=1 where the pumping work goes; TWEAK='{"heat":0.8}'
- * and the like try a variant (see the list below).
+ * and the like try a variant (see the list below); TWEAK='{"pilot":1.5,"dwell":1000}' puts a pilot
+ * injection of that many mg, ending that many us before the main one (the bench data say nothing of the
+ * car's own). STEP=0.1 runs at that step, deg. At the end of each modelled line: steepest pressure rise
+ * and what the bench package does not give to compare with it, engine-out NOx and particles.
  * What the bench's indicated channels are worth: its IMEP is below its BMEP, so peak pressure
  * and PMEP are doubtful; CA50 and CA90 come from the shape of the heat release and hold.
  */
@@ -89,7 +92,7 @@ for (const p of data.points) {
   // here so the burn is phased as measured (same CA50), the usual way to compare burn models.
   let soi = p.soiBtdc + (tweak.soi ?? 0);
   const run = () => {
-    const sim = new EngineSimulator({ ...e, diesel: { injectionStart: soi, railPressure: p.railBar * 1e5 } }, { trace: !!process.env.TRACE });
+    const sim = new EngineSimulator({ ...e, diesel: { injectionStart: soi, railPressure: p.railBar * 1e5, ...(tweak.pilot ? { pilot: { quantity: tweak.pilot, dwell: tweak.dwell ?? 1000 } } : {}) } }, { ...(process.env.STEP ? { step: Number(process.env.STEP) } : {}), trace: !!process.env.TRACE });
     const peek = sim as unknown as { connections: { name: string; b: number; area: () => number }[]; p: Float64Array };
     {
       const tail = peek.connections.find((c) => c.name === 'tailpipe')!, A = tail.area() * TAIL_AREA * (tweak.tailArea ?? 1);
@@ -132,5 +135,5 @@ for (const p of data.points) {
     console.log(`      exhaust stroke: cylinder ${b(acc.ex, 1)} port ${b(acc.ex, 2)} manifold ${b(acc.ex, 3)} | intake stroke: cylinder ${b(acc.in, 1)} port ${b(acc.in, 2)} manifold ${b(acc.in, 3)} bar`);
   }
   console.log(`${f(p.rpm, 0, 5)} meas ${f(p.torque)} ${f(p.bsfc)} ${f(p.airKgH, 0, 8)} ${f(p.exhaustBarA, 2, 7)} ${f(p.exhaustC)} ${f(p.pMaxBar, 0, 5)} ${f(p.ca50, 0, 5)} ${f(p.ca90, 0, 5)} ${f(p.pmep, 2, 5)}`);
-  console.log(`      model${f(r.torque)} ${f(r.bsfc)} ${f(r.airPerCycle * p.rpm * 30, 0, 8)} ${f((e.ambient.pressure + tb.exhaustBackpressure) / 1e5, 2, 7)} ${f(r.meanExhaustTemperature - 273.15)} ${f(r.pMax / 1e5, 0, 5)} ${f(r.ca50, 0, 5)} ${f(r.ca90, 0, 5)} ${f(r.pmep / 1e5, 2, 5)}  boost ${(tb.boost / 1e5).toFixed(2)}/${(p.intakeBarA - p.inletBarA).toFixed(2)} λ ${r.emissions.lambda.toFixed(2)} SOI ${soi.toFixed(1)}/${p.soiBtdc.toFixed(1)} vanes ${tb.vanes!.toFixed(2)} wg ${tb.wastegate.toFixed(2)} p4 ${p4.toFixed(2)}/${p.afterTurbineBarA.toFixed(2)} tip ${tb.tipSpeed.toFixed(0)} etaC ${tb.compressorEfficiency.toFixed(2)} T2 ${(tb.compressorOutletT - 273.15).toFixed(0)} Tin ${(tb.chargeT - 273.15).toFixed(0)}/${p.intakeC.toFixed(0)} Pt ${(tb.turbinePower / 1000).toFixed(1)} fmep ${(r.fmep / 1e5).toFixed(2)}`);
+  console.log(`      model${f(r.torque)} ${f(r.bsfc)} ${f(r.airPerCycle * p.rpm * 30, 0, 8)} ${f((e.ambient.pressure + tb.exhaustBackpressure) / 1e5, 2, 7)} ${f(r.meanExhaustTemperature - 273.15)} ${f(r.pMax / 1e5, 0, 5)} ${f(r.ca50, 0, 5)} ${f(r.ca90, 0, 5)} ${f(r.pmep / 1e5, 2, 5)}  boost ${(tb.boost / 1e5).toFixed(2)}/${(p.intakeBarA - p.inletBarA).toFixed(2)} λ ${r.emissions.lambda.toFixed(2)} SOI ${soi.toFixed(1)}/${p.soiBtdc.toFixed(1)} vanes ${tb.vanes!.toFixed(2)} wg ${tb.wastegate.toFixed(2)} p4 ${p4.toFixed(2)}/${p.afterTurbineBarA.toFixed(2)} tip ${tb.tipSpeed.toFixed(0)} etaC ${tb.compressorEfficiency.toFixed(2)} T2 ${(tb.compressorOutletT - 273.15).toFixed(0)} Tin ${(tb.chargeT - 273.15).toFixed(0)}/${p.intakeC.toFixed(0)} Pt ${(tb.turbinePower / 1000).toFixed(1)} fmep ${(r.fmep / 1e5).toFixed(2)} rise ${(r.diesel!.maxPressureRise / 1e5).toFixed(1)} bar/deg delay ${r.diesel!.ignitionDelayMs.toFixed(3)} ms${r.diesel!.pilot ? ` pilot ${(r.diesel!.pilot.fuel * 1e6).toFixed(2)} mg from ${r.diesel!.pilot.injectionStart.toFixed(1)}, lit at ${r.diesel!.pilot.ignitionAngle?.toFixed(1)}` : ''} NOx ${r.emissions.engineOut.nox.toFixed(2)} PM ${(r.emissions.engineOut.pm ?? 0).toFixed(3)} g/kWh`);
 }

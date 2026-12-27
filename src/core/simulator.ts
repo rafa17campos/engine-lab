@@ -1,5 +1,5 @@
 import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PilotInjection, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
@@ -175,8 +175,8 @@ interface CylinderCycle {
   last?: { spark?: CylinderCycle['spark']; knockIntegral: number; knockOnset?: number; knockEndGas?: number };
 }
 
-/** Diesel injection and combustion state of one cylinder for the current cycle. */
-interface DieselCycle {
+/** One injection of a cycle: its spray, its own ignition delay and its own premixed spike. */
+interface Spray {
   /** Injection window (local crank angles), fuel flow (kg/s), spray velocity (m/s), fuel to inject and injected so far (kg). */
   soi: number;
   eoi: number;
@@ -189,8 +189,15 @@ interface DieselCycle {
   ignition?: number;
   /** Fuel moles burned in the premixed spike (what was injected before ignition). */
   nPremixed: number;
+}
+
+/** Diesel injection and combustion state of one cylinder for the current cycle: the main injection, and the pilot when there is one. */
+interface DieselCycle extends Spray {
+  pilot?: Spray;
+  /** Angle of the first ignition, the pilot's or the main's. */
+  alight?: number;
   premixedDuration: number;
-  /** Turbulent kinetic energy of the spray (J) and the resulting mixing frequency (1/s). */
+  /** Turbulent kinetic energy of the sprays (J) and the resulting mixing frequency (1/s). */
   energy: number;
   mix: number;
   /** Charge state at ignition (for the isentropic unburned-gas temperature). */
@@ -222,7 +229,7 @@ export interface DieselResult {
   ignitionAngle?: number;
   ignitionDelay: number;
   ignitionDelayMs: number;
-  /** Share of the fuel burned in the premixed spike. */
+  /** Share of the (main injection's) fuel burned in its premixed spike. */
   premixedFraction: number;
   /** Steepest pressure rise, Pa/deg. */
   maxPressureRise: number;
@@ -238,6 +245,20 @@ export interface DieselResult {
    * counts as air the engine took in.
    */
   trappedLambda: number;
+  /** The pilot injection, when this cycle had one; the fields above are then the main injection's (fuelPerStroke is both). */
+  pilot?: PilotResult;
+}
+
+/** The pilot injection of a cycle, with the same meanings as the main one's in DieselResult. */
+export interface PilotResult {
+  injectionStart: number;
+  injectionEnd: number;
+  ignitionAngle?: number;
+  ignitionDelay: number;
+  ignitionDelayMs: number;
+  premixedFraction: number;
+  /** Fuel of the pilot, per cylinder and cycle, kg. */
+  fuel: number;
 }
 
 /** Integration steps tried in order (deg); each divides 1 deg so the trace stays on whole degrees. */
@@ -1285,6 +1306,10 @@ export class EngineSimulator {
     if (cmd.camIntake !== undefined) this.camInCmd = cmd.camIntake;
     if (cmd.camExhaust !== undefined) this.camExCmd = cmd.camExhaust;
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };
+    if (cmd.pilotQuantity !== undefined || cmd.pilotDwell !== undefined) {
+      const { quantity, dwell } = e.diesel!.pilot!;
+      e.diesel = { ...e.diesel!, pilot: { quantity: cmd.pilotQuantity ?? quantity, dwell: cmd.pilotDwell ?? dwell } };
+    }
     if (cmd.boost !== undefined && this.turboState) {
       e.turbo!.boost = cmd.boost;
       this.turboState.targetP = amb.pressure + cmd.boost * this.boostDemand();
@@ -1489,7 +1514,7 @@ export class EngineSimulator {
   private phaseOf(c: number, theta: number): 'exchange' | 'compression' | 'combustion' {
     const local = theta - this.offsets[c];
     if (this.geo[c].liftIn > 0 || this.geo[c].liftEx > 0) return 'exchange';
-    if (this.diesel) return this.cyc[c].diesel?.ignition !== undefined ? 'combustion' : 'compression';
+    if (this.diesel) return this.cyc[c].diesel?.alight !== undefined ? 'combustion' : 'compression';
     const s = this.cyc[c].spark;
     return s && wrapCycle(local) >= s.start ? 'combustion' : 'compression';
   }
@@ -1698,7 +1723,7 @@ export class EngineSimulator {
       dy[ca + ACC_Q] += q * dtdth;
 
       const dc = cyc.diesel;
-      if (dc && dc.ignition !== undefined && !dc.done && y[o + I_FUEL] > 0) {
+      if (dc && dc.alight !== undefined && !dc.done && y[o + I_FUEL] > 0) {
         const rate = this.dieselBurnRate(dc, y, o, wrapCycle(local));
         if (rate > 0) {
           const nu = this.leanReaction;
@@ -1724,21 +1749,27 @@ export class EngineSimulator {
   private _leanReaction?: Float64Array;
 
   /**
-   * Diesel heat release, mol of fuel per degree: the premixed spike (Wiebe over a fixed
-   * time from ignition) plus mixing-controlled burning of the rest of the fuel present,
-   * at the spray's mixing frequency and never faster than the O2 left allows.
+   * Diesel heat release, mol of fuel per degree: the premixed spike of each injection (Wiebe over
+   * a fixed time from its ignition) plus mixing-controlled burning of the rest of the fuel present,
+   * at the sprays' mixing frequency and never faster than the O2 left allows. Fuel of a spray that
+   * has not lit yet waits (the main injection's, while the pilot burns).
    */
   private dieselBurnRate(d: DieselCycle, y: Float64Array, o: number, lw: number): number {
     const g = this.gas;
     const eff = this.config.combustion.efficiency;
     const { a, m } = DIESEL_DATA.premixedWiebe;
-    const premixed = d.nPremixed * eff;
-    const ratePre = premixed * wiebeRate(lw, d.ignition!, d.premixedDuration, a, m);
-    const premixedLeft = premixed * (1 - wiebe(lw, d.ignition!, d.premixedDuration, a, m));
+    let ratePre = 0, premixedLeft = 0, lit = 0, unlit = 0;
+    for (let s: Spray | undefined = d; s; s = s === d ? d.pilot : undefined) {
+      if (s.ignition === undefined) { unlit += s.injected / g.molarMass[I_FUEL]; continue; }
+      const premixed = s.nPremixed * eff;
+      ratePre += premixed * wiebeRate(lw, s.ignition, d.premixedDuration, a, m);
+      premixedLeft += premixed * (1 - wiebe(lw, s.ignition, d.premixedDuration, a, m));
+      lit += s.injected;
+    }
     const nFuel = y[o + I_FUEL] / g.molarMass[I_FUEL];
     // Fuel that never burns (combustion efficiency) stays aside as unburned hydrocarbons.
-    const unburnable = (1 - eff) * (d.injected / g.molarMass[I_FUEL]);
-    const avail = Math.max(nFuel - premixedLeft - unburnable, 0);
+    const unburnable = (1 - eff) * (lit / g.molarMass[I_FUEL]);
+    const avail = Math.max(nFuel - unlit - premixedLeft - unburnable, 0);
     const o2Left = Math.max(y[o + I_O2] / g.molarMass[I_O2] / g.stoichO2() - premixedLeft, 0);
     // The flame burns the O2 the spray drags in: gas already burned (late in the burn, at
     // low lambda, or recirculated) brings less, so the burn slows down.
@@ -1892,11 +1923,81 @@ export class EngineSimulator {
     }
   }
 
+  /** Fuel velocity at the nozzle (Bernoulli), m/s, and the flow it gives, kg/s, into a cylinder at pressure p. */
+  private nozzleFlow(railPressure: number, p: number): { velocity: number; rate: number } {
+    const D = DIESEL_DATA;
+    const rhoF = this.gas.fuel.liquidDensity ?? 830;
+    const dp = Math.max(railPressure - p, 1e5);
+    const velocity = Math.sqrt((2 * dp) / rhoF);
+    return { velocity, rate: D.nozzleCd * D.nozzleAreaPerVolume * this.geom.displaced * rhoF * velocity };
+  }
+
   /**
-   * Diesel events of cylinder c over one step [a, b]: the injection (fuel added as it
-   * leaves the nozzle), the ignition-delay integral, the spray turbulence that sets the
+   * The pilot injection, once the step up to angle lw reaches its start: it ends `dwell` before the
+   * main one, so it starts that and its own duration earlier (at intake closing at the earliest).
+   * It comes out of the fuel the cycle gets, `mFuel`. What the main injection keeps is never below
+   * the least an injector can meter: the pilot gives way, and below that least itself is left out,
+   * as production ECUs do.
+   */
+  private pilotDue(pilot: PilotInjection, railPressure: number, mFuel: number, soi: number, lw: number, lwA: number, p: number): Spray | undefined {
+    if (lwA >= soi) return undefined;
+    const least = DIESEL_DATA.minInjection * 1e-6;
+    const m = Math.min(pilot.quantity * 1e-6, mFuel - least);
+    if (!(m >= least)) return undefined;
+    const { velocity, rate } = this.nozzleFlow(railPressure, p);
+    const duration = (m / rate) * this.omega;
+    const due = soi - Math.max(pilot.dwell, 0) * 1e-6 * this.omega - duration;
+    if (lw < due) return undefined;
+    const start = Math.max(due, lwA);
+    return { soi: start, eoi: start + duration, rate, velocity, mFuel: m, injected: 0, delayIntegral: 0, nPremixed: 0 };
+  }
+
+  /** Fuel an injection puts into the cylinder over the step from lwA to lw, kg. */
+  private injectSpray(s: Spray, o: number, lwA: number, lw: number): number {
+    const from = Math.max(lwA, s.soi), to = Math.min(lw, s.eoi);
+    let mStep = 0;
+    if (to > from) {
+      mStep = Math.min(s.rate * ((to - from) / this.omega), s.mFuel - s.injected);
+      if (mStep > 0) {
+        this.addLiquidFuel(o, mStep);
+        s.injected += mStep;
+      }
+    }
+    return mStep;
+  }
+
+  /** Ignition delay of an injection over a step of dTheta deg that ends at lw: lights it when its integral reaches 1. */
+  private advanceIgnition(s: Spray, o: number, dTheta: number, lw: number, p: number, T: number) {
+    if (s.ignition !== undefined || !(s.injected > 0)) return;
+    const g = this.gas;
+    const cetane = this.config.fuel.cetane ?? g.fuel.defaultCetane ?? 50;
+    s.delayIntegral += dTheta / ignitionDelayDegrees(cetane, p, T, this.meanPistonSpeed);
+    if (s.delayIntegral >= 1) {
+      s.ignition = lw;
+      // Watson's premixed share: only part of the fuel injected during the delay has mixed
+      // enough to burn at once; long delays and lean overall mixtures premix more.
+      // Watson's phi is the cycle's overall equivalence ratio: this cycle's fuel on the
+      // trapped oxygen (not the smoke limit, the richest the ECU allows). With two injections,
+      // each one's fuel on the oxygen it finds: a pilot is lean overall and burns mostly premixed.
+      const tauMs = ((lw - s.soi) / this.omega) * 1000;
+      const nO2 = this.y[o + I_O2] / g.molarMass[I_O2];
+      const phiCycle = nO2 > 0 ? ((s.mFuel / g.molarMass[I_FUEL]) * g.stoichO2()) / nO2 : 1;
+      const beta = 1 - (0.926 * Math.pow(Math.max(phiCycle, 0.05), 0.37)) / Math.pow(Math.max(tauMs, 0.05), 0.26);
+      s.nPremixed = (Math.min(Math.max(beta, 0), 1) * s.injected) / g.molarMass[I_FUEL];
+    }
+  }
+
+  /**
+   * Diesel events of cylinder c over one step [a, b]: the injections (fuel added as it
+   * leaves the nozzle), the ignition-delay integrals, the spray turbulence that sets the
    * mixing rate, and the pollutants (thermal NO in the flame zone, soot), until the
    * exhaust valve opens.
+   *
+   * A pilot injection has its own spray, delay and premixed spike. It acts on the main one through
+   * the state of the cylinder alone: its heat raises the mean temperature and pressure the main
+   * injection's delay goes by (as Barba's single-zone model does, SAE 2000-01-2933), its burned
+   * gas takes oxygen, and its jet leaves turbulence. The hot pocket it leaves near the nozzle,
+   * which lights a close main injection sooner than the mean temperature says, is not modelled.
    */
   private dieselEvents(c: number, a: number, b: number, o: number, i: number) {
     const e = this.config;
@@ -1906,69 +2007,61 @@ export class EngineSimulator {
     const la = a - off, lb = b - off;
     const cyc = this.cyc[c];
     const inj = e.diesel ?? DEFAULT_DIESEL_INJECTION;
-    const soi = -inj.injectionStart;
-    if (cyc.ivc && !cyc.diesel && crossed(la, lb, soi)) {
-      const mFuel = this.directFuelFor(c, o);
-      const rhoF = g.fuel.liquidDensity ?? 830;
-      const dp = Math.max(inj.railPressure - this.p[i], 1e5);
-      const velocity = Math.sqrt((2 * dp) / rhoF);
-      const rate = D.nozzleCd * D.nozzleAreaPerVolume * this.geom.displaced * rhoF * velocity;
-      cyc.diesel = {
-        soi, eoi: soi + (mFuel / rate) * this.omega, rate, velocity, mFuel, injected: 0, delayIntegral: 0, nPremixed: 0,
-        premixedDuration: D.premixedDuration * this.omega, energy: 0, mix: 0, burned: 0, accLast: this.y[this.cylAccBase + c * CYL_ACC + ACC_BURN],
-        hot: 0, hotNO: 0, frozenNO: 0, soot: 0, maxRise: 0, pLast: this.p[i], done: false,
-        profile: c === 0 ? { angle: [], burned: [] } : undefined,
-      };
+    const lw = wrapCycle(lb);
+    const lwA = lw - (b - a);
+    if (cyc.ivc && !cyc.diesel) {
+      const soi = -inj.injectionStart;
+      const pilot = inj.pilot && this.pilotDue(inj.pilot, inj.railPressure, this.directFuelFor(c, o), soi, lw, lwA, this.p[i]);
+      if (pilot || crossed(la, lb, soi)) {
+        const mFuel = this.directFuelFor(c, o) - (pilot?.mFuel ?? 0);
+        const { velocity, rate } = this.nozzleFlow(inj.railPressure, this.p[i]);
+        // One injector: the main injection waits for the end of a pilot the intake closing held up.
+        const start = pilot ? Math.max(soi, pilot.eoi) : soi;
+        cyc.diesel = {
+          soi: start, eoi: start + (mFuel / rate) * this.omega, rate, velocity, mFuel, injected: 0, delayIntegral: 0, nPremixed: 0, pilot,
+          premixedDuration: D.premixedDuration * this.omega, energy: 0, mix: 0, burned: 0, accLast: this.y[this.cylAccBase + c * CYL_ACC + ACC_BURN],
+          hot: 0, hotNO: 0, frozenNO: 0, soot: 0, maxRise: 0, pLast: this.p[i], done: false,
+          profile: c === 0 ? { angle: [], burned: [] } : undefined,
+        };
+      }
     }
     const d = cyc.diesel;
     if (!d || d.done) return;
-    const lw = wrapCycle(lb);
-    const lwA = lw - (b - a);
     const dt = (b - a) / this.omega;
-    // Injection over this step.
-    const from = Math.max(lwA, d.soi), to = Math.min(lw, d.eoi);
-    let mStep = 0;
-    if (to > from) {
-      mStep = Math.min(d.rate * ((to - from) / this.omega), d.mFuel - d.injected);
-      if (mStep > 0) {
-        this.addLiquidFuel(o, mStep);
-        d.injected += mStep;
-      }
+    // Injection over this step. After a pilot, the main injection flows against the pressure it finds.
+    const mPilot = d.pilot ? this.injectSpray(d.pilot, o, lwA, lw) : 0;
+    if (d.pilot && d.injected === 0 && lw > d.soi) {
+      Object.assign(d, this.nozzleFlow(inj.railPressure, this.p[i]));
+      d.eoi = d.soi + (d.mFuel / d.rate) * this.omega;
     }
-    // Spray turbulence: fed by the jet's kinetic energy, spread over the fuel and the air it
+    const mStep = this.injectSpray(d, o, lwA, lw);
+    // Spray turbulence: fed by the jets' kinetic energy, spread over the fuel and the air it
     // entrains, dissipated at the eddy turnover rate. Mixing frequency = velocity / chamber size.
+    // Both injections of a cycle feed one pool, as in the phenomenological models of this family.
     const V = this.nodeVolume(i, b);
     const size = Math.cbrt(V);
-    const mixMass = d.injected * (1 + D.sprayLambda * g.stoichAfr());
+    const mixMass = (d.injected + (d.pilot?.injected ?? 0)) * (1 + D.sprayLambda * g.stoichAfr());
     const k = mixMass > 0 ? d.energy / mixMass : 0;
     // The swirl of the charge (driven by the intake ports, so it scales with rpm) adds to the spray's own turbulence.
     const swirl = D.swirlRatio * 2 * Math.PI * (e.operating.rpm / 60) * (this.geom.bore / 4);
     const turnover = Math.sqrt(k + swirl * swirl) / size;
-    d.energy = Math.max(d.energy + D.turbulenceShare * 0.5 * mStep * d.velocity ** 2 - D.dissipation * turnover * d.energy * dt, 0);
+    let jet = D.turbulenceShare * 0.5 * mStep * d.velocity ** 2;
+    if (d.pilot) jet += D.turbulenceShare * 0.5 * mPilot * d.pilot.velocity ** 2;
+    d.energy = Math.max(d.energy + jet - D.dissipation * turnover * d.energy * dt, 0);
     d.mix = D.mixing * turnover;
     const p = this.p[i], T = this.T[i];
-    if (d.ignition === undefined) {
+    const burning = d.alight !== undefined;
+    this.advanceIgnition(d, o, b - a, lw, p, T);
+    if (d.pilot) this.advanceIgnition(d.pilot, o, b - a, lw, p, T);
+    if (!burning) {
       d.pLast = p;
-      if (d.injected > 0) {
-        const cetane = e.fuel.cetane ?? g.fuel.defaultCetane ?? 50;
-        d.delayIntegral += (b - a) / ignitionDelayDegrees(cetane, p, T, this.meanPistonSpeed);
-        if (d.delayIntegral >= 1) {
-          d.ignition = lw;
-          // Watson's premixed share: only part of the fuel injected during the delay has mixed
-          // enough to burn at once; long delays and lean overall mixtures premix more.
-          // Watson's phi is the cycle's overall equivalence ratio: this cycle's fuel on the
-          // trapped oxygen (not the smoke limit, the richest the ECU allows).
-          const tauMs = ((lw - d.soi) / this.omega) * 1000;
-          const nO2 = this.y[o + I_O2] / g.molarMass[I_O2];
-          const phiCycle = nO2 > 0 ? ((d.mFuel / g.molarMass[I_FUEL]) * g.stoichO2()) / nO2 : 1;
-          const beta = 1 - (0.926 * Math.pow(Math.max(phiCycle, 0.05), 0.37)) / Math.pow(Math.max(tauMs, 0.05), 0.26);
-          d.nPremixed = (Math.min(Math.max(beta, 0), 1) * d.injected) / g.molarMass[I_FUEL];
-          d.ignitionState = { p, T };
-          d.flame = this.stoichiometricFlame(cyc);
-        }
+      if (d.ignition !== undefined || d.pilot?.ignition !== undefined) {
+        d.alight = lw;
+        d.ignitionState = { p, T };
+        d.flame = this.stoichiometricFlame(cyc);
       }
       // No ignition well into the expansion stroke: the fuel goes out unburned.
-      if (d.ignition === undefined && lw > 90) this.closeDiesel(c, d, o);
+      if (d.alight === undefined && lw > 90) this.closeDiesel(c, d, o);
       return;
     }
     const ca = this.cylAccBase + c * CYL_ACC + ACC_BURN;
@@ -2003,7 +2096,8 @@ export class EngineSimulator {
     // Soot (Hiroyasu): forms from fuel vapour in the hot rich spray, burns in the O2 of the bulk gas.
     const bar = p / 1e5;
     const xO2 = (this.y[o + I_O2] / g.molarMass[I_O2]) / Math.max(g.moles(this.y, o), 1e-12);
-    const fuelVapour = this.y[o + I_FUEL];
+    // Only in a spray that has lit: the main injection's, not while it waits for its own ignition.
+    const fuelVapour = d.ignition !== undefined ? this.y[o + I_FUEL] : Math.max(this.y[o + I_FUEL] - d.injected, 0);
     const form = D.sootFormation * fuelVapour * Math.sqrt(bar) * Math.exp(-D.sootFormationEnergy / (R_UNIVERSAL * Tf));
     const oxid = D.sootOxidation * d.soot * xO2 * Math.pow(bar, 1.8) * Math.exp(-D.sootOxidationEnergy / (R_UNIVERSAL * T));
     d.soot = Math.max(d.soot + (form - oxid) * dt, 0);
@@ -2164,7 +2258,7 @@ export class EngineSimulator {
     const dc = this.cyc[0].diesel;
     if (this.diesel) {
       const total = this.cyc[0].dieselBurnedPrev;
-      if (dc && total && dc.ignition !== undefined && lw >= dc.ignition) xb = Math.min(dc.burned / total, 1);
+      if (dc && total && dc.alight !== undefined && lw >= dc.alight) xb = Math.min(dc.burned / total, 1);
     } else if (s && lw >= s.start) {
       xb = s.burnedInstantly ? 1 : wiebe(lw, s.start, s.duration, e.combustion.wiebeA, e.combustion.wiebeM);
     }
@@ -2485,20 +2579,20 @@ export class EngineSimulator {
   }
 
   /**
-   * Burn angles of cylinder 1 from its recorded heat release: start = ignition, duration
+   * Burn angles of cylinder 1 from its recorded heat release: start = ignition (the pilot's, if it lit), duration
    * from ignition to 95 % burned (the slow diffusion tail makes 100 % meaningless).
    */
   private dieselBurn() {
     const d = this.dieselLast;
     const empty = { start: 0, duration: 0, ca10: 0, ca50: 0, ca90: 0, atExhaustOpen: 0 };
-    if (!d || d.ignition === undefined || !d.profile || !d.profile.burned.length) return empty;
+    if (!d || d.alight === undefined || !d.profile || !d.profile.burned.length) return empty;
     const { angle, burned } = d.profile;
-    const total = (d.injected / this.gas.molarMass[I_FUEL]) * this.config.combustion.efficiency;
+    const total = ((d.injected + (d.pilot?.injected ?? 0)) / this.gas.molarMass[I_FUEL]) * this.config.combustion.efficiency;
     const at = (f: number) => {
       const target = f * total;
       for (let k = 0; k < burned.length; k++) {
         if (burned[k] >= target) {
-          const b0 = k ? burned[k - 1] : 0, a0 = k ? angle[k - 1] : d.ignition!;
+          const b0 = k ? burned[k - 1] : 0, a0 = k ? angle[k - 1] : d.alight!;
           return a0 + ((angle[k] - a0) * (target - b0)) / Math.max(burned[k] - b0, 1e-30);
         }
       }
@@ -2506,7 +2600,7 @@ export class EngineSimulator {
     };
     const ca95 = at(0.95);
     return {
-      start: d.ignition, duration: ca95 - d.ignition, ca10: at(0.1), ca50: at(0.5), ca90: at(0.9),
+      start: d.alight, duration: ca95 - d.alight, ca10: at(0.1), ca50: at(0.5), ca90: at(0.9),
       atExhaustOpen: total > 0 ? Math.min(burned[burned.length - 1] / total, 1) : 0,
     };
   }
@@ -2523,19 +2617,26 @@ export class EngineSimulator {
     const d = this.dieselLast;
     const inj = this.config.diesel ?? DEFAULT_DIESEL_INJECTION;
     if (!d) return undefined;
-    const delay = d.ignition !== undefined ? d.ignition - d.soi : NaN;
+    const injection = (s: Spray) => {
+      const delay = s.ignition !== undefined ? s.ignition - s.soi : NaN;
+      return {
+        injectionStart: s.soi,
+        injectionEnd: s.soi + ((s.injected / s.rate) * this.omega),
+        ignitionAngle: s.ignition,
+        ignitionDelay: delay,
+        ignitionDelayMs: (delay / this.omega) * 1000,
+        premixedFraction: s.injected > 0 ? (s.nPremixed * this.gas.molarMass[I_FUEL]) / s.injected : 0,
+      };
+    };
+    const fuel = d.injected + (d.pilot?.injected ?? 0);
     return {
-      injectionStart: d.soi,
-      injectionEnd: d.soi + ((d.injected / d.rate) * this.omega),
-      ignitionAngle: d.ignition,
-      ignitionDelay: delay,
-      ignitionDelayMs: (delay / this.omega) * 1000,
-      premixedFraction: d.injected > 0 ? (d.nPremixed * this.gas.molarMass[I_FUEL]) / d.injected : 0,
+      ...injection(d),
       maxPressureRise: d.maxRise,
-      fuelPerStroke: d.injected,
+      fuelPerStroke: fuel,
       railPressure: inj.railPressure,
       flameTemperature: this.flamePeak,
-      trappedLambda: this.trappedLambda(d.injected),
+      trappedLambda: this.trappedLambda(fuel),
+      ...(d.pilot ? { pilot: { ...injection(d.pilot), fuel: d.pilot.injected } } : {}),
     };
   }
 

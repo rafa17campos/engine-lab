@@ -7,6 +7,8 @@
  * - lambda: air-fuel ratio target over rpm × charge (petrol).
  * - boost: full-pedal boost target, Pa gauge, over rpm (turbo). The pedal scales it as before.
  * - injection: start of injection, deg BTDC, over rpm × pedal (diesel).
+ * - pilotQuantity, pilotDwell: the pilot injection's fuel, mg, and the time between its end and the
+ *   main injection's start, µs, over rpm × pedal (diesel with a pilot). A quantity of 0: none there.
  * - enrich: full-pedal lambda over rpm (petrol): replaces the lambda map as the pedal
  *   nears the floor, the way real ECUs enrich on throttle position (power enrichment).
  * - egr: EGR rate target (share of the charge that is recirculated exhaust), over rpm ×
@@ -19,7 +21,7 @@
  * up to 2 or more with boost. It is the load signal a real ECU computes from its
  * air-flow meter or manifold pressure sensor.
  */
-import { EngineConfig } from './config';
+import { DEFAULT_DIESEL_INJECTION, EngineConfig, PilotInjection } from './config';
 import { burnDuration, wiebeAngle } from './models/combustion';
 import { FUELS } from './thermo/fuels';
 import { Valve } from './valves';
@@ -49,6 +51,9 @@ export interface EcuConfig {
   camExhaust?: Map2D;
   boost?: Map1D;
   injection?: Map2D;
+  /** Pilot injection by rpm × pedal (config diesel.pilot): quantity, mg, and dwell before the main one, µs; absent: the configured ones. */
+  pilotQuantity?: Map2D;
+  pilotDwell?: Map2D;
   smoke?: Map1D;
   /** Closed-loop knock control: retards the spark when the knock sensor hears knock. */
   knockControl: boolean;
@@ -69,6 +74,9 @@ export interface EcuCommand {
   boost?: number;
   /** Start of injection, deg BTDC (diesel). */
   injectionStart?: number;
+  /** Pilot injection: fuel, mg, and time from its end to the main one, µs (diesel with a pilot). */
+  pilotQuantity?: number;
+  pilotDwell?: number;
   /** EGR rate target, share of the charge. */
   egr?: number;
   /** Cam phasers: intake advance and exhaust retard, crank deg. */
@@ -160,6 +168,38 @@ export function defaultEgrMap(x: number[], diesel: boolean): Map2D {
   return { x: [...x], y: [...EGR_MAP_PEDALS], z: rates.map((r) => x.map(() => r)) };
 }
 
+/**
+ * The default pilot injection maps on an rpm axis: the configured quantity and dwell, and no pilot in
+ * the corner of high speed and high load, where it costs smoke (Toyota's patent US 7,337,767 says it
+ * has to be stopped there for that reason). Where that corner starts is not published: here, past 0.6
+ * of the product of engine speed (share of the rev limit) and pedal, about three quarters of rated
+ * power. The dwell is the same time everywhere, like the ignition delay it goes with.
+ */
+export const PILOT_MAP_PEDALS = [0, 0.25, 0.5, 0.75, 1];
+const PILOT_OUTPUT_END = 0.6;
+export function defaultPilotMaps(pilot: PilotInjection, x: number[], revLimit: number): { pilotQuantity: Map2D; pilotDwell: Map2D } {
+  const y = PILOT_MAP_PEDALS;
+  return {
+    pilotQuantity: { x: [...x], y: [...y], z: y.map((p) => x.map((r) => ((r / revLimit) * p <= PILOT_OUTPUT_END ? pilot.quantity : 0))) },
+    pilotDwell: { x: [...x], y: [...y], z: y.map(() => x.map(() => pilot.dwell)) },
+  };
+}
+
+/**
+ * Gives a diesel a pilot injection, or takes it away. Its maps in the ECU go with it: the default ones
+ * if it has none, and none without a pilot, so an engine that never had one and one that lost it are the same.
+ */
+export function setPilot(e: EngineConfig, pilot: PilotInjection | undefined) {
+  const { pilot: _, ...diesel } = e.diesel ?? DEFAULT_DIESEL_INJECTION;
+  e.diesel = pilot ? { ...diesel, pilot } : diesel;
+  if (!e.ecu) return;
+  const { pilotQuantity, pilotDwell, ...ecu } = e.ecu;
+  e.ecu = ecu;
+  if (!pilot || !ecu.injection) return;
+  const maps = defaultPilotMaps(pilot, ecu.injection.x, ecu.revLimit);
+  e.ecu = { ...ecu, pilotQuantity: pilotQuantity ?? maps.pilotQuantity, pilotDwell: pilotDwell ?? maps.pilotDwell };
+}
+
 /** Highest EGR rate target the ECU takes. */
 export const EGR_MAX_RATE = 0.6;
 
@@ -172,6 +212,8 @@ export function ecuCommand(e: EngineConfig, ecu: EcuConfig, rpm: number, pedal: 
   const cmd: EcuCommand = { knockRetard: 0, phi: e.fuel.equivalenceRatio, charge };
   if (diesel) {
     if (ecu.injection) cmd.injectionStart = lookup2D(ecu.injection, rpm, pedal);
+    if (e.diesel?.pilot && ecu.pilotQuantity) cmd.pilotQuantity = Math.max(lookup2D(ecu.pilotQuantity, rpm, pedal), 0);
+    if (e.diesel?.pilot && ecu.pilotDwell) cmd.pilotDwell = Math.max(lookup2D(ecu.pilotDwell, rpm, pedal), 0);
     if (ecu.smoke) cmd.phi = 1 / Math.max(lookup1D(ecu.smoke, rpm), 0.5);
   } else {
     let lambda = ecu.lambda ? lookup2D(ecu.lambda, rpm, charge) : 1 / e.fuel.equivalenceRatio;
@@ -330,6 +372,7 @@ export function defaultEcu(e: EngineConfig, d: EcuDefaults = {}): EcuConfig {
     const pedal = [0, 0.25, 0.5, 0.75, 1];
     ecu.injection = { x: [...x], y: pedal, z: pedal.map((p) => x.map((r) => Math.round((soi0 + 3 * ((r - 2000) / 1000) - 2 * (1 - p)) * 2) / 2)) };
     ecu.smoke = { x: [...x], z: x.map(() => Math.round((1 / e.fuel.equivalenceRatio) * 100) / 100) };
+    if (e.diesel?.pilot) Object.assign(ecu, defaultPilotMaps(e.diesel.pilot, x, revLimit));
   } else {
     const y = chargeAxis(turbo, e.turbo?.boost ?? 0, e.ambient.pressure);
     ecu.spark = { x: [...x], y, z: y.map((c) => x.map((r) => mbtSpark(e, r, c))) };

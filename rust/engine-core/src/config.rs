@@ -140,6 +140,15 @@ pub struct FuelSpec {
 pub struct Diesel {
     pub injection_start: f64,
     pub rail_pressure: f64,
+    pub pilot: Option<Pilot>,
+}
+
+/// Pilot injection: fuel, mg, and time from its end to the start of the main one, us.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pilot {
+    pub quantity: f64,
+    pub dwell: f64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -223,6 +232,8 @@ pub struct EcuConfig {
     pub cam_exhaust: Option<Map2D>,
     pub boost: Option<Map1D>,
     pub injection: Option<Map2D>,
+    pub pilot_quantity: Option<Map2D>,
+    pub pilot_dwell: Option<Map2D>,
     pub smoke: Option<Map1D>,
     /// Absent reads as off, as in the TypeScript (undefined is falsy).
     #[serde(default)]
@@ -451,6 +462,7 @@ pub mod turbo_data {
 pub mod diesel_data {
     pub const NOZZLE_AREA_PER_VOLUME: f64 = 1.9e-4;
     pub const NOZZLE_CD: f64 = 0.75;
+    pub const MIN_INJECTION: f64 = 0.8;
     pub const IDLE_SHARE: f64 = 0.12;
     pub const FULL_PEDAL_FROM: f64 = 0.85;
     pub const FULL_PEDAL_TO: f64 = 0.95;

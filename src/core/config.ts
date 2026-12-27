@@ -105,9 +105,10 @@ export interface EngineConfig {
    * Common-rail injection of a compression-ignition (diesel) engine. injectionStart: start
    * of the main injection, deg BTDC. railPressure: fuel pressure at the nozzle, Pa.
    * With diesel, equivalenceRatio is the richest mixture the pedal can ask for (the smoke
-   * limit) and the pedal meters fuel: there is no throttle.
+   * limit) and the pedal meters fuel: there is no throttle. pilot: a small injection before the
+   * main one; absent: none.
    */
-  diesel?: { injectionStart: number; railPressure: number };
+  diesel?: DieselInjection;
   combustion: {
     model: CombustionModelId;
     /** Spark advance, deg BTDC. */
@@ -398,8 +399,42 @@ export const TURBO_DATA = {
 
 export type InjectionType = 'vapour' | 'port' | 'direct';
 
+export interface DieselInjection {
+  injectionStart: number;
+  railPressure: number;
+  pilot?: PilotInjection;
+}
+
+/**
+ * Pilot injection. quantity: its fuel, mg per injection, taken out of the cycle's (the total, and
+ * with it the smoke limit and the pedal, stays). dwell: time between the end of the pilot and
+ * the start of the main injection, µs, as ECUs and injection studies give it; hydraulic (fuel
+ * flowing), where an ECU counts from the electrical signals: some 0.1-0.3 ms apart.
+ */
+export interface PilotInjection {
+  quantity: number;
+  dwell: number;
+}
+
 /** Injection settings used when a diesel config does not give them. */
-export const DEFAULT_DIESEL_INJECTION = { injectionStart: 6, railPressure: 1600e5 };
+export const DEFAULT_DIESEL_INJECTION: DieselInjection = { injectionStart: 6, railPressure: 1600e5 };
+
+/**
+ * What the pilot can be set to: up to 8 mg per injection (US 5,482,016 gives 1-8 mm3) and from the
+ * least separation an injector needs, us.
+ */
+export const PILOT_RANGE = { quantity: 8, minDwell: 100, dwell: 2500 };
+
+/**
+ * The pilot an engine starts with when it is given one. Quantity by cylinder size, mg per litre: the
+ * 1.5 mg used on a 0.477 L light-duty cylinder by Busch, Zha, Miles et al. (SAE 2015-01-0796), next to
+ * the 2-3 mm3 that Duernholz et al. found quietest, as quoted there. The same source gives the
+ * dwell: below some 1000 us at 2000 rpm the noise went up again.
+ */
+export const defaultPilot = (e: EngineConfig): PilotInjection => {
+  const litres = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke * 1e3;
+  return { quantity: Math.round(Math.max(3.1 * litres, DIESEL_DATA.minInjection) * 10) / 10, dwell: 1000 };
+};
 
 /**
  * Diesel combustion constants. Spray: total nozzle hole area per unit of cylinder
@@ -411,6 +446,13 @@ export const DEFAULT_DIESEL_INJECTION = { injectionStart: 6, railPressure: 1600e
 export const DIESEL_DATA = {
   nozzleAreaPerVolume: 1.9e-4,
   nozzleCd: 0.75,
+  /**
+   * Least fuel an injector meters in one injection, mg: a smaller pilot is left out, and the main
+   * injection keeps at least this. 1 mm3, the specification of a production-type 2500 bar solenoid
+   * injector (Krishnamurthy and Kumar, Diesel Combustion Control with Digital Rate Shaping, Chalmers
+   * University of Technology, 2019, table 3.1; it also needs 100 us between injections).
+   */
+  minInjection: 0.8,
   /** Fuel at zero pedal (idle) as a share of the full-pedal fuel per unit of air. */
   idleShare: 0.12,
   /**

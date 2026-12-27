@@ -219,8 +219,9 @@ struct Flame {
     tad: f64,
 }
 
+/// One injection of a cycle: its spray, its own ignition delay and its own premixed spike.
 #[derive(Clone)]
-struct DieselCycle {
+struct Spray {
     soi: f64,
     eoi: f64,
     rate: f64,
@@ -230,6 +231,14 @@ struct DieselCycle {
     delay_integral: f64,
     ignition: Option<f64>,
     n_premixed: f64,
+}
+
+#[derive(Clone)]
+struct DieselCycle {
+    main: Spray,
+    pilot: Option<Spray>,
+    /// Angle of the first ignition, the pilot's or the main's.
+    alight: Option<f64>,
     premixed_duration: f64,
     energy: f64,
     mix: f64,
@@ -1386,7 +1395,14 @@ impl EngineSimulator {
         }
         if let Some(soi) = cmd.injection_start {
             let rail = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION.1, |d| d.rail_pressure);
-            self.config.diesel = Some(Diesel { injection_start: soi, rail_pressure: rail });
+            let pilot = self.config.diesel.as_ref().and_then(|d| d.pilot);
+            self.config.diesel = Some(Diesel { injection_start: soi, rail_pressure: rail, pilot });
+        }
+        if cmd.pilot_quantity.is_some() || cmd.pilot_dwell.is_some() {
+            if let Some(p) = self.config.diesel.as_mut().and_then(|d| d.pilot.as_mut()) {
+                p.quantity = cmd.pilot_quantity.unwrap_or(p.quantity);
+                p.dwell = cmd.pilot_dwell.unwrap_or(p.dwell);
+            }
         }
         if let Some(b) = cmd.boost {
             if self.turbo.is_some() {
@@ -1597,7 +1613,7 @@ impl EngineSimulator {
             return Phase::Exchange;
         }
         if self.diesel {
-            return if self.cyc[c].diesel.as_ref().map_or(false, |d| d.ignition.is_some()) { Phase::Combustion } else { Phase::Compression };
+            return if self.cyc[c].diesel.as_ref().map_or(false, |d| d.alight.is_some()) { Phase::Combustion } else { Phase::Compression };
         }
         match &self.cyc[c].spark {
             Some(s) if wrap_cycle(local) >= s.start => Phase::Combustion,
@@ -1865,7 +1881,7 @@ impl EngineSimulator {
 
             let cyc = &self.cyc[c];
             if let Some(dc) = &cyc.diesel {
-                if dc.ignition.is_some() && !dc.done && y[o + I_FUEL] > 0.0 {
+                if dc.alight.is_some() && !dc.done && y[o + I_FUEL] > 0.0 {
                     let rate = self.diesel_burn_rate(dc, y, o, wrap_cycle(local));
                     if rate > 0.0 {
                         let nu = &self.lean_reaction;
@@ -1903,13 +1919,21 @@ impl EngineSimulator {
         let g = &self.gas;
         let eff = self.config.combustion.efficiency;
         let (a, mm) = (dd::PREMIXED_WIEBE_A, dd::PREMIXED_WIEBE_M);
-        let ign = d.ignition.unwrap();
-        let premixed = d.n_premixed * eff;
-        let rate_pre = premixed * wiebe_rate(lw, ign, d.premixed_duration, a, mm);
-        let premixed_left = premixed * (1.0 - wiebe(lw, ign, d.premixed_duration, a, mm));
+        let (mut rate_pre, mut premixed_left, mut lit, mut unlit) = (0.0, 0.0, 0.0, 0.0);
+        for s in std::iter::once(&d.main).chain(d.pilot.iter()) {
+            match s.ignition {
+                None => unlit += s.injected / g.molar_mass[I_FUEL],
+                Some(ign) => {
+                    let premixed = s.n_premixed * eff;
+                    rate_pre += premixed * wiebe_rate(lw, ign, d.premixed_duration, a, mm);
+                    premixed_left += premixed * (1.0 - wiebe(lw, ign, d.premixed_duration, a, mm));
+                    lit += s.injected;
+                }
+            }
+        }
         let n_fuel = y[o + I_FUEL] / g.molar_mass[I_FUEL];
-        let unburnable = (1.0 - eff) * (d.injected / g.molar_mass[I_FUEL]);
-        let avail = m::max(n_fuel - premixed_left - unburnable, 0.0);
+        let unburnable = (1.0 - eff) * (lit / g.molar_mass[I_FUEL]);
+        let avail = m::max(n_fuel - unlit - premixed_left - unburnable, 0.0);
         let o2_left = m::max(y[o + I_O2] / g.molar_mass[I_O2] / g.stoich_o2() - premixed_left, 0.0);
         let y_o2 = y[o + I_O2] / g.mass(y, o);
         let rate_mix = (d.mix / self.omega) * m::min(avail, o2_left) * m::min(y_o2 / AIR_O2_MASS_FRACTION, 1.0);
@@ -2010,7 +2034,12 @@ impl EngineSimulator {
     fn event_angles(&self, from: f64) -> Vec<f64> {
         let mut local = vec![CAM_LATCH_ANGLE];
         if self.diesel {
-            local.push(-self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION.0, |d| d.injection_start));
+            let soi = -self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION.0, |d| d.injection_start);
+            local.push(soi);
+            if let Some(p) = self.config.diesel.as_ref().and_then(|d| d.pilot) {
+                // The end of the pilot (its start moves with the cylinder pressure; the mass is exact anyway).
+                local.push(soi - m::max(p.dwell, 0.0) * 1e-6 * self.omega);
+            }
         } else {
             local.push(if self.config.combustion.model == CombustionModel::Instant { 0.0 } else { -self.config.combustion.spark_advance });
             if self.injection == Injection::Direct {
@@ -2284,44 +2313,106 @@ impl EngineSimulator {
         }
     }
 
+    /// Fuel velocity at the nozzle, m/s, and the flow it gives, kg/s, into a cylinder at pressure p.
+    fn nozzle_flow(&self, rail_pressure: f64, p: f64) -> (f64, f64) {
+        let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
+        let dp = m::max(rail_pressure - p, 1e5);
+        let velocity = m::sqrt((2.0 * dp) / rho_f);
+        (velocity, dd::NOZZLE_CD * dd::NOZZLE_AREA_PER_VOLUME * self.geom.displaced * rho_f * velocity)
+    }
+
+    /// The pilot injection, once the step up to angle lw reaches its start (see the TypeScript).
+    #[allow(clippy::too_many_arguments)]
+    fn pilot_due(&self, pilot: &Pilot, rail_pressure: f64, m_fuel: f64, soi: f64, lw: f64, lw_a: f64, p: f64) -> Option<Spray> {
+        if lw_a >= soi {
+            return None;
+        }
+        let least = dd::MIN_INJECTION * 1e-6;
+        let mass = m::min(pilot.quantity * 1e-6, m_fuel - least);
+        if !(mass >= least) {
+            return None;
+        }
+        let (velocity, rate) = self.nozzle_flow(rail_pressure, p);
+        let duration = (mass / rate) * self.omega;
+        let due = soi - m::max(pilot.dwell, 0.0) * 1e-6 * self.omega - duration;
+        if lw < due {
+            return None;
+        }
+        let start = m::max(due, lw_a);
+        Some(Spray { soi: start, eoi: start + duration, rate, velocity, m_fuel: mass, injected: 0.0, delay_integral: 0.0, ignition: None, n_premixed: 0.0 })
+    }
+
+    /// Fuel an injection puts into the cylinder over the step from lw_a to lw, kg.
+    fn inject_spray(&mut self, s: &mut Spray, o: usize, lw_a: f64, lw: f64) -> f64 {
+        let from = m::max(lw_a, s.soi);
+        let to = m::min(lw, s.eoi);
+        let mut m_step = 0.0;
+        if to > from {
+            m_step = m::min(s.rate * ((to - from) / self.omega), s.m_fuel - s.injected);
+            if m_step > 0.0 {
+                self.add_liquid_fuel(o, m_step);
+                s.injected += m_step;
+            }
+        }
+        m_step
+    }
+
+    /// Ignition delay of an injection over a step of d_theta deg that ends at lw: lights it when its integral reaches 1.
+    fn advance_ignition(&self, s: &mut Spray, o: usize, d_theta: f64, lw: f64, p: f64, t: f64) {
+        if s.ignition.is_some() || !(s.injected > 0.0) {
+            return;
+        }
+        let cetane = self.config.fuel.cetane.or(self.gas.fuel.default_cetane).unwrap_or(50.0);
+        s.delay_integral += d_theta / ignition_delay_degrees(cetane, p, t, self.mean_piston_speed);
+        if s.delay_integral >= 1.0 {
+            s.ignition = Some(lw);
+            // Watson's phi: this injection's fuel on the oxygen it finds (see the TypeScript).
+            let tau_ms = ((lw - s.soi) / self.omega) * 1000.0;
+            let n_o2 = self.y[o + I_O2] / self.gas.molar_mass[I_O2];
+            let phi_cycle = if n_o2 > 0.0 { ((s.m_fuel / self.gas.molar_mass[I_FUEL]) * self.gas.stoich_o2()) / n_o2 } else { 1.0 };
+            let beta = 1.0 - (0.926 * m::pow(m::max(phi_cycle, 0.05), 0.37)) / m::pow(m::max(tau_ms, 0.05), 0.26);
+            s.n_premixed = (m::min(m::max(beta, 0.0), 1.0) * s.injected) / self.gas.molar_mass[I_FUEL];
+        }
+    }
+
     fn diesel_events(&mut self, c: usize, a: f64, b: f64, o: usize, i: usize) {
         let off = self.offsets[c];
         let la = a - off;
         let lb = b - off;
         let (inj_start, rail) = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION, |d| (d.injection_start, d.rail_pressure));
-        let soi = -inj_start;
-        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() && crossed(la, lb, soi) {
-            let m_fuel = self.direct_fuel_for(c, o);
-            let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
-            let dp = m::max(rail - self.p[i], 1e5);
-            let velocity = m::sqrt((2.0 * dp) / rho_f);
-            let rate = dd::NOZZLE_CD * dd::NOZZLE_AREA_PER_VOLUME * self.geom.displaced * rho_f * velocity;
-            self.cyc[c].diesel = Some(DieselCycle {
-                soi,
-                eoi: soi + (m_fuel / rate) * self.omega,
-                rate,
-                velocity,
-                m_fuel,
-                injected: 0.0,
-                delay_integral: 0.0,
-                ignition: None,
-                n_premixed: 0.0,
-                premixed_duration: dd::PREMIXED_DURATION * self.omega,
-                energy: 0.0,
-                mix: 0.0,
-                ignition_state: None,
-                flame: None,
-                burned: 0.0,
-                acc_last: self.y[self.cyl_acc_base + c * CYL_ACC + ACC_BURN],
-                hot: 0.0,
-                hot_no: 0.0,
-                frozen_no: 0.0,
-                soot: 0.0,
-                max_rise: 0.0,
-                p_last: self.p[i],
-                profile: if c == 0 { Some((Vec::new(), Vec::new())) } else { None },
-                done: false,
-            });
+        let lw = wrap_cycle(lb);
+        let lw_a = lw - (b - a);
+        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() {
+            let soi = -inj_start;
+            let pilot = match self.config.diesel.as_ref().and_then(|d| d.pilot) {
+                Some(p) => self.pilot_due(&p, rail, self.direct_fuel_for(c, o), soi, lw, lw_a, self.p[i]),
+                None => None,
+            };
+            if pilot.is_some() || crossed(la, lb, soi) {
+                let m_fuel = self.direct_fuel_for(c, o) - pilot.as_ref().map_or(0.0, |s| s.m_fuel);
+                let (velocity, rate) = self.nozzle_flow(rail, self.p[i]);
+                let start = pilot.as_ref().map_or(soi, |s| m::max(soi, s.eoi));
+                self.cyc[c].diesel = Some(DieselCycle {
+                    main: Spray { soi: start, eoi: start + (m_fuel / rate) * self.omega, rate, velocity, m_fuel, injected: 0.0, delay_integral: 0.0, ignition: None, n_premixed: 0.0 },
+                    pilot,
+                    alight: None,
+                    premixed_duration: dd::PREMIXED_DURATION * self.omega,
+                    energy: 0.0,
+                    mix: 0.0,
+                    ignition_state: None,
+                    flame: None,
+                    burned: 0.0,
+                    acc_last: self.y[self.cyl_acc_base + c * CYL_ACC + ACC_BURN],
+                    hot: 0.0,
+                    hot_no: 0.0,
+                    frozen_no: 0.0,
+                    soot: 0.0,
+                    max_rise: 0.0,
+                    p_last: self.p[i],
+                    profile: if c == 0 { Some((Vec::new(), Vec::new())) } else { None },
+                    done: false,
+                });
+            }
         }
         let mut d = match self.cyc[c].diesel.take() {
             Some(d) if !d.done => d,
@@ -2330,53 +2421,54 @@ impl EngineSimulator {
                 return;
             }
         };
-        self.diesel_step(c, &mut d, a, b, la, lb, o, i);
+        self.diesel_step(c, &mut d, a, b, la, lb, o, i, rail);
         self.cyc[c].diesel = Some(d);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn diesel_step(&mut self, c: usize, d: &mut DieselCycle, a: f64, b: f64, la: f64, lb: f64, o: usize, i: usize) {
+    fn diesel_step(&mut self, c: usize, d: &mut DieselCycle, a: f64, b: f64, la: f64, lb: f64, o: usize, i: usize, rail: f64) {
         let lw = wrap_cycle(lb);
         let lw_a = lw - (b - a);
         let dt = (b - a) / self.omega;
-        let from = m::max(lw_a, d.soi);
-        let to = m::min(lw, d.eoi);
-        let mut m_step = 0.0;
-        if to > from {
-            m_step = m::min(d.rate * ((to - from) / self.omega), d.m_fuel - d.injected);
-            if m_step > 0.0 {
-                self.add_liquid_fuel(o, m_step);
-                d.injected += m_step;
+        let mut m_pilot = 0.0;
+        if let Some(s) = d.pilot.as_mut() {
+            m_pilot = self.inject_spray(s, o, lw_a, lw);
+            // After a pilot, the main injection flows against the pressure it finds.
+            if d.main.injected == 0.0 && lw > d.main.soi {
+                let (velocity, rate) = self.nozzle_flow(rail, self.p[i]);
+                d.main.velocity = velocity;
+                d.main.rate = rate;
+                d.main.eoi = d.main.soi + (d.main.m_fuel / rate) * self.omega;
             }
         }
+        let m_step = self.inject_spray(&mut d.main, o, lw_a, lw);
         let v = self.node_volume(i, b);
         let size = m::cbrt(v);
-        let mix_mass = d.injected * (1.0 + dd::SPRAY_LAMBDA * self.gas.stoich_afr());
+        let mix_mass = (d.main.injected + d.pilot.as_ref().map_or(0.0, |s| s.injected)) * (1.0 + dd::SPRAY_LAMBDA * self.gas.stoich_afr());
         let k = if mix_mass > 0.0 { d.energy / mix_mass } else { 0.0 };
         let swirl = dd::SWIRL_RATIO * 2.0 * m::PI * (self.config.operating.rpm / 60.0) * (self.geom.bore / 4.0);
         let turnover = m::sqrt(k + swirl * swirl) / size;
-        d.energy = m::max(d.energy + dd::TURBULENCE_SHARE * 0.5 * m_step * m::pow(d.velocity, 2.0) - dd::DISSIPATION * turnover * d.energy * dt, 0.0);
+        let mut jet = dd::TURBULENCE_SHARE * 0.5 * m_step * m::pow(d.main.velocity, 2.0);
+        if let Some(s) = &d.pilot {
+            jet += dd::TURBULENCE_SHARE * 0.5 * m_pilot * m::pow(s.velocity, 2.0);
+        }
+        d.energy = m::max(d.energy + jet - dd::DISSIPATION * turnover * d.energy * dt, 0.0);
         d.mix = dd::MIXING * turnover;
         let p = self.p[i];
         let t = self.t[i];
-        if d.ignition.is_none() {
+        let burning = d.alight.is_some();
+        self.advance_ignition(&mut d.main, o, b - a, lw, p, t);
+        if let Some(s) = d.pilot.as_mut() {
+            self.advance_ignition(s, o, b - a, lw, p, t);
+        }
+        if !burning {
             d.p_last = p;
-            if d.injected > 0.0 {
-                let cetane = self.config.fuel.cetane.or(self.gas.fuel.default_cetane).unwrap_or(50.0);
-                d.delay_integral += (b - a) / ignition_delay_degrees(cetane, p, t, self.mean_piston_speed);
-                if d.delay_integral >= 1.0 {
-                    d.ignition = Some(lw);
-                    // Watson's phi: this cycle's fuel on the trapped oxygen (see the TypeScript).
-                    let tau_ms = ((lw - d.soi) / self.omega) * 1000.0;
-                    let n_o2 = self.y[o + I_O2] / self.gas.molar_mass[I_O2];
-                    let phi_cycle = if n_o2 > 0.0 { ((d.m_fuel / self.gas.molar_mass[I_FUEL]) * self.gas.stoich_o2()) / n_o2 } else { 1.0 };
-                    let beta = 1.0 - (0.926 * m::pow(m::max(phi_cycle, 0.05), 0.37)) / m::pow(m::max(tau_ms, 0.05), 0.26);
-                    d.n_premixed = (m::min(m::max(beta, 0.0), 1.0) * d.injected) / self.gas.molar_mass[I_FUEL];
-                    d.ignition_state = Some((p, t));
-                    d.flame = Some(self.stoichiometric_flame(c));
-                }
+            if d.main.ignition.is_some() || d.pilot.as_ref().map_or(false, |s| s.ignition.is_some()) {
+                d.alight = Some(lw);
+                d.ignition_state = Some((p, t));
+                d.flame = Some(self.stoichiometric_flame(c));
             }
-            if d.ignition.is_none() && lw > 90.0 {
+            if d.alight.is_none() && lw > 90.0 {
                 self.close_diesel(c, d, o);
             }
             return;
@@ -2414,7 +2506,7 @@ impl EngineSimulator {
         let g = &self.gas;
         let bar = p / 1e5;
         let x_o2 = (self.y[o + I_O2] / g.molar_mass[I_O2]) / m::max(g.moles(&self.y, o), 1e-12);
-        let fuel_vapour = self.y[o + I_FUEL];
+        let fuel_vapour = if d.main.ignition.is_some() { self.y[o + I_FUEL] } else { m::max(self.y[o + I_FUEL] - d.main.injected, 0.0) };
         let form = dd::SOOT_FORMATION * fuel_vapour * m::sqrt(bar) * m::exp(-dd::SOOT_FORMATION_ENERGY / (R_UNIVERSAL * tf));
         let oxid = dd::SOOT_OXIDATION * d.soot * x_o2 * m::pow(bar, 1.8) * m::exp(-dd::SOOT_OXIDATION_ENERGY / (R_UNIVERSAL * t));
         d.soot = m::max(d.soot + (form - oxid) * dt, 0.0);
@@ -2620,7 +2712,7 @@ impl EngineSimulator {
             let total = cyc0.diesel_burned_prev.unwrap_or(0.0);
             if let Some(dc) = &cyc0.diesel {
                 if total != 0.0 && !total.is_nan() {
-                    if let Some(ign) = dc.ignition {
+                    if let Some(ign) = dc.alight {
                         if lw >= ign {
                             xb = m::min(dc.burned / total, 1.0);
                         }
@@ -2964,11 +3056,11 @@ impl EngineSimulator {
             Some(d) => d,
             None => return empty,
         };
-        let (ign, (angle, burned)) = match (d.ignition, &d.profile) {
+        let (ign, (angle, burned)) = match (d.alight, &d.profile) {
             (Some(i), Some(p)) if !p.1.is_empty() => (i, p),
             _ => return empty,
         };
-        let total = (d.injected / self.gas.molar_mass[I_FUEL]) * self.config.combustion.efficiency;
+        let total = ((d.main.injected + d.pilot.as_ref().map_or(0.0, |s| s.injected)) / self.gas.molar_mass[I_FUEL]) * self.config.combustion.efficiency;
         let at = |f: f64| {
             let target = f * total;
             for k in 0..burned.len() {
@@ -2991,22 +3083,34 @@ impl EngineSimulator {
         }
         let d = self.diesel_last.as_ref()?;
         let rail = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION.1, |x| x.rail_pressure);
-        let delay = match d.ignition {
-            Some(i) => i - d.soi,
+        let delay = |s: &Spray| match s.ignition {
+            Some(i) => i - s.soi,
             None => f64::NAN,
         };
+        let end = |s: &Spray| s.soi + ((s.injected / s.rate) * self.omega);
+        let share = |s: &Spray| if s.injected > 0.0 { (s.n_premixed * self.gas.molar_mass[I_FUEL]) / s.injected } else { 0.0 };
+        let fuel = d.main.injected + d.pilot.as_ref().map_or(0.0, |s| s.injected);
         Some(DieselResult {
-            injection_start: Num(d.soi),
-            injection_end: Num(d.soi + ((d.injected / d.rate) * self.omega)),
-            ignition_angle: d.ignition.map(Num),
-            ignition_delay: Num(delay),
-            ignition_delay_ms: Num((delay / self.omega) * 1000.0),
-            premixed_fraction: Num(if d.injected > 0.0 { (d.n_premixed * self.gas.molar_mass[I_FUEL]) / d.injected } else { 0.0 }),
+            injection_start: Num(d.main.soi),
+            injection_end: Num(end(&d.main)),
+            ignition_angle: d.main.ignition.map(Num),
+            ignition_delay: Num(delay(&d.main)),
+            ignition_delay_ms: Num((delay(&d.main) / self.omega) * 1000.0),
+            premixed_fraction: Num(share(&d.main)),
             max_pressure_rise: Num(d.max_rise),
-            fuel_per_stroke: Num(d.injected),
+            fuel_per_stroke: Num(fuel),
             rail_pressure: Num(rail),
             flame_temperature: Num(self.flame_peak),
-            trapped_lambda: Num(self.trapped_lambda(d.injected)),
+            trapped_lambda: Num(self.trapped_lambda(fuel)),
+            pilot: d.pilot.as_ref().map(|s| PilotResult {
+                injection_start: Num(s.soi),
+                injection_end: Num(end(s)),
+                ignition_angle: s.ignition.map(Num),
+                ignition_delay: Num(delay(s)),
+                ignition_delay_ms: Num((delay(s) / self.omega) * 1000.0),
+                premixed_fraction: Num(share(s)),
+                fuel: Num(s.injected),
+            }),
         })
     }
 
@@ -3100,6 +3204,8 @@ impl EngineSimulator {
                 phi: Num(c.phi),
                 boost: c.boost.map(Num),
                 injection_start: c.injection_start.map(Num),
+                pilot_quantity: c.pilot_quantity.map(Num),
+                pilot_dwell: c.pilot_dwell.map(Num),
                 egr: c.egr.map(Num),
                 cam_intake: c.cam_intake.map(Num),
                 cam_exhaust: c.cam_exhaust.map(Num),
