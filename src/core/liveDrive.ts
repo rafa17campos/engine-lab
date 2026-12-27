@@ -148,7 +148,7 @@ export interface LiveState {
   cut?: 'limiter' | 'overrun' | 'shift';
   /** Time without fuel so far, s: a limiter switches faster than the screen draws. */
   cutTime: number;
-  /** The engine is held back to what the driven tyres pass. */
+  /** The engine, or the clutch coming in, is held back to what the driven tyres pass. */
   tractionControl: boolean;
   /** Pedal the engine works at (idle and blips included, the turbo's lag taken off). */
   throttle: number;
@@ -448,7 +448,9 @@ export function stepLive(m: LiveModel, before: LiveState, input: LiveInput, dt =
         torque = Math.min(torque, most);
       }
     } else if (s.phase === 'engaging') {
-      passed = Math.sign(slip) * Math.min(m.clutch * Math.min(n.phaseT / box.engage || 1, 1), Math.max(most, 0));
+      const grips = m.clutch * Math.min(n.phaseT / box.engage || 1, 1);
+      passed = Math.sign(slip) * Math.min(grips, Math.max(most, 0));
+      n.tractionControl = slip > 0 && grips > most;
     }
     const force = passed >= 0 ? passed * g * eta : (passed * g) / eta;
     const mean = move(force);
