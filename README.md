@@ -855,6 +855,11 @@ passed, so the result does not depend on the screen's frame rate.
   one crank turn after its charge was decided (from the middle of the intake stroke to the middle of
   the power stroke), a quarter of a turn after the injection in a diesel. An idle governor
   gives the fuel that holds the idle speed and fades to a full cut 350 rpm above it.
+  Without the ECU there is no limiter, as in the road test, and the box changes up as late as a mean piston
+  speed of 20 m/s. The map may end before that: past its last speed the torque stays as it is there, and at
+  the end of both the fuel is cut, because nothing is known of the engine beyond. The changes come at the
+  same engine speeds as in the full model (the 1.4 TSI, flat out from first, changes at 2.33 and 6.79 s, against 2.32 and
+  7.01), but an engine that fades past its map does not fade here: the diesel is at 130 km/h after 12 s, against 114.
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
   passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
   performance figures. Engine and car are two bodies while it slips, one when it has locked.
@@ -863,7 +868,9 @@ passed, so the result does not depend on the screen's frame rate.
   that would take the engine past its limit is refused: the wheels would drag it there, and
   no limiter can stop that, since cutting the fuel does not slow an engine the car is pushing.
   The automatic box changes up at the best points of the road test at full pedal and earlier the
-  lighter the pedal, and down when the lower gear is well under its own point.
+  lighter the pedal, and down when the lower gear is well under its own point. How much earlier, how
+  long a change waits and where the clutch bites (`LIVE` in the code) are choices of how it should feel to
+  drive, not published figures of any gearbox.
 - **Tyres.** The driven wheels pass at most the vehicle's traction share of its weight (and
   downforce) and the engine is held back to it, as traction control does; the brakes, all the grip. No reversing.
 - **Sound.** The same synthesis as the rest of the app, a sample at a time in an audio worklet
@@ -872,39 +879,43 @@ passed, so the result does not depend on the screen's frame rate.
   computed once per engine while one already drives, silently until they are ready.
   In Chrome on a desktop computer with several cores that takes 1 to 3 s for the engines without a turbo, 7 to 10 s
   for the turbo and racing ones and the CBR. A second of sound costs 7 to 37 ms of computing (up to 0.2 s on a processor four times
-  slower); past half of real time it gives up its oversampling, past 70 % it turns itself off and says so. From the pedal to a
+  slower); past half of real time it gives up its oversampling, and past 70 % for four seconds in a row it turns itself off, says so
+  and can be tried again. From the pedal to a
   louder engine, 13 to 50 ms plus the 40 ms of the sound output; the diesel, whose air does not
   change with the pedal, 0.13 s.
-- **Drawing.** Outside React, on canvases: some 0.4 ms of script a frame, 60 frames a second.
+- **Drawing.** Outside React, on canvases, and the engine's own animation, which draws the whole page again
+  every frame, waits meanwhile: some 0.4 ms of script a frame (4.6 with that animation, not driving) at 60 frames a second,
+  and 53 to 57 of them on a processor four times slower.
 
 How much that loses, measured by driving the same manoeuvres with both models
 (`npx tsx scripts/live-check.ts all src/ui/live/precision.json`; the panel shows these figures for
 its engine). Torque is the root mean square of the difference, in % of the engine's peak: at a steady
 part pedal, over all the manoeuvres in gear (flooring it, half pedal in and out, a steady foot, full
-pedal through the gears) and with blips in neutral. The rest is full model / real time: speed at the end
+pedal through the gears) and with blips in neutral. Both models run here as the road test does, with no limit to what the
+tyres pass, no inertia of the wheels and one idle speed for all the engines; the panel has all three. The rest is full model / real time: speed at the end
 of the run through the gears, time to 80 % of the gain, and time from flooring the pedal to 90 % of the
 pull. Fuel is the total of all of them. The Formula 1 engines and the CBR do shorter runs.
 
 | Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel |
 |---|---|---|---|---|---|---|---|
-| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.31 | 0.04 / 0.04 | -0.5 % |
-| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.44 | 0.12 / 0.02 | +1.2 % |
-| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.85 | 0.13 / 0.01 | -2.0 % |
-| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.36 | 1.33 / 1.48 | -2.6 % |
-| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.63 | 1.32 / 1.22 | -1.6 % |
-| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 102 / 104 | 5.84 / 5.64 | 1.65 / 1.51 | -1.5 % |
-| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.52 | 1.21 / 0.95 | +2.2 % |
-| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.48 | 0.01 / 0.01 | -3.3 % |
-| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.66 | 0.01 / 0.01 | +5.9 % |
-| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 193 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % |
-| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.61 | 0.06 / 0.06 | -1.3 % |
+| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.32 | 0.04 / 0.04 | -0.5 % |
+| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.46 | 0.12 / 0.02 | +1.2 % |
+| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.87 | 0.13 / 0.01 | -2.0 % |
+| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % |
+| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % |
+| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % |
+| PSA DW10CTED4 (diesel) | 0.0 % | 12.4 % | 22.1 % | 101 / 103 | 5.79 / 5.55 | 1.21 / 0.95 | +2.2 % |
+| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % |
+| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % |
+| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % |
+| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.62 | 0.06 / 0.06 | -1.3 % |
 
 Speeds, times and fuel come out close because the settled engine is the map; the torque
 differences are mostly a matter of when. What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
-  the mixture (and, in the diesel, the air), so real time answers some 0.05 to 0.3 s sooner. It
-  shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
+  the mixture (and, in the diesel, the air), so real time mostly answers sooner, by up to 0.3 s. Not always: the
+  1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is why the Formula 1 cars are up to 4 % faster here.
 - The boost overshoot. Flooring the pedal, the full model's turbo goes past its settled pressure for a second or so
@@ -912,6 +923,10 @@ differences are mostly a matter of when. What a map cannot hold:
 - What lies between its eleven engine speeds. The CA2006 has a deep dip near 7900 rpm (90 N·m at a quarter pedal)
   that falls between two of them, where the map reads 155; hence its 15 % at a steady pedal.
 - The waves of each cycle and knock as it happens.
+
+The routes read the same map, but not at idle: standing still they charge the whole fuel of the
+map's lightest pedal, and here the engine burns only the share of it that holds the speed, so a stop
+uses less.
 
 The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp`
 package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
