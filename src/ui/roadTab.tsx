@@ -42,7 +42,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   /** The last engine whose map has been looked for. */
   const [checked, setChecked] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; startedAt: number } | null>(null);
-  const [learnError, setLearnError] = useState<string | null>(null);
+  /** Why an engine could not be learned the last time, by its key. */
+  const [learnError, setLearnError] = useState<{ key: string; message: string } | null>(null);
   /** The engine being learned, which may no longer be the one on screen. */
   const [learner, setLearner] = useState<string | null>(null);
   /** How the last learning ended, until it has been told or another starts. */
@@ -74,6 +75,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   const status: MapStatus = mapStatus(map, key, checked === key, learning);
 
   const learn = () => {
+    // Learned again and failing, it still has the one it had: there is no news for the rest of the app.
+    const had = map?.key === key;
     const c = config;
     const jobs = mapJobs(c);
     const weights = jobs.map(jobWeight);
@@ -100,7 +103,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
         setLearned({ key, ok: true });
         setProgress(null);
       },
-      (msg) => { setLearnError(msg); setLearned({ key, ok: false }); setProgress(null); },
+      (message) => { setLearnError({ key, message }); if (!had) setLearned({ key, ok: false }); setProgress(null); },
       (i, m) => {
         work[i] = Math.min(m.work, weights[i]);
         update();
@@ -127,7 +130,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
 
   const forget = (told: Learned) => setLearned((now) => (now === told ? null : now));
 
-  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, checked: checked === key, learning, learned, forget, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
+  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError: learnError?.key === key ? learnError.message : null, result, strategy, setStrategy, perf, checked: checked === key, learning, learned, forget, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
 }
 
 type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; total: number } | { status: 'playing'; time: number; duration: number };

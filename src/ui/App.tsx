@@ -18,13 +18,13 @@ import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
-import { useTold } from './simple/useTold';
+import { useTold } from './simple/told';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
 import { isQuick, usePrecision } from './precision';
 import { BalanceTab } from './balanceTab';
-import { DriveTab, useDrive } from './driveTab';
+import { DriveTab, driveView, useDrive } from './driveTab';
 import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
@@ -314,7 +314,9 @@ export function App() {
   const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
   const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
-  const told = useTold(road, !simple.on ? null : resting ? 'driving' : 'engine');
+  // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
+  const showsLearning = tab === 'road' || (tab === 'drive' && driveView(drive, road.status) === 'live');
+  const told = useTold(road, simple.on ? (resting ? 'driving' : 'engine') : showsLearning ? 'complete' : null);
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
   const design = useDesign(sim);

@@ -8,6 +8,7 @@ import type { EngineMap } from '../core/engineMap';
 import { EngineSound, SoundPoint } from './sound';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
+import type { MapStatus } from './mapCache';
 import { LearnProgress } from './progress';
 import type { useRoad } from './roadTab';
 import { LivePanel } from './live/livePanel';
@@ -180,6 +181,9 @@ function sampleAt(samples: DriveSample[], t: number): number {
   return lo;
 }
 
+/** Which of the two ways to drive is on screen: until one is chosen, real time if the engine has its map. */
+export const driveView = (drive: ReturnType<typeof useDrive>, status: MapStatus): DriveView => drive.view ?? (status === 'ready' || status === 'checking' ? 'live' : 'full');
+
 /**
  * Two ways to drive: in real time on the learned map, or a pedal drawn beforehand through the full
  * model. Without a map of this very engine there is no real time until it is learned.
@@ -187,7 +191,7 @@ function sampleAt(samples: DriveSample[], t: number): number {
 export function DriveTab({ drive, config, stale, road, presetId, sound, onDriving }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; road: ReturnType<typeof useRoad>; presetId: string; sound: React.MutableRefObject<EngineSound | null>; onDriving?: (on: boolean) => void }) {
   const { t } = useTranslation();
   const map = road.status === 'ready' ? road.map : null;
-  const view: DriveView = drive.view ?? (road.status === 'ready' || road.status === 'checking' ? 'live' : 'full');
+  const view = driveView(drive, road.status);
   const learning = road.status === 'learning' || road.status === 'learningOther';
   const learn = () => { drive.setView('live'); road.learn(); };
   const liveSound = useLiveSound(road.soundPool, config, view === 'live' ? map : null);
