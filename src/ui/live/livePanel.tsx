@@ -39,6 +39,8 @@ export interface LivePanelProps {
   onAudible?: (on: boolean) => void;
   /** Told when the car starts and stops moving on, so that the page can rest what else it draws. */
   onRunning?: (on: boolean) => void;
+  /** Only the pedals, the dial and what they need, in plain words (the simple mode): the gears change by themselves. */
+  plain?: boolean;
 }
 
 /**
@@ -46,7 +48,7 @@ export interface LivePanelProps {
  * sound on the learned map (core/liveDrive.ts). Self-contained: it holds the car's state and stops
  * by itself when it loses the focus, the page is hidden or it goes off the page.
  */
-export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, onRunning }: LivePanelProps) {
+export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, onRunning, plain }: LivePanelProps) {
   const { t } = useTranslation();
   const vehicleKey = JSON.stringify(vehicle);
   const model = useMemo(() => liveModel(engine, map, vehicle), [map, vehicleKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,10 +114,10 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const still = useRef(typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const draw = useCallback((withCharts = true) => {
     const s = state.current;
-    if (!dial.current || !charts.current) return;
+    if (!dial.current) return;
     colors.current ??= screenColors(dial.current);
     drawDial(dial.current, colors.current, s.rpm, model.revLimit, s.limiting);
-    if (withCharts) drawStrips(charts.current, colors.current, history, s.t, strips);
+    if (withCharts && charts.current) drawStrips(charts.current, colors.current, history, s.t, strips);
     light('limiter', s.limiting);
     light('cut', s.cut === 'overrun');
     light('clutch', s.phase === 'open' || s.phase === 'engaging' || (s.phase === 'launch' && s.speed > 0));
@@ -257,6 +259,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     }
     let mine = true;
     if (GAS.has(code) || BRAKE.has(code) || /^(Digit|Numpad)[1-9]$/.test(code)) pedals.current.keys.add(code);
+    else if (plain && (UP.has(code) || DOWN.has(code) || code === 'KeyN' || code === 'KeyM')) mine = false;
     else if (e.repeat && (UP.has(code) || DOWN.has(code))) { /* one change per press */ }
     else if (UP.has(code)) gear('up');
     else if (DOWN.has(code)) gear('down');
@@ -308,8 +311,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
   return (
     <section className="live">
-      <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />
-      {!engine.ecu?.enabled && <p className="hint live-no-ecu">{t(mapEnd < model.revLimit ? 'live.noEcu' : 'live.noEcuMapEnd', { map: num(mapEnd), end: num(model.revLimit) })}</p>}
+      {!plain && <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />}
+      {!plain && !engine.ecu?.enabled && <p className="hint live-no-ecu">{t(mapEnd < model.revLimit ? 'live.noEcu' : 'live.noEcuMapEnd', { map: num(mapEnd), end: num(model.revLimit) })}</p>}
       <div
         ref={stage}
         className={`live-stage card${running ? ' running' : ''}`}
@@ -322,18 +325,18 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
             <div className="live-readout">
               <span className="live-speed"><b ref={put('speed')}>0</b> km/h</span>
               <span className="live-gear" title={t('live.gear')}><b ref={put('gear')}>1</b></span>
-              <span className="live-rpm"><b ref={put('rpm')}>0</b> rpm</span>
+              <span className="live-rpm"><b ref={put('rpm')}>0</b> {plain ? t('simple.drive.turns') : 'rpm'}</span>
             </div>
             {!running && (
               <button className="primary live-go" onClick={() => start()}>▶ {t(started ? 'live.resume' : 'live.start')}</button>
             )}
           </div>
-          <div className="live-lights" aria-hidden="true">
+          {!plain && <div className="live-lights" aria-hidden="true">
             {(['limiter', 'cut', 'clutch', 'traction'] as const).map((k) => <span key={k} className={`live-light ${k}`} ref={put(k)} data-on="0" title={t(`live.lights.${k}Help`)}>{t(`live.lights.${k}`)}</span>)}
-          </div>
+          </div>}
           <dl className="live-figures">
-            <div><dt>{t('live.torque')}</dt><dd><b ref={put('torque')}>0</b> N·m</dd></div>
-            {turbo && <div><dt>{t('live.boost')}</dt><dd><b ref={put('boost')}>0</b> bar</dd></div>}
+            {!plain && <div><dt>{t('live.torque')}</dt><dd><b ref={put('torque')}>0</b> N·m</dd></div>}
+            {!plain && turbo && <div><dt>{t('live.boost')}</dt><dd><b ref={put('boost')}>0</b> bar</dd></div>}
             <div><dt>{t('live.consumption')}</dt><dd><b ref={put('fuel')}>0</b> l/100 km</dd></div>
           </dl>
           <p className="live-note" role="status"><span ref={put('refused')} className="warn-text" /> <span ref={put('to100')} /></p>
@@ -341,19 +344,19 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
         <div className="live-controls">
           {pad('brake')}
-          <div className="live-gears" onPointerDown={hold} onMouseDown={hold}>
+          {!plain && <div className="live-gears" onPointerDown={hold} onMouseDown={hold}>
             <button onClick={() => gear('up')} aria-label={t('live.up')}>▲ <span aria-hidden="true">+</span></button>
             <button onClick={() => gear('neutral')} aria-label={t('live.neutral')}>N</button>
             <button onClick={() => gear('down')} aria-label={t('live.down')}>▼ <span aria-hidden="true">−</span></button>
-          </div>
+          </div>}
           {pad('gas')}
         </div>
 
         <div className="live-buttons" onPointerDown={hold} onMouseDown={hold}>
-          <div className="seg" role="group" aria-label={t('live.box')}>
+          {!plain && <div className="seg" role="group" aria-label={t('live.box')}>
             <button className={automatic ? 'active' : ''} aria-pressed={automatic} onClick={() => setAuto(true)}>{t('live.automatic')}</button>
             <button className={automatic ? '' : 'active'} aria-pressed={!automatic} onClick={() => setAuto(false)}>{t('live.manual')}</button>
-          </div>
+          </div>}
           {running ? <button onClick={pause}>❚❚ {t('live.pause')}</button> : <button onClick={() => start()}>▶ {t(started ? 'live.resume' : 'live.start')}</button>}
           <button onClick={restart}>↺ {t('live.restart')}</button>
           <button onClick={toggleSound} aria-pressed={wantSound} disabled={!LiveAudio.supported}>{wantSound ? '🔊' : '🔇'} {t('live.sound')}</button>
@@ -361,13 +364,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
         <p className="live-note hint" role="status">
           {mute ? t(`live.${mute}`)
             : sound.failed ? t('live.soundFailed')
-            : wantSound && sound.preparing ? t('live.preparing', sound.preparing) : ''}
+            : wantSound && sound.preparing ? t(plain ? 'simple.drive.preparing' : 'live.preparing', sound.preparing) : ''}
         </p>
 
-        <canvas ref={charts} className={`live-charts${turbo ? ' five' : ''}`} role="img" aria-label={t('live.charts.label')} />
+        {!plain && <canvas ref={charts} className={`live-charts${turbo ? ' five' : ''}`} role="img" aria-label={t('live.charts.label')} />}
       </div>
-      <p id="live-keys" className="hint live-keys">{t('live.keys')}</p>
-      <p className="hint live-touch">{t('live.touch')}</p>
+      <p id="live-keys" className="hint live-keys">{t(plain ? 'simple.drive.keys' : 'live.keys')}</p>
+      <p className="hint live-touch">{t(plain ? 'simple.drive.touch' : 'live.touch')}</p>
     </section>
   );
 }
