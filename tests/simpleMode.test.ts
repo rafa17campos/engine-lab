@@ -58,6 +58,14 @@ describe('the cards and their experiments', () => {
     }
   });
 
+  it('let the engine speed go as far with the ECU off as with it on, or further', () => {
+    const top = (id: string, on: boolean) => controlRange(engine(id, (e) => { e.ecu!.enabled = on; })).rpm[1];
+    // Past a piston speed of 20 m/s, where the range of an engine that never had one ends.
+    expect(top('mazda_skyactiv_20', false)).toBe(7500);
+    expect(top('cosworth_ca2006', false)).toBe(20000);
+    for (const { id } of SIMPLE_ENGINES) expect(top(id, false), id).toBeGreaterThanOrEqual(top(id, true));
+  });
+
   it('change the engine, or where it runs', () => {
     for (const { id } of SIMPLE_ENGINES) for (const x of EXPERIMENTS[id]) {
       const s = originalEngine(id);

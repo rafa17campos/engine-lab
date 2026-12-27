@@ -1,4 +1,4 @@
-import { topRpm } from '../../core/config';
+import { rangeEnd } from '../../core/config';
 import type { UiState } from '../params';
 
 /** The engines of the simple mode's cards, in order: from the plainest to the wildest. */
@@ -18,7 +18,7 @@ export const RPM_STEP = 100, PEDAL_STEP = 0.01;
 export function controlRange(s: UiState): { rpm: [number, number]; pedal: [number, number] } {
   const e = SIMPLE_ENGINES.find((x) => x.id === s.presetId);
   const { rpm, throttle } = s.config.operating;
-  const top = Math.floor(topRpm(s.config) / RPM_STEP) * RPM_STEP;
+  const top = Math.floor(rangeEnd(s.config) / RPM_STEP) * RPM_STEP;
   return {
     rpm: [Math.min(e?.minRpm ?? 1000, rpm), Math.max(top, rpm)],
     pedal: [Math.min(e?.minPedal ?? 0, throttle), 1],
