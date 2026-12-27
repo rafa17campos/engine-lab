@@ -16,7 +16,7 @@ const lapTime = (sec: number) => { const m = Math.floor(sec / 60); const r = sec
 const bestLap = (r: RoadResult) => { const laps = r.phases.length > 1 ? r.phases.slice(1) : r.phases; return Math.min(...laps.map((p) => p.time)); };
 /** A duration as m:ss. */
 const minSec = (sec: number) => { const r = Math.round(sec); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`; };
-import { mapFor, mapInHand, saveMap } from './mapCache';
+import { mapFor, mapInHand, type MapStatus, mapStatus, saveMap } from './mapCache';
 import { RoadSound } from './roadSound';
 import { EngineSound, SoundPoint } from './sound';
 import { keptSoundPoints, makeSoundPoints } from './live/soundPoints';
@@ -26,8 +26,6 @@ import { Intro } from './intro';
 import { LearnProgress } from './progress';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)';
-
-type MapStatus = 'checking' | 'none' | 'ready' | 'stale' | 'learning';
 
 /**
  * Route, vehicle, learned map and result live in the app, so they survive switching tabs. `use`: what for.
@@ -42,6 +40,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   const [checked, setChecked] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; startedAt: number } | null>(null);
   const [learnError, setLearnError] = useState<string | null>(null);
+  /** The engine being learned, which may no longer be the one on screen. */
+  const [learner, setLearner] = useState<string | null>(null);
   const [result, setResult] = useState<{ results: Record<ShiftStrategy, RoadResult>; seconds: number; route: RouteSpec } | null>(null);
   const [strategy, setStrategy] = useState<ShiftStrategy>('driver');
   const key = useMemo(() => mapKey(config), [config]);
@@ -65,8 +65,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
     return () => { live = false; };
   }, [key, use === 'nothing']); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const learning = sim.learn.busy;
-  const status: MapStatus = learning ? 'learning' : map?.key === key ? 'ready' : checked !== key ? 'checking' : map ? 'stale' : 'none';
+  const learning = sim.learn.busy ? learner : null;
+  const status: MapStatus = mapStatus(map, key, checked === key, learning);
 
   const learn = () => {
     const c = config;
@@ -78,6 +78,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
     const startedAt = performance.now();
     const update = () => setProgress({ done: work.reduce((a, w) => a + w, 0), total, startedAt });
     setLearnError(null);
+    setLearner(key);
     update();
     sim.learn.run(
       jobs.map((job) => ({ kind: 'mapJob' as const, config: c, job })),
@@ -117,7 +118,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
+  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, checked: checked === key, learning, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
 }
 
 type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; total: number } | { status: 'playing'; time: number; duration: number };
@@ -321,13 +322,13 @@ export function RoadTab({ road, config }: { road: ReturnType<typeof useRoad>; co
         <div>
           <strong>{t(`road.map.${status}`)}</strong>
           {status === 'ready' && map && <span className="hint"> · {t('road.map.readySub', { seconds: num(map.computeSeconds, 0) })}</span>}
-          {progress && <LearnProgress {...progress} />}
+          {progress && <LearnProgress {...progress} label={status === 'ready' ? t('road.map.learningOther') : undefined} />}
           <div className="hint">{t('road.map.explain')}</div>
         </div>
-        {status === 'learning'
-          ? <button onClick={road.cancelLearn}>■ {t('road.map.cancel')}</button>
+        {road.learning !== null
+          ? <button onClick={road.cancelLearn}>■ {t(status === 'learning' ? 'road.map.cancel' : 'road.map.cancelOther')}</button>
           : status !== 'ready' && status !== 'checking' && <button className="primary" onClick={road.learn}>{t('road.map.learn')}</button>}
-        {status === 'ready' && <button onClick={road.learn}>{t('road.map.relearn')}</button>}
+        {status === 'ready' && road.learning === null && <button onClick={road.learn}>{t('road.map.relearn')}</button>}
         {road.learnError && <span className="warn-text">⚠ {road.learnError}</span>}
       </div>
 
@@ -348,7 +349,7 @@ export function RoadTab({ road, config }: { road: ReturnType<typeof useRoad>; co
               ? <Tile label={t('road.circuit.best')} value={lapTime(bestLap(r))} sub={t('road.circuit.bestSub', { kmh: num(Math.max(...r.samples.map((p) => p.v)) * 3.6, 0) })} />
               : <Tile label={t('road.follow')} value={r.timeShort < 1 ? '✓' : `${num(r.timeShort, 0)} s`} sub={r.timeShort < 1 ? t('road.followOk') : t('road.followShort', { kmh: num(r.maxShort * 3.6, 0) })} />}
           </div>
-          {status === 'stale' && <p className="hint">{t('road.staleMap')}</p>}
+          {(status === 'stale' || status === 'learningOther') && <p className="hint">{t('road.staleMap')}</p>}
 
           <h3 className="section-title">{t('road.strategy.title')}</h3>
           <p className="hint">{t('road.strategy.help')}</p>

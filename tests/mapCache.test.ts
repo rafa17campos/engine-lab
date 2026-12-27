@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloneConfig, type EngineConfig } from '../src/core/config';
 import { type EngineMap, mapKey, mapRpms } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
-import { mapFor, mapInHand, saveMap } from '../src/ui/mapCache';
+import { mapFor, mapInHand, mapStatus, saveMap } from '../src/ui/mapCache';
 
 const map = (e: EngineConfig, rpms = mapRpms(e)) => ({ key: mapKey(e), rpms, points: [] }) as unknown as EngineMap;
 
@@ -27,6 +27,18 @@ describe('learned maps kept', () => {
     saveMap(map(e));
     expect((await mapFor(e))?.rpms).toEqual(mapRpms(e));
     expect(await mapFor(PRESETS.mazda_skyactiv_20)).toBeNull();
+  });
+
+  it('tells the learning of this engine from that of another', () => {
+    const own = { key: 'this' }, other = { key: 'another' };
+    // Being learned again, with a map in hand or not.
+    for (const map of [null, own, other]) expect(mapStatus(map, 'this', true, 'this')).toBe('learning');
+    // Another one's does not take its map away, nor the search for it.
+    expect(mapStatus(own, 'this', true, 'another')).toBe('ready');
+    expect(mapStatus(null, 'this', false, 'another')).toBe('checking');
+    for (const map of [null, other]) expect(mapStatus(map, 'this', true, 'another')).toBe('learningOther');
+    expect(mapStatus(null, 'this', true, null)).toBe('none');
+    expect(mapStatus(other, 'this', true, null)).toBe('stale');
   });
 
   it('has in hand the map just learned, unless the engine on screen has its own', () => {

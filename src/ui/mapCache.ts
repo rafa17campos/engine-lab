@@ -73,6 +73,18 @@ export async function mapFor(e: EngineConfig): Promise<EngineMap | null> {
   return m && mapFits(e, m) ? m : null;
 }
 
+/** How things stand for an engine and its map, by its key. */
+export type MapStatus = 'ready' | 'checking' | 'none' | 'learning' | 'learningOther' | 'stale';
+
+/** `checked`: a map of this engine has been looked for; `learning`: the engine being learned, if any. */
+export function mapStatus(map: { key: string } | null, key: string, checked: boolean, learning: string | null): MapStatus {
+  if (learning === key) return 'learning';
+  if (map?.key === key) return 'ready';
+  if (!checked) return 'checking';
+  if (learning !== null) return 'learningOther';
+  return map ? 'stale' : 'none';
+}
+
 /**
  * Which map stays in hand when one has been learned: the new one, unless another engine (`key`) is on
  * screen by then with its own in hand. The one learned is kept anyway, for when its engine is back.

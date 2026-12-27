@@ -188,6 +188,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
   const { t } = useTranslation();
   const map = road.status === 'ready' ? road.map : null;
   const view: DriveView = drive.view ?? (road.status === 'ready' || road.status === 'checking' ? 'live' : 'full');
+  const learning = road.status === 'learning' || road.status === 'learningOther';
   const learn = () => { drive.setView('live'); road.learn(); };
   const liveSound = useLiveSound(road.soundPool, config, view === 'live' ? map : null);
   return (
@@ -201,18 +202,18 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
         <span className="hint">{t(`live.views.${view}Help`)}</span>
       </div>
       {view === 'full' && !map && road.status !== 'checking' && (
-        <p className="hint">{road.status === 'learning' ? t('live.noMap.learning') : <>{t('live.noMap.short')} <button className="link small" onClick={learn}>{t('live.noMap.learn')}</button></>}</p>
+        <p className="hint">{learning ? t(`road.map.${road.status}`) : <>{t('live.noMap.short')} <button className="link small" onClick={learn}>{t('live.noMap.learn')}</button></>}</p>
       )}
       {view === 'live' && road.status === 'checking' && <p className="hint" role="status">{t('live.noMap.checking')}</p>}
       {view === 'live' && !map && road.status !== 'checking' && (
         <div className={`learn-box ${road.status}`}>
           <div>
-            <strong>{t(road.status === 'learning' ? 'live.noMap.learning' : 'live.noMap.title')}</strong>
-            {road.status === 'learning' && road.progress && <LearnProgress {...road.progress} />}
+            <strong>{t(learning ? `road.map.${road.status}` : 'live.noMap.title')}</strong>
+            {learning && road.progress && <LearnProgress {...road.progress} />}
             <div className="hint">{t('live.noMap.text')}</div>
           </div>
-          {road.status === 'learning'
-            ? <button onClick={road.cancelLearn}>■ {t('live.noMap.cancel')}</button>
+          {learning
+            ? <button onClick={road.cancelLearn}>■ {t(road.status === 'learning' ? 'road.map.cancel' : 'road.map.cancelOther')}</button>
             : <button className="primary" onClick={learn}>{t('live.noMap.learn')}</button>}
           <button onClick={() => drive.setView('full')}>{t('live.noMap.full')}</button>
           {road.learnError && <span className="warn-text">⚠ {road.learnError}</span>}

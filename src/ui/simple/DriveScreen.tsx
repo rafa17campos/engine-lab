@@ -34,7 +34,7 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
   useEffect(() => { window.scrollTo(0, 0); title.current?.focus({ preventScroll: true }); }, []);
   const [asked, setAsked] = useState(false);
   const experiment = simple.experiment ? simple.state.applied!.id : null;
-  const status = driveStatus({ map: road.map, key: road.mapKeyNow, checked: road.status !== 'checking', learning: road.status === 'learning', ui, wheel, experiment, own: simple.own });
+  const status = driveStatus({ map: road.map, key: road.mapKeyNow, checked: road.checked, learning: road.learning, ui, wheel, experiment, own: simple.own });
   const map = status === 'ready' ? road.map : null;
   const sound = useLiveSound(road.soundPool, config, map);
   const x = experiment ? EXPERIMENTS[ui.presetId]?.find((e) => e.id === experiment) : undefined;
@@ -48,13 +48,13 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
       <p className="note">{t('simple.drive.quick')}</p>
       {map ? <LivePanel plain engine={config} map={map} vehicle={vehicle} sound={sound} presetId={ui.presetId} onAudible={onAudible} />
         : status === 'checking' ? <p className="simple-learn" role="status"><Spinner /> {t('simple.drive.checking')}</p>
-        : status === 'learning' ? (
+        : status === 'learning' || status === 'learningOther' ? (
           <section className="simple-learn card">
-            <h3>{t('simple.drive.learning')}</h3>
+            <h3>{t(`simple.drive.${status}`)}</h3>
             {road.progress && <LearnProgress {...road.progress} />}
-            <p>{t('simple.drive.meanwhile')}</p>
+            <p>{t(status === 'learning' ? 'simple.drive.meanwhile' : 'simple.drive.learningOtherText')}</p>
             <div className="simple-actions">
-              <PassingButton then={title} onClick={road.cancelLearn}>{t('simple.stop')}</PassingButton>
+              <PassingButton then={title} onClick={road.cancelLearn}>{t(status === 'learning' ? 'simple.stop' : 'simple.drive.stopOther')}</PassingButton>
               {change && wheel === 'asIs' && without}
             </div>
           </section>
