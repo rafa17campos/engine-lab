@@ -296,7 +296,7 @@ export function roadSpeed(v: Vehicle, rpm: number, gear = v.gear): number {
 }
 
 /** Road load (rolling + air) at a car speed, N. */
-function roadForce(v: Vehicle, u: number, rhoAir: number): number {
+export function roadForce(v: Vehicle, u: number, rhoAir: number): number {
   return v.mass * DRIVE.gravity * v.rollingResistance + 0.5 * rhoAir * v.dragArea * u * u;
 }
 
@@ -386,7 +386,7 @@ export function optimalShifts(e: EngineConfig, v: Vehicle): ShiftPlan {
 }
 
 /** The clutch's capacity: a margin over a peak torque estimated from displacement. */
-function clutchCapacity(e: EngineConfig): number {
+export function clutchCapacity(e: EngineConfig): number {
   const vd = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke * e.cylinders.count;
   const charged = !!e.turbo?.enabled || !!FUELS[e.fuel.id].compressionIgnition;
   const bmep = charged ? 22e5 : 13e5;
