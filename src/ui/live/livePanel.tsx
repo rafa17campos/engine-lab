@@ -18,6 +18,8 @@ import type { LiveSoundSource } from './soundPoints';
 
 /** How fast a key moves a pedal and a finger's pedal follows the finger, full travels per second. */
 const KEY_PRESS = 4, KEY_LIFT = 8, FINGER = 20;
+/** How far the arrows, and Page Up and Down, move a pedal that has the focus. */
+const NUDGE = 0.1, NUDGE_FAR = 0.3;
 /** The figures on the page are written this often, s: read, not watched. */
 const FIGURES = 0.1;
 /** With reduced motion the charts step on instead of rolling, s. */
@@ -68,8 +70,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const state = useRef<LiveState>(startLive(model));
   const colors = useRef<ScreenColors | null>(null);
   const history = useMemo(() => new History(), []);
-  /** What each pedal is asked for: by a finger (0 to 1) or the keys held; and where it is. */
-  const pedals = useRef({ gas: 0, brake: 0, finger: {} as Partial<Record<Pedal, { id: number; at: number }>>, keys: new Set<string>() });
+  /** What each pedal is asked for: by a finger (0 to 1), the keys held, or where it was `left` from its own slider; and where it is. */
+  const pedals = useRef({ gas: 0, brake: 0, finger: {} as Partial<Record<Pedal, { id: number; at: number }>>, keys: new Set<string>(), left: { gas: 0, brake: 0 } });
   const audio = useRef<LiveAudio | null>(null);
   /** Elements written to directly, by name. */
   const out = useRef<Record<string, HTMLElement | null>>({});
@@ -124,9 +126,12 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     for (const k of ['gas', 'brake'] as const) { const bar = out.current[`${k}Bar`]; if (bar) bar.style.transform = `scaleY(${pedals.current[k].toFixed(3)})`; }
   }, [model, strips, history]);
 
+  /** The pedals set from their sliders come up as soon as they are driven in any other way. */
+  const letGo = () => { pedals.current.left = { gas: 0, brake: 0 }; };
   const release = () => {
     pedals.current.keys.clear();
     pedals.current.finger = {};
+    letGo();
     pedals.current.gas = pedals.current.brake = 0;
   };
   const pause = useCallback(() => {
@@ -198,7 +203,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
       const p = pedals.current;
       for (const k of ['gas', 'brake'] as const) {
         const finger = p.finger[k];
-        const goal = finger ? finger.at : keyed(p.keys, k);
+        const goal = finger ? finger.at : Math.max(keyed(p.keys, k), p.left[k]);
         const rate = finger ? FINGER : goal > p[k] ? KEY_PRESS : KEY_LIFT;
         p[k] += Math.min(Math.max(goal - p[k], -rate * dt), rate * dt);
       }
@@ -222,13 +227,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
   /** From the click, the key or the finger itself: browsers let sound start nowhere else. */
   const openSound = () => { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); };
-  const start = (scroll = true) => {
+  const start = (scroll = true, focus: HTMLElement | null = stage.current) => {
     // A mass still being typed makes another car, and that a new start: first, not once under way.
     finishTyping();
     if (wantSound) openSound();
     setStarted(true);
     setRunning(true);
-    stage.current?.focus({ preventScroll: true });
+    focus?.focus({ preventScroll: true });
     if (scroll && matchMedia('(max-width: 900px)').matches) stage.current?.scrollIntoView({ block: 'start' });
   };
   const toggleSound = () => {
@@ -254,10 +259,12 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     const code = e.code;
     if (!running) {
       if (code === 'KeyP' || (el === stage.current && (code === 'Enter' || code === 'Space'))) { e.preventDefault(); start(); }
+      // Someone who knows nothing of the panel tries the accelerator: it goes.
+      else if (plain && el === stage.current && GAS.has(code) && !e.repeat) { e.preventDefault(); start(); pedals.current.keys.add(code); }
       return;
     }
     let mine = true;
-    if (GAS.has(code) || BRAKE.has(code) || /^(Digit|Numpad)[1-9]$/.test(code)) pedals.current.keys.add(code);
+    if (GAS.has(code) || BRAKE.has(code) || /^(Digit|Numpad)[1-9]$/.test(code)) { letGo(); pedals.current.keys.add(code); }
     else if (plain && (UP.has(code) || DOWN.has(code) || code === 'KeyN' || code === 'KeyM')) mine = false;
     else if (e.repeat && (UP.has(code) || DOWN.has(code))) { /* one change per press */ }
     else if (UP.has(code)) gear('up');
@@ -273,11 +280,24 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const onKeyUp = (e: React.KeyboardEvent) => { pedals.current.keys.delete(e.code); };
   const onBlur = (e: React.FocusEvent) => { if (running && !stage.current?.contains(e.relatedTarget as Node | null)) pause(); };
 
+  /** A pedal with the focus is a slider: its keys move it and leave it there, and do not reach the panel's. */
+  const nudge = (k: Pedal) => (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const at = pedals.current.left[k];
+    const to = ({ ArrowUp: at + NUDGE, ArrowRight: at + NUDGE, ArrowDown: at - NUDGE, ArrowLeft: at - NUDGE, PageUp: at + NUDGE_FAR, PageDown: at - NUDGE_FAR, Home: 0, End: 1, Space: at } as Record<string, number>)[e.code];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!running && to > 0) start(false, e.currentTarget);
+    pedals.current.left[k] = Math.min(Math.max(Math.round(to * 100) / 100, 0), 1);
+  };
+
   // ---- pedals under a finger (or the mouse): how far up the pad sets how far down the pedal goes
   const press = (k: Pedal) => (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.type === 'pointerdown') {
       // Not moving the page: the pedal would slip from under the finger.
       if (!running) start(false);
+      letGo();
       e.currentTarget.setPointerCapture(e.pointerId);
     } else if (pedals.current.finger[k]?.id !== e.pointerId) return;
     const box = e.currentTarget.getBoundingClientRect();
@@ -297,8 +317,10 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     <div
       ref={put(`${k}Pad`)}
       className={`live-pad ${k}`}
-      role="slider" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}
+      role="slider" tabIndex={0} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}
       aria-label={t(`live.${k}Label`)}
+      // With the mouse the focus stays on the panel, and with it the panel's keys.
+      onKeyDown={nudge(k)} onMouseDown={(e) => e.preventDefault()}
       onPointerDown={press(k)} onPointerMove={press(k)} onPointerUp={lift(k)} onPointerCancel={lift(k)} onLostPointerCapture={lift(k)}
       onContextMenu={(e) => e.preventDefault()}
     >

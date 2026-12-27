@@ -1427,7 +1427,7 @@ const en = {
       dropChange: 'Drive it without the change',
       turns: 'turns/min',
       preparing: 'Getting the sound ready: {{done}} of {{total}}. You can drive meanwhile.',
-      keys: 'With the keyboard: ↑ accelerates, ↓ brakes, P pauses. With the mouse, hold a pedal down: the higher up, the further it goes. The gears change by themselves.',
+      keys: 'With the keyboard: press “Drive” first; then ↑ accelerates, ↓ brakes and P pauses. With the mouse, hold a pedal down: the higher up, the further it goes. The gears change by themselves.',
       touch: 'Put a finger on a pedal and hold it: the higher up, the further it goes. The gears change by themselves.',
     },
     controls: {
@@ -2996,7 +2996,7 @@ const es: typeof en = {
       dropChange: 'Conducirlo sin el cambio',
       turns: 'vueltas/min',
       preparing: 'Preparando el sonido: {{done}} de {{total}}. Mientras tanto puedes conducir.',
-      keys: 'Con el teclado: ↑ acelera, ↓ frena y P hace una pausa. Con el ratón, mantén apretado un pedal: cuanto más arriba, más a fondo. Las marchas cambian solas.',
+      keys: 'Con el teclado: pulsa antes «Conducir»; luego ↑ acelera, ↓ frena y P hace una pausa. Con el ratón, mantén apretado un pedal: cuanto más arriba, más a fondo. Las marchas cambian solas.',
       touch: 'Pon un dedo en un pedal y no lo levantes: cuanto más arriba, más a fondo. Las marchas cambian solas.',
     },
     controls: {
