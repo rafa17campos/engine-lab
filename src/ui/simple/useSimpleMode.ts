@@ -4,8 +4,7 @@ import type { Loaded, UiState } from '../params';
 import { readStored, store } from '../storage';
 import { useBackButton } from './backButton';
 import type { Wheel } from './drive';
-import { EXPERIMENTS, experimentAfter } from './experiments';
-import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
+import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, runExperiment as putOn, type SimpleState, type Start, sync, toComplete, undoExperiment as takeOffExperiment, undoRemove as putBack, whileComplete } from './simpleState';
 
 const MODE_STORAGE = 'engine-lab-mode';
 const STATE_STORAGE = 'engine-lab-simple';
@@ -92,19 +91,9 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     setRemoved(null);
   }, [setUi, state, removed, ui]);
 
-  const runExperiment = useCallback((id: string) => {
-    const x = EXPERIMENTS[ui.presetId].find((e) => e.id === id)!;
-    setSaved({ ...state, applied: { id, from: state.applied?.from ?? ui.config.operating } });
-    setUi(experimentAfter(ui.presetId, x));
-  }, [setUi, state, ui]);
-  /** Takes the experiment's change off and goes back to where the engine was running. */
-  const undoExperiment = useCallback(() => {
-    if (!state.applied) return;
-    const s = originalEngine(ui.presetId);
-    s.config.operating = { ...state.applied.from };
-    setSaved({ ...state, applied: null });
-    setUi(s);
-  }, [setUi, state, ui.presetId]);
+  const put = (x: { state: SimpleState; ui: Loaded } | null) => { if (x) { setSaved(x.state); setUi(x.ui); } };
+  const runExperiment = (id: string) => put(putOn(state, ui, id));
+  const undoExperiment = () => put(takeOffExperiment(state, ui));
 
   return { on, show, title, wheel, drive, fromComplete, state, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
 }

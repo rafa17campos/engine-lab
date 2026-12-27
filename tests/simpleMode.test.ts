@@ -11,7 +11,7 @@ import { controlRange, FLAT_OUT, SIMPLE_ENGINES } from '../src/ui/simple/engines
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, type SimpleState, startsSimple, sync, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
+import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, runExperiment, type SimpleState, startsSimple, sync, toComplete, track, undoExperiment, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
@@ -482,7 +482,8 @@ describe('two tabs open at once', () => {
         remove: (mm: number) => act(() => { const x = removeOwn(notes, notes.own.find((o) => Math.round(o.engine.config.cylinders.bore * 1000) === mm)!.id)!; gone = x.removed; notes = x.state; if (gone.instead) ui = gone.instead; }),
         undo: () => act(() => { const x = undoRemove(notes, gone!, ui); notes = x.state; ui = x.ui; }),
         /** An experiment on the preset loaded. */
-        run: (id: string) => act(() => { notes = { ...notes, applied: { id, from: ui.config.operating } }; ui = experimentAfter(ui.presetId, EXPERIMENTS[ui.presetId].find((e) => e.id === id)!); }),
+        run: (id: string) => act(() => { const x = runExperiment(notes, ui, id); notes = x.state; ui = x.ui; }),
+        undoRun: () => act(() => { const x = undoExperiment(notes, ui); if (x) { notes = x.state; ui = x.ui; } }),
         experiment: () => experimentStatus(ui, notes.applied),
         list: () => bores(notes.own),
         ui: () => ui,
@@ -502,6 +503,30 @@ describe('two tabs open at once', () => {
       if (i > 5) throw new Error('they never stop writing');
     }
   };
+
+  it('goes back to where the engine was before the first of several experiments', () => {
+    const b = browser(), tab = b.tab(originalEngine('yamaha_sr500'));
+    tab.undoRun();
+    expect(tab.ui()).toEqual(originalEngine('yamaha_sr500'));
+    tab.move(4300);
+    const was = JSON.stringify(tab.ui().config);
+    tab.run('compression');
+    tab.run('altitude');
+    expect(tab.experiment()).toBe('here');
+    // Moved, its change is still on, and so is the point to go back to.
+    tab.move(2500);
+    expect(tab.experiment()).toBe('moved');
+    tab.undoRun();
+    expect(JSON.stringify(tab.ui().config)).toBe(was);
+    expect(tab.experiment()).toBeNull();
+    expect(tab.list()).toEqual([]);
+    // One that only moves the engine is over once it is moved again: from there, the next.
+    tab.run('rev');
+    tab.move(3300);
+    tab.run('premium');
+    tab.undoRun();
+    expect(tab.ui().config.operating.rpm).toBe(3300);
+  });
 
   it('a tab with an empty list does not erase the engine saved in another', () => {
     for (const told of [false, true]) {

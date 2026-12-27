@@ -89,6 +89,20 @@ export function experimentStatus(ui: UiState, applied: SimpleState['applied']): 
   return x.change ? 'moved' : null;
 }
 
+/** An experiment put on, whatever other one was: the point to go back to is the one before the first. */
+export function runExperiment(state: SimpleState, ui: Loaded, id: string): { state: SimpleState; ui: Loaded } {
+  const x = EXPERIMENTS[ui.presetId].find((e) => e.id === id)!;
+  return { state: { ...state, applied: { id, from: state.applied?.from ?? ui.config.operating } }, ui: experimentAfter(ui.presetId, x) };
+}
+
+/** Its change taken off, and the engine back to where it was running; null with none on. */
+export function undoExperiment(state: SimpleState, ui: Loaded): { state: SimpleState; ui: Loaded } | null {
+  if (!state.applied) return null;
+  const before = originalEngine(ui.presetId);
+  before.config.operating = { ...state.applied.from };
+  return { state: { ...state, applied: null }, ui: before };
+}
+
 /** An engine that is none of the cards as it comes, nor one with an experiment on. */
 export const isOwn = (ui: UiState, applied: SimpleState['applied']) => !isCard(ui) || !(isStock(ui) || experimentStatus(ui, applied));
 
