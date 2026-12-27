@@ -181,11 +181,13 @@ export function App() {
 
   // ---- animation
   const [playing, setPlaying] = useState(true);
+  // Driving in real time stops it: each of its frames draws the whole app again.
+  const [driving, setDriving] = useState(false);
   const [speed, setSpeed] = useState(90); // crank degrees per second
   const [index, setIndex] = useState(0);
   const angle = useRef(0);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || driving) return;
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -196,7 +198,7 @@ export function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed]);
+  }, [playing, driving, speed]);
 
   const pickIndex = useCallback((i: number) => {
     setPlaying(false);
@@ -685,7 +687,7 @@ export function App() {
                   )}
                   {tab === 'road' && <RoadTab road={road} config={config} />}
                   {tab === 'doctor' && <DoctorTab doctor={doctor} repair={repair} config={config} onRepair={applyRepair} stale={!!doctor.data && configKey(doctor.data.config) !== configKey(config)} />}
-                  {tab === 'drive' && <DriveTab drive={drive} config={config} road={road} presetId={ui.presetId} sound={sound} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
+                  {tab === 'drive' && <DriveTab drive={drive} config={config} road={road} presetId={ui.presetId} sound={sound} onDriving={setDriving} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
                   {tab === 'ladder' && <LadderTab result={r} ladder={out!.ladder} />}
                   {tab === 'dyno' && (
                     <DynoTab

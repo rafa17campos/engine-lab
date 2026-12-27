@@ -1,5 +1,6 @@
 /** The rev counter and the rolling charts, drawn on canvases every frame, away from React. */
 import { num } from '../format';
+import { HISTORY, History, Kind } from './history';
 
 export interface ScreenColors { text: string; soft: string; grid: string; line: string; second: string; alert: string; surface: string; track: string }
 
@@ -61,37 +62,7 @@ export function drawDial(canvas: HTMLCanvasElement, c: ScreenColors, rpm: number
   ctx.stroke();
 }
 
-/** Seconds the charts show, and how often a point is kept, s. */
-export const HISTORY = 10;
-const EVERY = 1 / 50;
-
-/** The last seconds of each figure, in rings of fixed length. */
-export class History {
-  private readonly size = Math.ceil(HISTORY / EVERY) + 2;
-  readonly t = new Float64Array(this.size);
-  readonly values: Float32Array[];
-  private head = 0;
-  count = 0;
-
-  constructor(kinds: number) {
-    this.values = Array.from({ length: kinds }, () => new Float32Array(this.size));
-  }
-
-  clear() { this.count = 0; }
-
-  push(t: number, ...v: number[]) {
-    if (this.count && t - this.t[this.head] < EVERY) return;
-    this.head = (this.head + 1) % this.size;
-    this.t[this.head] = t;
-    v.forEach((x, k) => { this.values[k][this.head] = x; });
-    this.count = Math.min(this.count + 1, this.size);
-  }
-
-  /** Index of the i-th point back from the newest. */
-  back(i: number): number { return (this.head - i + this.size) % this.size; }
-}
-
-export interface Strip { label: string; unit: string; lines: { kind: number; color: 'line' | 'second' }[]; lo: number; hi: number; digits: number }
+export interface Strip { label: string; unit: string; lines: { kind: Kind; color: 'line' | 'second' }[]; lo: number; hi: number; digits: number }
 
 /** One strip per figure under each other, the newest at the right edge. */
 export function drawStrips(canvas: HTMLCanvasElement, c: ScreenColors, history: History, now: number, strips: Strip[]) {

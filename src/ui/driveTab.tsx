@@ -12,6 +12,7 @@ import { LearnProgress } from './progress';
 import type { useRoad } from './roadTab';
 import { LivePanel } from './live/livePanel';
 import { useLiveSound } from './live/soundPoints';
+import { NumField } from './numField';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)';
 const DURATIONS = [3, 5, 8, 12, 20];
@@ -132,6 +133,12 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
     setData((d) => (d ? { ...d, done: true, computeSeconds: (performance.now() - d.startedAt) / 1000 } : d));
   };
 
+  /** Live or full; a test being played stays with the full model. */
+  const show = (v: DriveView) => {
+    if (v !== 'full') sound.current?.stopPull();
+    setView(v);
+  };
+
   // Playback with sound; the charts follow the time being heard.
   const [playAt, setPlayAt] = useState<number | null>(null);
   const play = () => {
@@ -155,7 +162,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
     return () => cancelAnimationFrame(raf);
   }, [playing]);
 
-  return { view, setView, vehicle, setVehicle, shift, setShift, duration, setDuration, pedal, setPedal, startRpm, setStartRpm, data, run, stop, busy: sim.drive.busy || sim.prep.busy, play, playAt };
+  return { view, setView: show, vehicle, setVehicle, shift, setShift, duration, setDuration, pedal, setPedal, startRpm, setStartRpm, data, run, stop, busy: sim.drive.busy || sim.prep.busy, play, playAt };
 }
 
 /** Index of the cycle running at time t. */
@@ -172,7 +179,7 @@ function sampleAt(samples: DriveSample[], t: number): number {
  * Two ways to drive: in real time on the learned map, or a pedal drawn beforehand through the full
  * model. Without a map of this very engine there is no real time until it is learned.
  */
-export function DriveTab({ drive, config, stale, road, presetId, sound }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; road: ReturnType<typeof useRoad>; presetId: string; sound: React.MutableRefObject<EngineSound | null> }) {
+export function DriveTab({ drive, config, stale, road, presetId, sound, onDriving }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; road: ReturnType<typeof useRoad>; presetId: string; sound: React.MutableRefObject<EngineSound | null>; onDriving?: (on: boolean) => void }) {
   const { t } = useTranslation();
   const map = road.status === 'ready' ? road.map : null;
   const view: DriveView = drive.view ?? (road.status === 'ready' || road.status === 'checking' ? 'live' : 'full');
@@ -208,7 +215,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound }: { driv
       )}
       {view === 'live' && map && (
         <>
-          <LivePanel engine={config} map={map} vehicle={drive.vehicle} sound={liveSound} presetId={presetId} onAudible={(on) => sound.current?.hush(on)} />
+          <LivePanel engine={config} map={map} vehicle={drive.vehicle} sound={liveSound} presetId={presetId} onAudible={(on) => sound.current?.hush(on)} onRunning={onDriving} />
           <details className="drive-more">
             <summary>{t('live.vehicle')}</summary>
             <VehicleFields vehicle={drive.vehicle} onChange={drive.setVehicle} mass />
@@ -224,7 +231,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound }: { driv
 function VehicleFields({ vehicle: v, onChange, mass }: { vehicle: Vehicle; onChange: (v: Vehicle) => void; mass?: boolean }) {
   const { t } = useTranslation();
   const field = (key: 'mass' | 'engineInertia' | 'dragArea' | 'wheelRadius', label: string, unit: string, min: number, max: number, step: number) => (
-    <label>{t(label)} <input type="number" className="num-input" min={min} max={max} step={step} value={v[key]} onChange={(e) => Number(e.target.value) > 0 && onChange({ ...v, [key]: Number(e.target.value) })} /> {unit}</label>
+    <NumField label={t(label)} value={v[key]} min={min} max={max} step={step} unit={unit} onChange={(x) => onChange({ ...v, [key]: x })} />
   );
   return (
     <>
@@ -395,10 +402,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
                 {v.gears.map((g, i) => <option key={i} value={i}>{t('drive.gearN', { n: i + 1, ratio: num(g, 1), kmh: num(((1000 * Math.PI) / 30) * v.wheelRadius / g * 3.6, 0) })}</option>)}
               </select>
             </label>
-            <label>
-              {t('drive.mass')}
-              <input type="number" className="num-input" min={50} max={5000} step={10} value={v.mass} onChange={(e) => Number(e.target.value) > 0 && set({ mass: Number(e.target.value) })} /> kg
-            </label>
+            <NumField label={t('drive.mass')} value={v.mass} min={50} max={5000} step={10} unit="kg" onChange={(x) => set({ mass: x })} />
             <label>
               {t('drive.startRpm')}
               <input type="number" className="num-input" min={800} max={20000} step={100} value={drive.startRpm} onChange={(e) => Number(e.target.value) >= 800 && drive.setStartRpm(Number(e.target.value))} /> rpm

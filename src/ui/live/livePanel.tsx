@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EngineConfig } from '../../core/config';
-import type { Vehicle } from '../../core/drive';
-import type { EngineMap } from '../../core/engineMap';
-import { advanceLive, askGear, liveModel, LiveState, startLive } from '../../core/liveDrive';
-import { performanceSheet } from '../../core/performance';
+import { defaultVehicle, Vehicle } from '../../core/drive';
+import { EngineMap, mapKey } from '../../core/engineMap';
+import { PRESETS } from '../../core/engines/presets';
+import { advanceLive, askGear, liveModel, LiveState, startLive, topSpeed } from '../../core/liveDrive';
 import { FUELS } from '../../core/thermo/fuels';
 import { num } from '../format';
 import { mapHash } from '../mapCache';
 import { LiveAudio } from './liveAudio';
-import { drawDial, drawStrips, History, screenColors, ScreenColors, Strip } from './liveScreen';
+import { History, Kind } from './history';
+import { drawDial, drawStrips, screenColors, ScreenColors, Strip } from './liveScreen';
 import { liveVoice } from './liveSynth';
 import measured from './precision.json';
 import type { LiveSoundSource } from './soundPoints';
@@ -35,6 +36,8 @@ export interface LivePanelProps {
   presetId?: string;
   /** Told when the panel starts and stops being heard, so that nothing else sounds with it. */
   onAudible?: (on: boolean) => void;
+  /** Told when the car starts and stops moving on, so that the page can rest what else it draws. */
+  onRunning?: (on: boolean) => void;
 }
 
 /**
@@ -42,7 +45,7 @@ export interface LivePanelProps {
  * sound on the learned map (core/liveDrive.ts). Self-contained: it holds the car's state and stops
  * by itself when it loses the focus, the page is hidden or it goes off the page.
  */
-export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: LivePanelProps) {
+export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, onRunning }: LivePanelProps) {
   const { t } = useTranslation();
   const vehicleKey = JSON.stringify(vehicle);
   const model = useMemo(() => liveModel(engine, map, vehicle), [map, vehicleKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -53,7 +56,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   const [started, setStarted] = useState(false);
   const [automatic, setAutomatic] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
-  /** Why there is no live sound on this device, once known. */
+  /** Why there is no live sound, once known; asking for it again tries again. */
   const [mute, setMute] = useState<'tooSlow' | 'noSound' | null>(LiveAudio.supported ? null : 'noSound');
 
   const stage = useRef<HTMLDivElement>(null);
@@ -61,8 +64,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   const charts = useRef<HTMLCanvasElement>(null);
   const state = useRef<LiveState>(startLive(model));
   const colors = useRef<ScreenColors | null>(null);
-  /** Engine speed, road speed, torque, both pedals and boost. */
-  const history = useMemo(() => new History(6), []);
+  const history = useMemo(() => new History(), []);
   /** What each pedal is asked for: by a finger (0 to 1) or the keys held; and where it is. */
   const pedals = useRef({ gas: 0, brake: 0, finger: {} as Partial<Record<Pedal, { id: number; at: number }>>, keys: new Set<string>() });
   const audio = useRef<LiveAudio | null>(null);
@@ -73,12 +75,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   const strips = useMemo<Strip[]>(() => {
     const full = map.points.map((row) => row[row.length - 1]);
     const round = (x: number, by: number) => Math.ceil(x / by) * by;
+    const line = (kind: Kind, color: 'line' | 'second' = 'line') => ({ kind, color });
     return [
-      { label: t('live.charts.rpm'), unit: 'rpm', digits: 0, lo: 0, hi: round(model.revLimit * 1.04, 500), lines: [{ kind: 0, color: 'line' }] },
-      { label: t('live.charts.speed'), unit: 'km/h', digits: 0, lo: 0, hi: Math.max(round(performanceSheet(engine, map, vehicle).topSpeed.speed * 3.6, 20), 100), lines: [{ kind: 1, color: 'line' }] },
-      { label: t('live.charts.torque'), unit: 'N·m', digits: 0, lo: -round(-Math.min(...map.motoring), 10), hi: round(Math.max(...full.map((p) => p.torque)), 10), lines: [{ kind: 2, color: 'line' }] },
-      ...(turbo ? [{ label: t('live.charts.boost'), unit: 'bar', digits: 1, lo: 0, hi: round(Math.max(...full.map((p) => p.boost)) / 1e5, 0.5), lines: [{ kind: 5, color: 'line' as const }] }] : []),
-      { label: t('live.charts.pedals'), unit: '%', digits: 0, lo: 0, hi: 100, lines: [{ kind: 3, color: 'line' }, { kind: 4, color: 'second' }] },
+      { label: t('live.charts.rpm'), unit: 'rpm', digits: 0, lo: 0, hi: round(model.revLimit * 1.04, 500), lines: [line('rpm')] },
+      { label: t('live.charts.speed'), unit: 'km/h', digits: 0, lo: 0, hi: Math.max(round(topSpeed(model) * 3.6, 20), 100), lines: [line('speed')] },
+      { label: t('live.charts.torque'), unit: 'N·m', digits: 0, lo: -round(-Math.min(...map.motoring), 10), hi: round(Math.max(...full.map((p) => p.torque)), 10), lines: [line('torque')] },
+      ...(turbo ? [{ label: t('live.charts.boost'), unit: 'bar', digits: 1, lo: 0, hi: round(Math.max(...full.map((p) => p.boost)) / 1e5, 0.5), lines: [line('boost')] }] : []),
+      { label: t('live.charts.pedals'), unit: '%', digits: 0, lo: 0, hi: 100, lines: [line('gas'), line('brake', 'second')] },
     ];
   }, [model, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -176,6 +179,12 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
   }, [running, wantSound, sound.points]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { audio.current?.close(); onAudible?.(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!running) return;
+    onRunning?.(true);
+    return () => onRunning?.(false);
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- the loop
   useEffect(() => {
     if (!running) return;
@@ -195,7 +204,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
       state.current = s;
       const passed = s.t - before.t;
       if (passed > 0) audio.current?.set(control((s.cutTime - before.cutTime) / passed), Math.min(Math.max(dt, 0.008), 0.05));
-      history.push(s.t, s.rpm, s.speed * 3.6, s.torque, p.gas * 100, p.brake * 100, s.boost / 1e5);
+      history.push(s.t, { rpm: s.rpm, speed: s.speed * 3.6, torque: s.torque, gas: p.gas * 100, brake: p.brake * 100, boost: s.boost / 1e5 });
       const withCharts = !still.current || now - charted > STILL * 1000;
       if (withCharts) charted = now;
       draw(withCharts);
@@ -205,20 +214,23 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
     raf = requestAnimationFrame(tick);
     const hidden = () => { if (document.hidden) pause(); };
     document.addEventListener('visibilitychange', hidden);
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', hidden); figures(); };
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', hidden); figures(); draw(); };
   }, [running, model, history, draw, figures, pause]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** From the click, the key or the finger itself: browsers let sound start nowhere else. */
+  const openSound = () => { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); };
   const start = (scroll = true) => {
-    // The sound has to be opened from the click or the key itself.
-    if (wantSound) { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); }
+    if (wantSound) openSound();
     setStarted(true);
     setRunning(true);
     stage.current?.focus({ preventScroll: true });
     if (scroll && matchMedia('(max-width: 900px)').matches) stage.current?.scrollIntoView({ block: 'start' });
   };
   const toggleSound = () => {
-    if (!soundOn && running) { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); }
-    setSoundOn((on) => !on);
+    const on = !wantSound;
+    if (on && running) openSound();
+    if (on) setMute(null);
+    setSoundOn(on);
   };
 
   // ---- gears
@@ -267,7 +279,11 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
     pedals.current.finger[k] = { id: e.pointerId, at };
     e.preventDefault();
   };
-  const lift = (k: Pedal) => (e: React.PointerEvent) => { if (pedals.current.finger[k]?.id === e.pointerId) delete pedals.current.finger[k]; };
+  const lift = (k: Pedal) => (e: React.PointerEvent) => {
+    // A drive started by a finger coming down gets its sound when it is lifted: only that counts as asking for it.
+    if (e.type === 'pointerup' && running && wantSound) openSound();
+    if (pedals.current.finger[k]?.id === e.pointerId) delete pedals.current.finger[k];
+  };
   /** Buttons keep the focus on the panel: taking it away would stop the car. */
   const hold = (e: React.PointerEvent | React.MouseEvent) => { if (running) e.preventDefault(); };
 
@@ -288,7 +304,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
 
   return (
     <section className="live">
-      <LivePrecision map={map} presetId={presetId} />
+      <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />
+      {!engine.ecu?.enabled && <p className="hint live-no-ecu">{t('live.noEcu', { map: num(map.rpms[map.rpms.length - 1]), end: num(model.revLimit) })}</p>}
       <div
         ref={stage}
         className={`live-stage card${running ? ' running' : ''}`}
@@ -335,7 +352,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible }: 
           </div>
           {running ? <button onClick={pause}>❚❚ {t('live.pause')}</button> : <button onClick={() => start()}>▶ {t(started ? 'live.resume' : 'live.start')}</button>}
           <button onClick={restart}>↺ {t('live.restart')}</button>
-          <button onClick={toggleSound} aria-pressed={soundOn && canSound} disabled={!canSound}>{wantSound ? '🔊' : '🔇'} {t('live.sound')}</button>
+          <button onClick={toggleSound} aria-pressed={wantSound} disabled={!LiveAudio.supported}>{wantSound ? '🔊' : '🔇'} {t('live.sound')}</button>
         </div>
         <p className="live-note hint" role="status">
           {mute ? t(`live.${mute}`)
@@ -361,19 +378,26 @@ function keyed(keys: Set<string>, k: Pedal): number {
   return v;
 }
 
+/** What sets how a vehicle drives, to tell whether it is the one the engine comes with. */
+const driven = ({ gear: _gear, mode: _mode, ...v }: Vehicle) => JSON.stringify(v);
+
 /** Which model is running and how far it is from the full one, measured on this preset. */
-function LivePrecision({ map, presetId }: { map: EngineMap; presetId?: string }) {
+function LivePrecision({ map, vehicle, presetId }: { map: EngineMap; vehicle: Vehicle; presetId?: string }) {
   const { t } = useTranslation();
   const p = presetId ? (measured.presets as Record<string, Measured | undefined>)[presetId] : undefined;
-  const same = p?.map === mapHash(map.key);
-  const version = Number(/^v(\d+):/.exec(map.key)?.[1]);
+  // What does not hold of the figures here: another engine, another map of the same one, another vehicle.
+  const but = useMemo(() => {
+    if (!p || !presetId) return [];
+    const engine = map.key !== mapKey(PRESETS[presetId]) ? 'stock' : p.map !== mapHash(JSON.stringify(map)) ? 'older' : null;
+    return [engine, driven(vehicle) !== driven(defaultVehicle(presetId)) ? 'vehicle' : null].filter((x) => x !== null);
+  }, [map, vehicle, presetId, p]);
   const answers = !!p && map.turbo.length > 0;
   return (
     <details className="live-precision">
       <summary>
         <b>{t('live.model')}</b>{' '}
         {p ? t('live.precision.short', { torque: num(p.torque, 0) }) : t('live.precision.none')}
-        {p && !same && ` ${t(p.physics !== version ? 'live.precision.older' : 'live.precision.stock')}`}
+        {but.map((k) => ` ${t(`live.precision.${k}`)}`)}
       </summary>
       {p && (
         <ul>
@@ -388,4 +412,5 @@ function LivePrecision({ map, presetId }: { map: EngineMap; presetId?: string })
   );
 }
 
-interface Measured { map: string; physics: number; torque: number; torqueFree: number; speed: number[]; time: number[]; response: number[]; fuel: number }
+/** `map` is the hash of the map's whole content (see scripts/live-check.ts). */
+interface Measured { map: string; torque: number; torqueFree: number; speed: number[]; time: number[]; response: number[]; fuel: number }
