@@ -135,7 +135,6 @@ export function App() {
   const sim = useSimulation();
   const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = useMemo(() => initialState(ui.presetId), [ui.presetId]);
-  const modified = !sameState(ui, original);
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
@@ -424,13 +423,6 @@ export function App() {
   });
 
   const lang = i18n.language.startsWith('es') ? 'es' : 'en';
-  const diagnostics = r
-    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
-    : [];
-  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
-  const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
-  const total = displacedVolume(config) * config.cylinders.count;
-  const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
 
   const groupOf = (k: Tab) => TAB_GROUPS.find((g) => g.tabs.includes(k))!;
   const lastInGroup = useRef<Record<string, Tab>>({});
@@ -465,23 +457,6 @@ export function App() {
       el.classList.add('flash');
     }, 50);
   }, []);
-
-  const sidebar = (
-    <>
-      <p className="slider-legend hint">
-        <span><i className="lg-typical" aria-hidden /> {t('app.typical')}</span>
-        <span><i className="lg-original" aria-hidden /> {t('app.original')}</span>
-      </p>
-      {GROUPS.map((g) => (
-        <details key={g} data-group={g} className={g === 'model' ? 'advanced' : undefined} open={g === 'drive' || g === 'ecu' || g === 'block'}>
-          <summary>{t(`groups.${g}`)}</summary>
-          {g === 'model' && <p className="hint">{t('groups.modelHint')}</p>}
-          {PARAMS.filter((p) => p.group === g && (!p.visible || p.visible(ui))).map((p) => <Control key={p.key} def={p} ui={ui} original={original} onChange={update} />)}
-          {g === 'block' && <GeometrySummary config={config} />}
-        </details>
-      ))}
-    </>
-  );
 
   const language = (
     <div className="seg" role="group" aria-label={t('app.language')}>
@@ -519,6 +494,33 @@ export function App() {
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );
   }
+
+  // ---- only of the complete mode: the simple one renders on every frame as well, and has no use for it
+  const modified = !sameState(ui, original);
+  const diagnostics = r
+    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
+    : [];
+  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
+  const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
+  const total = displacedVolume(config) * config.cylinders.count;
+  const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
+
+  const sidebar = (
+    <>
+      <p className="slider-legend hint">
+        <span><i className="lg-typical" aria-hidden /> {t('app.typical')}</span>
+        <span><i className="lg-original" aria-hidden /> {t('app.original')}</span>
+      </p>
+      {GROUPS.map((g) => (
+        <details key={g} data-group={g} className={g === 'model' ? 'advanced' : undefined} open={g === 'drive' || g === 'ecu' || g === 'block'}>
+          <summary>{t(`groups.${g}`)}</summary>
+          {g === 'model' && <p className="hint">{t('groups.modelHint')}</p>}
+          {PARAMS.filter((p) => p.group === g && (!p.visible || p.visible(ui))).map((p) => <Control key={p.key} def={p} ui={ui} original={original} onChange={update} />)}
+          {g === 'block' && <GeometrySummary config={config} />}
+        </details>
+      ))}
+    </>
+  );
 
   return (
     <div className="app">
