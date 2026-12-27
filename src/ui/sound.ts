@@ -28,23 +28,23 @@ import { CycleResult } from '../core/simulator';
  */
 
 /** Pipe after the primaries (collector and tail), m. */
-const TAIL_LENGTH = 0.5;
+export const TAIL_LENGTH = 0.5;
 /** Primary pipe used when the engine has no exhaust runners, m (the simulator's default). */
-const DEFAULT_PRIMARY_DIAMETER = 0.035;
-const DEFAULT_PRIMARY_LENGTH = 0.3;
-const GAMMA_EXHAUST = 1.33;
-const R_GAS = 287;
+export const DEFAULT_PRIMARY_DIAMETER = 0.035;
+export const DEFAULT_PRIMARY_LENGTH = 0.3;
+export const GAMMA_EXHAUST = 1.33;
+export const R_GAS = 287;
 /** Combustion variability: pulse-to-pulse (random) and cylinder-to-cylinder (fixed) shares. */
-const PULSE_VARIATION = 0.06;
-const CYLINDER_BIAS = 0.03;
+export const PULSE_VARIATION = 0.06;
+export const CYLINDER_BIAS = 0.03;
 /** Turbine: share of the pulsating flow it lets through (about −8 dB) and housing smoothing, Hz. */
-const TURBINE_TRANSMISSION = 0.4;
-const TURBINE_CUTOFF = 900;
+export const TURBINE_TRANSMISSION = 0.4;
+export const TURBINE_CUTOFF = 900;
 /** Compressor whistle: level per bar of boost (relative to the exhaust RMS), full blades. */
-const WHISTLE_PER_BAR = 0.05;
-const COMPRESSOR_BLADES = 6;
+export const WHISTLE_PER_BAR = 0.05;
+export const COMPRESSOR_BLADES = 6;
 /** Exhaust pulse of a cylinder whose fuel the rev limiter cut: only compressed air blows down. */
-const MOTORING_PULSE = 0.2;
+export const MOTORING_PULSE = 0.2;
 /** Internal oversampling, so steep fronts and high firing frequencies keep their shape. */
 const OVERSAMPLE = 2;
 /** Steady sound: buffer length looped, s (long enough that its repetition is not heard). */
@@ -83,7 +83,7 @@ function rms(v: ArrayLike<number>): number {
 }
 
 /** Deterministic hash of (a, b) to -1..1: the same pulse always gets the same variation. */
-function hash(a: number, b: number): number {
+export function hash(a: number, b: number): number {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
   h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
   return ((h >>> 0) / 4294967296) * 2 - 1;
@@ -391,6 +391,18 @@ export interface PullPosition {
   phase: 'hold' | 'sweep' | 'limiter' | 'lift';
 }
 
+/** Volume everything is played at, after the limiter. */
+export const MASTER_GAIN = 0.35;
+
+/** Soft limiter: steep fronts would otherwise clip. */
+export function softLimiter(ctx: BaseAudioContext): WaveShaperNode {
+  const shaper = ctx.createWaveShaper();
+  const curve = new Float32Array(1025);
+  for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) * 2 - 1) * 2) / Math.tanh(2);
+  shaper.curve = curve;
+  return shaper;
+}
+
 export class EngineSound {
   private ctx: AudioContext | null = null;
   private shaper: WaveShaperNode | null = null;
@@ -414,16 +426,12 @@ export class EngineSound {
   private ensure(): AudioContext {
     if (!this.ctx) {
       this.ctx = new AudioContext();
-      // Soft limiter: steep fronts would otherwise clip.
-      this.shaper = this.ctx.createWaveShaper();
-      const curve = new Float32Array(1025);
-      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024) * 2 - 1) * 2) / Math.tanh(2);
-      this.shaper.curve = curve;
+      this.shaper = softLimiter(this.ctx);
       this.gain = this.ctx.createGain();
       this.gain.gain.value = 0;
       this.shaper.connect(this.gain).connect(this.ctx.destination);
     }
-    void this.ctx.resume();
+    this.wake();
     return this.ctx;
   }
 
@@ -454,7 +462,7 @@ export class EngineSound {
     this.source = src;
     if (onEnd) src.onended = onEnd;
     this.gain!.gain.cancelScheduledValues(now);
-    this.gain!.gain.setTargetAtTime(0.35, now, 0.04);
+    this.gain!.gain.setTargetAtTime(MASTER_GAIN, now, 0.04);
   }
 
   /** Loop a steady operating point (or swap to a new one). */
@@ -471,14 +479,7 @@ export class EngineSound {
     const ctx = this.ensure();
     this.pulling = true;
     const s = pullSound(points, config, ctx.sampleRate);
-    this.start(s.samples, playbackGain(s.level), false, () => {
-      this.pulling = false;
-      this.pullClock = null;
-      this.source = null;
-      onEnd?.();
-      if (this.loop) this.play(this.loop.point, this.loop.config);
-      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    });
+    this.start(s.samples, playbackGain(s.level), false, this.ending(ctx, onEnd));
     const rpms = points.map((p) => p.rpm);
     this.pullClock = { start: ctx.currentTime, traj: pullTrajectory(Math.min(...rpms), Math.max(...rpms)) };
   }
@@ -490,14 +491,7 @@ export class EngineSound {
     const ctx = this.ensure();
     this.pulling = true;
     const s = sequenceSound(points, starts, duration, config, ctx.sampleRate);
-    this.start(s.samples, playbackGain(s.level), false, () => {
-      this.pulling = false;
-      this.clip = null;
-      this.source = null;
-      onEnd?.();
-      if (this.loop) this.play(this.loop.point, this.loop.config);
-      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
-    });
+    this.start(s.samples, playbackGain(s.level), false, this.ending(ctx, onEnd));
     this.clip = { start: ctx.currentTime, duration };
   }
 
@@ -548,7 +542,7 @@ export class EngineSound {
       }
     };
     this.gain!.gain.cancelScheduledValues(ctx.currentTime);
-    this.gain!.gain.setTargetAtTime(0.35, ctx.currentTime, 0.04);
+    this.gain!.gain.setTargetAtTime(MASTER_GAIN, ctx.currentTime, 0.04);
     fill();
     st.timer = window.setInterval(fill, 200);
   }
@@ -570,8 +564,54 @@ export class EngineSound {
     for (const src of st.sources) { src.onended = null; try { src.stop(now + 0.15); } catch { /* not started */ } }
   }
 
+  private hushed = false;
+
+  /**
+   * Silent for as long as something else is heard (real-time driving), then as it was: the steady
+   * sound goes on, whatever was asked of it meanwhile, but a run being played is over.
+   */
+  hush(on: boolean) {
+    if (on === this.hushed) return;
+    this.hushed = on;
+    if (on) this.dropPull();
+    this.wake();
+  }
+
+  /** Running, or suspended while hushed. */
+  private wake() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const { hushed } = this;
+    // Both take a while, and one asked for before the other has landed may do nothing: once there, it looks again.
+    (hushed ? ctx.suspend() : ctx.resume()).then(() => { if (this.hushed !== hushed) this.wake(); }).catch(() => {});
+  }
+
   stopPull() {
     if (this.pulling) this.source?.stop();
+  }
+
+  /** The end of the pull or the run being played, once. */
+  private endPull: (() => void) | null = null;
+
+  private ending(ctx: AudioContext, onEnd?: () => void): () => void {
+    this.endPull = () => {
+      this.pulling = false;
+      this.pullClock = null;
+      this.clip = null;
+      this.source = null;
+      onEnd?.();
+      if (this.loop) this.play(this.loop.point, this.loop.config);
+      else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    };
+    return this.endPull;
+  }
+
+  /** End it now, without waiting for the audio thread to say so: suspended, it never does. */
+  private dropPull() {
+    if (!this.pulling || !this.source) return;
+    this.source.onended = null;
+    this.source.stop();
+    this.endPull?.();
   }
 
   stop() {

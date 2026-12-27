@@ -1,5 +1,6 @@
 import { memo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { knockAtEdge } from '../../core/diagnostics';
 import { EngineView, strokeOf } from '../EngineView';
 import type { UiState } from '../params';
 import { Spinner, StaleZone } from '../stale';
@@ -109,7 +110,7 @@ const Drawing = memo(function Drawing({ out, stale, failed, index, playing, setP
     <div className="simple-drawing">
       <div className="simple-stage">
         {r?.trace
-          ? <StaleZone stale={stale}><EngineView drawingOnly config={out!.config} trace={r.trace} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} ecu={r.ecu} rpm={r.rpm} /></StaleZone>
+          ? <StaleZone stale={stale}><EngineView drawingOnly config={out!.config} trace={r.trace} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} knockEdge={knockAtEdge(out!.config, r)} ecu={r.ecu} rpm={r.rpm} /></StaleZone>
           : <p>{failed ? '⚠' : <><Spinner /> {t('simple.first')}</>}</p>}
         <span className="simple-slow">{t('simple.slowMotion')}</span>
         <button className="simple-play" aria-label={t(playing ? 'simple.controls.pause' : 'simple.controls.play')} onClick={() => setPlaying(!playing)}><span aria-hidden>{playing ? '❚❚' : '▶'}</span></button>

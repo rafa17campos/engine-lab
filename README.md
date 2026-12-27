@@ -31,8 +31,10 @@ English or Spanish. The tabs:
   cycle), **Balance** (free forces and moments, crank torque).
 - **ECU**: the maps as editable heat maps, live readouts, and automatic calibration for a
   goal (economy, power, stage 1), with precalculated results for the presets.
-- **Live pedal**: the engine with free speed, cycle by cycle, against a car in gear or in
-  neutral, with gear changes and six gearbox types, played back with sound.
+- **Live pedal**: drive the engine in a car in real time, on its learned map: pedals, gears
+  (automatic or by hand) and sound, with the keyboard or with two thumbs on a phone. Or the full
+  model: draw the pedal and the engine runs cycle by cycle with free speed, in gear or in neutral,
+  with gear changes and six gearbox types, then plays back with sound.
 - **Performance & economy**: 0-100 km/h, elasticity, top speed, and routes (WLTP, NEDC, a
   mountain pass, a cruise, a circuit) driven three ways for consumption, CO₂ and
   pollutants; the drive can be listened to.
@@ -317,12 +319,14 @@ tools used in industry before 1D gas dynamics):
   Computed in a worker
   (slower than real time, see below), then played back at real speed with sound,
   charts and gauges in step. The sound synthesiser takes each cycle's own exhaust
-  pulses, so turbo lag, fuel cuts and knock retard are heard as computed.
+  pulses, so turbo lag, fuel cuts and knock retard are heard as computed. The tab's other
+  half, driving in real time, runs on the learned map: see [Driving in real time](#driving-in-real-time).
 - **Diagnosis** (`src/core/diagnostics.ts`, Diagnosis tab): the plausibility checks of each
   point (would it exist, run, or break) run at full pedal across the speed range on the
   worker pool, and are put together: each problem once, at its worst, with the speeds where
   it shows, what to change and why. Besides the single-point checks: knock the ECU cannot
-  stop with all its retard (30°), heavy knock retard, and mean effective pressure past what
+  stop with all its retard (30°), heavy knock retard, a point that settled right at the knock
+  limit (a note: the control retards a degree more), and mean effective pressure past what
   road engines carry (petrol 25/30 bar, diesel 28/32). A hot exhaust in the same speeds as the
   knock is shown as its consequence (late spark), not with the usual cure (more advance). The
   SkyActiv-G with a turbo at 2 bar: knock at full retard from 2250 rpm, exhaust above 1050 °C,
@@ -536,7 +540,8 @@ and that a stock engine lands in the range of real naturally aspirated engines
   50-70 ms (three or four cylinders, turbo or not) and 130-190 ms (Formula 1 V8-V12) on one core at
   steps of 0.5° (1440 of RK4), and 2 to 5 times that in the last cycles of a point at low rpm; the TypeScript
   simulator takes about three times as long. The live pedal is therefore in real time for the single, 1 to 4×
-  slower for the cars, 5-8× for the motorcycle and 18-25× for the Formula 1 engines.
+  slower for the cars, 5-8× for the motorcycle and 18-25× for the Formula 1 engines
+  (hence the learned map for driving in real time).
   An adaptive step (Dormand-Prince 5(4), landing on every valve, spark and injection
   event; Rust option `adaptive`, off by default, `scripts/adaptive-check.ts`) was tried
   against the fixed 0.5°: 1.5-3× faster near the top of each engine's range, but 1.2-2.5×
@@ -844,6 +849,115 @@ learned map instead (`src/core/engineMap.ts`,
   speeds proportional to the pedal: their efficiency is flat across the speeds a CVT can
   choose from.
 
+### Driving in real time
+
+The Live pedal tab drives on the same map (`src/core/liveDrive.ts`), for the engines that have one:
+the presets bring theirs, a changed engine is learned first, and a map of another engine or of older
+physics is never used. The state moves in fixed steps of 1 ms, as many as fit in the time that has
+passed, so the result does not depend on the screen's frame rate.
+
+- **Engine.** Torque, fuel, boost and exhaust temperature from the map at the engine speed and
+  pedal; the motoring torque with the fuel cut (limiter with 100 rpm of hysteresis, overrun); the
+  turbo as in the routes, a first-order lag from what the engine gives at once. The work comes out
+  one crank turn after its charge was decided (from the middle of the intake stroke to the middle of
+  the power stroke), a quarter of a turn after the injection in a diesel. An idle governor
+  gives the fuel that holds the idle speed and fades to a full cut 350 rpm above it.
+  Without the ECU there is no limiter, as in the road test, and the box changes up as late as a mean piston
+  speed of 20 m/s. The map may end before that: past its last speed the torque stays as it is there, and at
+  the end of both the fuel is cut, because nothing is known of the engine beyond. The changes come at the
+  same engine speeds as in the full model (the 1.4 TSI, flat out from first, changes at 2.29 and 6.76 s, against 2.30 and
+  6.96), but an engine that fades past its map does not fade here: the diesel, whose map ends at 4800 rpm and which changes near 6700,
+  gets there in 3.08 s against 4.42 and is at 128 km/h after 12 s against 112
+  (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
+- **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
+  passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
+  performance figures. Engine and car are two bodies while it slips, one when it has locked.
+- **Gears.** By hand or automatic, with the drive open for the change time: 0.3 s and a clutch that
+  slips back in, or on the racing cars 0.05 s of cut and dogs. Changing down the throttle blips. A lower gear
+  that would take the engine past its limit is refused: the wheels would drag it there, and
+  no limiter can stop that, since cutting the fuel does not slow an engine the car is pushing.
+  The automatic box changes up at the best points of the road test at full pedal and earlier the
+  lighter the pedal, and down when the lower gear is well under its own point. How much earlier, how
+  long a change waits and where the clutch bites (`LIVE` in the code) are choices of how it should feel to
+  drive, not published figures of any gearbox.
+- **Tyres.** The driven wheels pass at most the vehicle's traction share of its weight (and
+  downforce) and the engine is held back to it, as traction control does; the brakes, all the grip. No reversing.
+- **Sound.** The same synthesis as the rest of the app, a sample at a time in an audio worklet
+  (`src/ui/live/liveSynth.ts`) with its state carried on, so it follows the pedal instead of a
+  finished run. The exhaust pulses are full-pedal cycles of the full model at the map's speeds,
+  computed once per engine while one already drives, silently until they are ready.
+  In Chrome on a desktop computer with several cores that takes 1 to 3 s for the engines without a turbo, 7 to 10 s
+  for the turbo and racing ones and the CBR. A second of sound costs 7 to 37 ms of computing (up to 0.2 s on a processor four times
+  slower); past half of real time it gives up its oversampling, and past 70 % for four seconds in a row it turns itself off, says so
+  and can be tried again. From the pedal to a
+  louder engine, 13 to 50 ms plus the 40 ms of the sound output; the diesel, whose air does not
+  change with the pedal, 0.13 s, and the SR500 at low speed up to 0.11 s, as its next pulse may be that far off.
+- **Drawing.** Outside React, on canvases, and the engine's own animation, which draws the whole page again
+  every frame, waits meanwhile: some 0.4 ms of script a frame (4.6 with that animation, not driving) at 60 frames a second,
+  and 53 to 57 of them on a processor four times slower.
+
+How much that loses, measured by driving the same manoeuvres with both models
+(`npx tsx scripts/live-check.ts all src/ui/live/precision.json`; the panel shows these figures for
+its engine). Torque is the root mean square of the difference, in % of the engine's peak: at a steady
+part pedal, over all the manoeuvres in gear (flooring it, half pedal in and out, a steady foot, full
+pedal through the gears) and with blips in neutral. Both models run here as the road test does, with no limit to what the
+tyres pass, no inertia of the wheels and one idle speed for all the engines; the panel has all three. The rest is full model / real time: speed at the end
+of the run through the gears, time to 80 % of the gain, and time from flooring the pedal to 90 % of the
+pull. Fuel is the total of all of them, and the run it comes out worst in: `floor` (flooring it in one gear), `tip`
+(half pedal in and out), `part` (a steady quarter pedal), `gears` (full pedal through them) or `neutral`. The Formula 1 engines and the CBR do shorter runs.
+
+| Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel, all | Fuel, worst run |
+|---|---|---|---|---|---|---|---|---|
+| Yamaha SR500 | 0.8 % | 8.5 % | 19.0 % | 110 / 110 | 5.33 / 5.32 | 0.04 / 0.04 | -0.5 % | +5.7 %, neutral |
+| Mazda SkyActiv-G 2.0 | 0.5 % | 9.2 % | 40.0 % | 118 / 118 | 5.44 / 5.46 | 0.12 / 0.02 | +1.2 % | +10.5 %, neutral |
+| Toyota 1KR-FE | 0.9 % | 6.0 % | 25.3 % | 88 / 88 | 5.81 / 5.87 | 0.13 / 0.01 | -2.0 % | -11.1 %, neutral |
+| VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
+| VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
+| VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
+| PSA DW10CTED4 (diesel) | 0.0 % | 12.1 % | 21.2 % | 101 / 103 | 5.81 / 5.57 | 1.21 / 0.95 | +2.0 % | +12.6 %, tip |
+| Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
+| Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
+| Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
+| Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.62 | 0.06 / 0.06 | -1.3 % | -23.3 %, neutral |
+
+Full pedal through the gears comes out close, because what counts there is mostly the settled engine, and that is
+what the map holds: the speed at the end within 2 % on the road engines and 3 to 4 % higher on the Formula 1 ones; the
+time within 1 % on the engines without a turbo and the 1.4 TSI, 3 to 4 % shorter on the other three turbo ones and 4 to 7 %
+shorter on the Formula 1 ones. In a single gear, floored, the turbo ones end 1 to 3 % slower and the CA2006 8 % faster. The torque
+differences are mostly a matter of when.
+
+Fuel is close over all the manoeuvres together (within 6 %), but not one by one: in most engines some come out high and others low, and the total hides it (the 1KR-FE and the CBR600RR burn less in all five).
+
+- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.6 %):
+  the full model's boost goes past its settled value for a second or so, and the fuel with it.
+- With half pedal in and out, the diesel burns 12.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
+  which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
+- In neutral the engine picks up sooner, so it burns more at first. Those that reach their limiter in the second blip (all but
+  the SR500 and the CBR600RR) then burn less, already cut while the full model still climbs. Which of the two wins depends on the
+  engine: -23.3 % on the RA121E, +10.5 % on the Mazda.
+- The CBR600RR burns 10.4 % less in neutral without coming near its limiter: what it lacks is the filling of the intake. With port
+  injection the full model's fuel comes in with the air through the throttle, and the overrun leaves the intake nearly empty and
+  without fuel; filling it again takes in some 0.13 g that real time does not count, most of the 0.17 g between them. (With half the intake
+  volume the full model burns 5 % less, with twice 10 % more.) The SR500 has the same, but there turning faster weighs more: +5.7 %.
+
+What a map cannot hold:
+
+- The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
+  the mixture (and, in the diesel, the air), so real time mostly answers sooner, by up to 0.3 s. Not always: the
+  1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
+  SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
+  dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.
+- The boost overshoot. Flooring the pedal, the full model's turbo goes past its settled pressure for a second or so
+  (the diesel to 1.9 bar, against 1.2 on the map) and the pull with it; the map only has the settled one.
+- What lies between its eleven engine speeds. The CA2006 has a deep dip near 7900 rpm (90 N·m at a quarter pedal)
+  that falls between two of them, where the map reads 155; hence its 15 % at a steady pedal.
+- The waves of each cycle and knock as it happens.
+
+The routes read the same map, but not at idle: standing still they charge the whole fuel of the
+map's lightest pedal, and here the engine burns only the share of it that holds the speed, so a stop
+uses less.
+
 The WLTC class 3b speed trace is from UN GTR 15 (as distributed in the JRC `wltp`
 package, EUPL); the NEDC is built from its ECE-15 and EUDC operations. Not modelled: cold
 start and catalyst light-off, start-stop, gear-shift indicators of the regulation.
@@ -989,6 +1103,7 @@ src/core/        physics, no UI dependencies
   drive.ts         road test: free engine speed against a vehicle or in neutral
   engineMap.ts     the fast model: maps learned from the full model
   roadSim.ts       routes driven on the map: driver, gear strategies, brakes, consumption
+  liveDrive.ts     driving on the map in real time: a pure step from state and pedals to state
   performance.ts   0–100, 400 m, 80–120, top speed and gradeability from the map
   routes.ts        WLTP, NEDC, mountain pass, cruise and circuit routes (wltc.ts: the WLTC trace)
   backend.ts       picks the simulator: Rust/Wasm when loaded, TypeScript otherwise
@@ -1001,13 +1116,14 @@ src/ui/          React app, workers (sweeps and calibration split across a pool)
                  sound, translations (en, es)
   chat/            the chat assistant: providers (Anthropic, OpenRouter) and its tools on the app
   simple/          the simple mode: its screen, its experiments and what it says of a result
+  live/            the real-time driving panel, its sound (an audio worklet) and its measured precision
 scripts/         map learning, preset calibration, checks and benchmarks (npx tsx scripts/<name>.ts)
 tests/           vitest
 ```
 
 New engines are configs (`EngineConfig`), new physics are new components or
 models. Roadmap: a crossover pipe between the banks, twin turbos, pilot injection,
-driving live on the fast model, real routes from a GPS track.
+real routes from a GPS track.
 
 ## Development
 

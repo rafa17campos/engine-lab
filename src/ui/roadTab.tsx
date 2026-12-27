@@ -19,6 +19,8 @@ const minSec = (sec: number) => { const r = Math.round(sec); return `${Math.floo
 import { loadMap, saveMap } from './mapCache';
 import { RoadSound } from './roadSound';
 import { EngineSound, SoundPoint } from './sound';
+import { keptSoundPoints, makeSoundPoints } from './live/soundPoints';
+import { NumField } from './numField';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
 import { LearnProgress } from './progress';
@@ -112,7 +114,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: sim.learn.cancel, learnError, result, strategy, setStrategy, perf, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
+  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
 }
 
 type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; total: number } | { status: 'playing'; time: number; duration: number };
@@ -124,7 +126,6 @@ type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; tot
 function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: RoadResult | undefined) {
   const [state, setState] = useState<ListenState>({ status: 'idle' });
   const engine = useRef<EngineSound | null>(null);
-  const points = useRef<{ key: string; points: SoundPoint[] } | null>(null);
   const current = useRef<RoadSound | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -150,22 +151,14 @@ function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: Ro
     const map = road.map;
     if (!r || !map || road.status !== 'ready') return;
     setError(null);
-    if (points.current?.key === road.mapKeyNow) { start(points.current.points, from); return; }
+    const kept = keptSoundPoints(road.mapKeyNow);
+    if (kept) { start(kept, from); return; }
     engine.current?.stopStream();
-    const rpms = [...new Set(map.rpms)].sort((a, b) => a - b);
-    const got: SoundPoint[] = [];
-    setState({ status: 'preparing', done: 0, total: rpms.length });
-    road.soundPool.run(
-      rpms.map((rpm) => ({ kind: 'soundPoint' as const, config, rpm })),
-      (_i, m) => { if (m.sound) got.push(m.sound); setState({ status: 'preparing', done: got.length, total: rpms.length }); },
-      () => {
-        if (!got.length) { setState({ status: 'idle' }); return; }
-        got.sort((a, b) => a.rpm - b.rpm);
-        points.current = { key: road.mapKeyNow, points: got };
-        start(got, from);
-      },
-      (msg) => { setError(msg); setState({ status: 'idle' }); },
-    );
+    makeSoundPoints(road.soundPool.run, config, map, {
+      progress: (done, total) => setState({ status: 'preparing', done, total }),
+      done: (points) => start(points, from),
+      failed: (message) => { if (message) setError(message); setState({ status: 'idle' }); },
+    });
   };
 
   // Where the sound is, for the charts' marker.
@@ -182,25 +175,6 @@ function useListen(road: ReturnType<typeof useRoad>, config: EngineConfig, r: Ro
 
   const marker = state.status === 'playing' && current.current ? current.current.sampleAt(state.time) : undefined;
   return { state, play, stop, marker, error };
-}
-
-function NumField({ label, value, onChange, min, max, step, unit }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string }) {
-  // Local text so a half-typed number (1 on the way to 1500) is not thrown away.
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  return (
-    <label>
-      {label}
-      <input type="number" className="num-input" min={min} max={max} step={step} value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          const v = Number(e.target.value);
-          if (e.target.value !== '' && Number.isFinite(v) && v >= min && v <= max) onChange(v);
-        }}
-        onBlur={() => setText(String(value))} />
-      {unit}
-    </label>
-  );
 }
 
 /** The circuit's layout: each row a straight and the corner after it. */

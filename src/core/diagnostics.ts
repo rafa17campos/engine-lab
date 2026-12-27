@@ -92,6 +92,18 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   return out;
 }
 
+/**
+ * Knock at the edge of what knock control allows: a point only settles with the control on once its
+ * last cycle did not knock (or no retard is left), and the result is the cycle after that one. If
+ * that one knocks, the spark sits right at the limit, and the control answers with a degree more;
+ * it is not an engine that knocks on. A point that did not settle may still be one, and so is one
+ * whose ECU has no spark map: the control then has no spark to move (`ecuCommand`), runs out of
+ * retard and settles with the engine still knocking and no retard in the result.
+ */
+export function knockAtEdge(e: EngineConfig, r: CycleResult): boolean {
+  return r.knock.occurs && r.converged && r.ecu?.spark !== undefined && !!e.ecu?.knockControl && r.ecu.knockRetard < KNOCK.maxRetard - 0.5;
+}
+
 /** Checks on a simulated operating point. */
 export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   const out: Diagnostic[] = [];
@@ -110,8 +122,11 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   // torque and sends the heat out of the exhaust.
   const retard = r.ecu?.knockRetard ?? 0;
   if (r.knock.occurs && r.ecu && retard >= KNOCK.maxRetard - 0.5) out.push({ id: 'knockLimit', severity: 'damage', values: { deg: retard } });
-  else if (r.knock.occurs) out.push({ id: 'knock', severity: 'damage', values: { angle: r.knock.onsetAngle ?? 0 } });
-  else if (retard > 10) out.push({ id: 'knockRetard', severity: 'info', values: { deg: retard } });
+  else if (r.knock.occurs && !knockAtEdge(e, r)) out.push({ id: 'knock', severity: 'damage', values: { angle: r.knock.onsetAngle ?? 0 } });
+  else {
+    if (r.knock.occurs) out.push({ id: 'knockEdge', severity: 'info', values: { deg: retard } });
+    if (retard > 10) out.push({ id: 'knockRetard', severity: 'info', values: { deg: retard } });
+  }
 
   // Mean effective pressure: the load on the whole engine (rods, bearings, head gasket).
   // Road petrol engines reach about 20-25 bar, diesels about 25-28; past that, race parts.

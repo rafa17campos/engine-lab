@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
-import { diagnoseGeometry, diagnoseRange } from '../../core/diagnostics';
+import { diagnoseGeometry, diagnoseRange, knockAtEdge } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
 import { Points, repair, replay } from '../../core/repair';
@@ -227,12 +227,12 @@ function engineSummary(e: EngineConfig, presetId: string) {
   };
 }
 
-function pointSummary(r: CycleResult) {
+function pointSummary(e: EngineConfig, r: CycleResult) {
   return {
     torque_nm: r1(r.torque), power_kw: r1(r.power / 1000), bmep_bar: r1(r.bmep / 1e5),
     fuel_g_per_kwh: r1(r.bsfc, 0), brake_efficiency_pct: r1(r.brakeEfficiency * 100),
     volumetric_efficiency: r1(r.volumetricEfficiency, 3), peak_pressure_bar: r1(r.pMax / 1e5, 0),
-    exhaust_c: r1(r.meanExhaustTemperature - 273.15, 0), knock: r.knock.occurs, knock_retard_deg: r.ecu?.knockRetard ?? null,
+    exhaust_c: r1(r.meanExhaustTemperature - 273.15, 0), knock: r.knock.occurs, knock_only_at_limit: knockAtEdge(e, r), knock_retard_deg: r.ecu?.knockRetard ?? null,
     boost_bar: r.turbo ? r1(r.turbo.boost / 1e5, 2) : null, lambda: r1(r.emissions.lambda, 2), converged: r.converged,
   };
 }
@@ -290,7 +290,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       if (!Number.isFinite(rpm) || rpm < 300 || rpm > 25000) return fail('rpm between 300 and 25000');
       if (!Number.isFinite(throttle) || throttle < 0 || throttle > 1) return fail('throttle between 0 and 1');
       const r = await ctx.point(config, rpm, throttle);
-      return JSON.stringify({ rpm, throttle, ...pointSummary(r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values })) });
+      return JSON.stringify({ rpm, throttle, ...pointSummary(config, r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values, text: ctx.t(`diag.items.${f.id}`, { defaultValue: f.id, ...Object.fromEntries(Object.entries(f.values ?? {}).map(([k, v]) => [k, r1(v)])) }) })) });
     }
     case 'diagnose': {
       const [points] = await ctx.evaluate([config]);
@@ -298,7 +298,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       return JSON.stringify({
         geometry: diagnoseGeometry(config).map((d) => ({ id: d.id, severity: d.severity, values: d.values })),
         findings: findings.map((f) => ({ id: f.id, severity: f.severity, worst_rpm: r1(f.worstRpm, 0), rpms: f.rpms.map((x) => r1(x, 0)), values: f.values, caused_by: f.causedBy, text: ctx.t(`diag.items.${f.id}`, { defaultValue: f.id }) })),
-        full_pedal: points.map((p) => ({ rpm: r1(p.rpm, 0), ...pointSummary(p.result) })),
+        full_pedal: points.map((p) => ({ rpm: r1(p.rpm, 0), ...pointSummary(config, p.result) })),
       });
     }
     case 'find_fixes': {

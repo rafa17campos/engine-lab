@@ -340,6 +340,9 @@ const CAM_LATCH_ANGLE: f64 = 90.0;
 /// How far past its spark angle a cylinder still fires late when the spark moves earlier, deg.
 const LATE_SPARK_WINDOW: f64 = 45.0;
 
+/// The same for a diesel's start of injection, deg.
+const LATE_INJECTION_WINDOW: f64 = 45.0;
+
 fn crossed(a: f64, b: f64, target: f64) -> bool {
     let k = ((a - target) / 720.0).ceil();
     let t = target + 720.0 * k;
@@ -498,7 +501,10 @@ pub struct EngineSimulator {
     inlet_node: usize,
     exhaust_heat_acc: usize,
     direct_fuel: Option<f64>,
+    /// Diesel: fuel per cycle the pedal asks for (all cylinders), kg; none while the fuel is cut.
     diesel_request: f64,
+    /// The same through a fuel cut: what the first cycle after it is metered from.
+    pedal_request: f64,
     /// Diesel: what full pedal asks for is set by the engine as configured (its boost and smoke
     /// limit), not by the ECU's maps: like a real ECU's driver's-wish map, the pedal asks for a
     /// quantity of fuel, and the smoke limiter (and the boost) only cap what it gets. Otherwise a
@@ -654,6 +660,7 @@ impl EngineSimulator {
             exhaust_heat_acc: 0,
             direct_fuel: None,
             diesel_request: 0.0,
+            pedal_request: 0.0,
             fuel_per_air,
             pedal_boost,
             pedal_fuel_per_air: fuel_per_air,
@@ -1316,7 +1323,8 @@ impl EngineSimulator {
         let p = e.operating.throttle;
         let full = m::min(m::max((p - dd::FULL_PEDAL_FROM) / (dd::FULL_PEDAL_TO - dd::FULL_PEDAL_FROM), 0.0), 1.0);
         let wish = m::max(p, dd::IDLE_SHARE) * (1.0 + full * (dd::FULL_PEDAL_FUEL - 1.0));
-        self.diesel_request = if self.fuel_cut { 0.0 } else { wish * rho_ref * vd_total * self.pedal_fuel_per_air * self.fuel_scale };
+        self.pedal_request = wish * rho_ref * vd_total * self.pedal_fuel_per_air * self.fuel_scale;
+        self.diesel_request = if self.fuel_cut { 0.0 } else { self.pedal_request };
     }
 
     fn set_mixture(&mut self, phi: f64) {
@@ -2289,8 +2297,13 @@ impl EngineSimulator {
         let la = a - off;
         let lb = b - off;
         let (inj_start, rail) = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION, |d| (d.injection_start, d.rail_pressure));
-        let soi = -inj_start;
-        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() && crossed(la, lb, soi) {
+        // A start moved earlier between cycles can land behind a cylinder that has not injected yet: it injects at once, late.
+        // The new start may also be right where the cylinder is (`crossed` leaves that to the step that ended there).
+        let start = -inj_start;
+        let late_by = wrap_cycle(la) - start;
+        let late = late_by > -1e-9 && late_by < LATE_INJECTION_WINDOW;
+        if self.cyc[c].ivc.is_some() && self.cyc[c].diesel.is_none() && (crossed(la, lb, start) || late) {
+            let soi = if late { wrap_cycle(la) } else { start };
             let m_fuel = self.direct_fuel_for(c, o);
             let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
             let dp = m::max(rail - self.p[i], 1e5);
@@ -2841,7 +2854,9 @@ impl EngineSimulator {
         }
         let target = if self.diesel { m::min(self.diesel_request, air * self.fuel_per_air) } else { air * self.fuel_per_air };
         let kept = if injected > 0.0 { m::min(m::max(fuel_in / injected, 0.5), 1.0) } else { 1.0 };
-        self.direct_fuel = Some(target / kept / self.config.cylinders.count as f64);
+        // A fuel cut acts on the injectors (direct_fuel_for): the quantity for the next cycle goes on following the pedal.
+        let next = if self.diesel { m::min(self.pedal_request, air * self.fuel_per_air) } else { target };
+        self.direct_fuel = Some(next / kept / self.config.cylinders.count as f64);
         (fuel_in - target).abs() / m::max(target, 1e-12)
     }
 

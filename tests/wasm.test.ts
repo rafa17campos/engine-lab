@@ -78,6 +78,25 @@ describe('Rust/Wasm simulator', () => {
     rs.free();
   });
 
+  it('moves the start of injection across TDC, and through a fuel cut, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.psa_dw10cted4);
+    e.ecu = { ...e.ecu!, injection: { x: [1900, 2100], y: [0, 1], z: [[-2, 3], [-2, 3]] } };
+    e.operating = { rpm: 1900, throttle: 0.5 };
+    const opts = { trace: true, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    // At 1980 rpm it is right at TDC.
+    [1900, 2100, 1900, 2100, 2100, 1900, 1980].forEach((rpm, i) => {
+      for (const s of [ts, rs]) {
+        s.fuelCut = i === 2;
+        s.setOperating(rpm, 0.5);
+      }
+      expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
+    });
+    expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+    rs.free();
+  });
+
   it('follows the EGR map like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.toyota_1kr);
     e.operating.throttle = 0.9;

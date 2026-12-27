@@ -188,11 +188,13 @@ export function App() {
   // The simple mode starts it stopped, on the burn, for someone who asks for less motion.
   const [still] = useState(() => simple.on && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [playing, setPlaying] = useState(!still);
+  // Driving in real time stops it: each of its frames draws the whole app again.
+  const [driving, setDriving] = useState(false);
   const [speed, setSpeed] = useState(90); // crank degrees per second
   const [index, setIndex] = useState(still ? indexOfAngle(30) : 0);
   const angle = useRef(index);
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || driving) return;
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -203,7 +205,7 @@ export function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed]);
+  }, [playing, driving, speed]);
 
   const pickIndex = useCallback((i: number) => {
     setPlaying(false);
@@ -412,6 +414,7 @@ export function App() {
   const diagnostics = r
     ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
     : [];
+  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
   const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
   const total = displacedVolume(config) * config.cylinders.count;
   const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
@@ -625,7 +628,7 @@ export function App() {
                   </div>
                   {/* While a new engine computes, the drawing is still the old one's: dimmed like the figures. */}
                   <StaleZone stale={stale}>
-                    <EngineView config={out?.config ?? config} trace={r.trace!} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} ecu={r.ecu} onPickAngle={pickAngle} rpm={r.rpm} expanded={expanded} blockSlot={expanded ? null : blockSlot} />
+                    <EngineView config={out?.config ?? config} trace={r.trace!} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} knockEdge={knockEdge} ecu={r.ecu} onPickAngle={pickAngle} rpm={r.rpm} expanded={expanded} blockSlot={expanded ? null : blockSlot} />
                   </StaleZone>
                   <CycleStrip theta={theta} onChange={pickAngle} />
                   <div className="anim-controls">
@@ -653,7 +656,7 @@ export function App() {
                     <DiagnosticsPanel items={diagnostics} />
                   </StaleZone>
                   <StaleZone stale={stale} badge={<StaleBadge title={t('app.computing')} detail={t('app.staleValues')} />}>
-                    <Headline r={r} prev={prev} invalid={invalid} />
+                    <Headline r={r} prev={prev} invalid={invalid} knockEdge={knockEdge} />
                     {out && (out.quick || out.previous) && (
                       <div className="precision-line hint">
                         {out.quick ? (
@@ -730,7 +733,7 @@ export function App() {
                   )}
                   {tab === 'road' && <RoadTab road={road} config={config} />}
                   {tab === 'doctor' && <DoctorTab doctor={doctor} repair={repair} config={config} onRepair={applyRepair} stale={!!doctor.data && configKey(doctor.data.config) !== configKey(config)} />}
-                  {tab === 'drive' && <DriveTab drive={drive} config={config} engineMap={road.status === 'ready' ? road.map : null} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
+                  {tab === 'drive' && <DriveTab drive={drive} config={config} road={road} presetId={ui.presetId} sound={sound} onDriving={setDriving} stale={!!drive.data && configKey(drive.data.config) !== configKey(config)} />}
                   {tab === 'ladder' && <LadderTab result={r} ladder={out!.ladder} />}
                   {tab === 'dyno' && (
                     <DynoTab
@@ -886,7 +889,7 @@ function Delta({ value, digits, unit, better }: { value: number | undefined; dig
   );
 }
 
-function Headline({ r, prev, invalid }: { r: CycleResult; prev: CycleResult | null; invalid: boolean }) {
+function Headline({ r, prev, invalid, knockEdge }: { r: CycleResult; prev: CycleResult | null; invalid: boolean; /** It knocks, but just at the limit knock control holds it at. */ knockEdge: boolean }) {
   const { t } = useTranslation();
   const knock = r.knock;
   const d = (pick: (x: CycleResult) => number) => (prev ? pick(r) - pick(prev) : undefined);
@@ -910,7 +913,7 @@ function Headline({ r, prev, invalid }: { r: CycleResult; prev: CycleResult | nu
         ? { cls: 'good', icon: '✓', value: `${num(dz.ignitionDelay, 1)}°`, sub: t('results.ignitionSub', { ms: num(dz.ignitionDelayMs, 2), premixed: pct(dz.premixedFraction, 0) }), label: t('results.ignition') }
         : { cls: 'critical', icon: '⚠', value: t('results.noIgnitionShort'), sub: t('results.noIgnition'), label: t('results.ignition') };
     }
-    if (knock.occurs) {
+    if (knock.occurs && !knockEdge) {
       const before = (knock.onsetAngle ?? 0) < 0;
       return { cls: 'critical', icon: '⚠', value: t('results.knockYesShort'), sub: t(before ? 'results.knockYesBeforeSub' : 'results.knockYesSub', { angle: deg(Math.abs(knock.onsetAngle ?? 0)), fraction: pct(knock.endGasFraction ?? 0, 0) }), label: t('results.knock') };
     }

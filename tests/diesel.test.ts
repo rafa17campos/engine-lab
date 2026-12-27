@@ -5,6 +5,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
 import { simulate } from '../src/core/backend';
+import { EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
   const e = cloneConfig(PRESETS.psa_dw10cted4);
@@ -29,7 +30,7 @@ describe('diesel (compression ignition)', () => {
     // Full pedal sits on the smoke limit.
     expect(r.emissions.lambda).toBeCloseTo(1.3, 1);
     expect(r.emissions.engineOut.pm).toBeGreaterThan(0);
-  }, 120000);
+  });
 
   it('meters fuel with the pedal, not air: less pedal runs leaner with no intake vacuum', () => {
     // Without EGR, which would take the place of some of the air.
@@ -37,7 +38,7 @@ describe('diesel (compression ignition)', () => {
     expect(r.emissions.lambda).toBeGreaterThan(2);
     expect(r.meanIntakePressure).toBeGreaterThan(0.95 * 101325);
     expect(r.pmep).toBeGreaterThan(-0.3e5);
-  }, 120000);
+  });
 
   it('boost above the exhaust: the EGR loop shuts the valve instead of blowing boost air through it', () => {
     // Full pedal with EGR asked for at 2500 rpm: the exhaust manifold sits about level with
@@ -90,12 +91,133 @@ describe('diesel (compression ignition)', () => {
     const r = simulate(e, { trace: false });
     expect(r.diesel!.ignitionAngle).toBeUndefined();
     expect(diagnose(e, r).map((d) => d.id)).toContain('noIgnition');
-  }, 120000);
+  });
 
   it('Hardenberg-Hase delay with its pressure and temperature terms multiplied (Heywood eq. 10.37 as quoted), worked by hand', () => {
     // Cetane 50, 60 bar, 900 K, 10 m/s: E_A = 8251 J/mol, temperature term 0.6227, pressure term
     // 0.6008; they multiply: 2.56 exp(0.3741) = 3.72 crank degrees (added, it would be 8.7).
     expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(3.72, 2);
+  });
+
+  /** One cycle of `firings`: 2100 rpm, half pedal and the fuel on where it does not say otherwise. */
+  type Cycle = { rpm?: number; pedal?: number; cut?: boolean };
+  /**
+   * Fuel each cylinder gets at each firing (from one intake closing to the next), with the start of
+   * injection taken from a map: by default 2 deg after TDC at 1900 rpm and 3 deg before at 2100.
+   * With the air of each cycle, which the next one's fuel is metered from.
+   */
+  const firings = (cycles: Cycle[], starts = [-2, 3]) => {
+    const at = (x: Cycle) => ({ rpm: 2100, pedal: 0.5, cut: false, ...x });
+    const e = hdi(at(cycles[0]).rpm, at(cycles[0]).pedal);
+    e.ecu = { ...e.ecu!, injection: { x: [1900, 2100], y: [0, 1], z: [starts, starts] } };
+    const sim = new EngineSimulator(e, { trace: false, transient: true });
+    const inside = sim as any;
+    const fired: { cycle: number; fuel: number; asked?: number; soi?: number; injections: number }[] = [];
+    const open: ((typeof fired)[number] & { ivc: unknown; last?: unknown })[] = [];
+    const air: number[] = [];
+    let cycle = 0, cylinder = -1;
+    const { dieselEvents, addLiquidFuel } = inside;
+    inside.addLiquidFuel = (o: number, m: number) => {
+      open[cylinder].fuel += m;
+      addLiquidFuel.call(sim, o, m);
+    };
+    inside.dieselEvents = (c: number, ...rest: unknown[]) => {
+      const cyc = inside.cyc[c];
+      if (cyc.ivc && open[c]?.ivc !== cyc.ivc) {
+        if (open[c]) fired.push({ ...open[c], cycle });
+        open[c] = { ivc: cyc.ivc, cycle, fuel: 0, injections: 0 };
+      }
+      cylinder = c;
+      dieselEvents.call(sim, c, ...rest);
+      const d = cyc.diesel;
+      if (d && d !== open[c].last) Object.assign(open[c], { last: d, soi: d.soi, asked: d.mFuel, injections: open[c].injections + 1 });
+    };
+    for (cycle = 0; cycle < cycles.length; cycle++) {
+      const { rpm, pedal, cut } = at(cycles[cycle]);
+      sim.fuelCut = cut;
+      sim.setOperating(rpm, pedal);
+      air.push(sim.step().airPerCycle);
+    }
+    return Object.assign(fired, { air });
+  };
+  const after: Cycle = { rpm: 1900 }, before: Cycle = { rpm: 2100 };
+
+  it('a start of injection that moves to before TDC does not skip the cylinder already there: it injects at once', () => {
+    // Also when it moves right to where that cylinder is.
+    for (const starts of [[-2, 3], [-2, 0]]) {
+      const fired = firings([after, after, before, before], starts);
+      expect(fired.length).toBe(12);
+      for (const f of fired) {
+        expect(f.injections).toBe(1);
+        expect(f.asked!).toBeGreaterThan(1e-5);
+        expect(f.fuel / f.asked!).toBeCloseTo(1, 9);
+      }
+      // The one at firing TDC when the start moved injects there, and says so.
+      expect(fired[7].soi!).toBeCloseTo(0, 6);
+      fired.forEach((f, i) => { if (i !== 7) expect(f.soi!).toBeCloseTo(i < 7 ? 2 : -starts[1], 6); });
+    }
+  });
+
+  it('a start of injection that moves to after TDC, or stays at TDC, does not inject twice', () => {
+    for (const [cycles, starts] of [[[before, before, after, after], [-2, 3]], [[before, before, before, before], [0, 0]]] as [Cycle[], number[]][]) {
+      const fired = firings(cycles, starts);
+      expect(fired.length).toBe(12);
+      for (const f of fired) {
+        expect(f.injections).toBe(1);
+        expect(f.fuel / f.asked!).toBeCloseTo(1, 9);
+        expect([-starts[0], -starts[1]]).toContain(f.soi);
+      }
+    }
+  });
+
+  const dryOf = (fired: { fuel: number }[]) => fired.flatMap((f, i) => (f.fuel === 0 ? [i] : []));
+  const same = (n: number, x: Cycle): Cycle[] => Array.from({ length: n }, () => x);
+
+  it('a fuel cut takes the fuel from as many cycles as it lasts, no more', () => {
+    for (const pedal of [0.5, 1]) {
+      const uncut = firings(same(9, { pedal }));
+      for (const cut of [1, 3]) {
+        const fired = firings([...same(4, { pedal }), ...same(cut, { pedal, cut: true }), ...same(2, { pedal })]);
+        const dry = dryOf(fired);
+        expect(dry.length).toBe(4 * cut);
+        const first = dry[0] + 4 * cut;
+        expect(dry[dry.length - 1]).toBe(first - 1); // in a row
+        const share = fired[first].fuel / uncut[first].fuel;
+        // One cycle hardly slows the turbo: the air, and with it the smoke limit, stay about the same.
+        // Through three it runs down, and at full pedal about half of the air was its boost.
+        expect(share).toBeGreaterThan(cut === 1 ? 0.85 : 0.4);
+        expect(share).toBeLessThan(1.1);
+        // Half pedal: never more than it asks for, which the engine left alone ends up getting.
+        if (pedal === 0.5) expect(fired[first].fuel).toBeLessThanOrEqual(uncut[uncut.length - 1].fuel * (1 + 1e-9));
+        // Full pedal asks for more than the smoke limit gives: as much fuel for its air as without the cut.
+        else expect(fired[first].fuel / fired.air[3 + cut] / (uncut[first].fuel / uncut.air[3 + cut])).toBeCloseTo(1, 9);
+      }
+    }
+  });
+
+  it('pedal lifted, fuel cut, pedal back: the fuel follows the pedal as without the cut', () => {
+    const run = (cut: boolean) => firings([...same(4, { pedal: 0.8 }), ...same(3, { pedal: 0, cut }), ...same(3, { pedal: 0.8 })]);
+    const fired = run(true), uncut = run(false);
+    const dry = dryOf(fired);
+    expect(dry.length).toBe(12);
+    const first = dry[11] + 1;
+    // The fuel is metered a cycle ahead: the first cycle back still gets what the lifted pedal asked for.
+    expect(fired[first].fuel / uncut[first].fuel).toBeCloseTo(1, 9);
+    expect(fired[first].fuel).toBeLessThan(0.3 * fired[first + 4].fuel);
+    // And the next one the pedal's, up to the smoke limit: the turbo ran down in both, a little more with no fuel.
+    const share = fired[first + 4].fuel / uncut[first + 4].fuel;
+    expect(share).toBeGreaterThan(0.85);
+    expect(share).toBeLessThan(1.1);
+  });
+
+  it('a cylinder that injects late as a fuel cut ends gets its fuel', () => {
+    const fired = firings([after, after, { ...after, cut: true }, before, before, before]);
+    expect(fired.filter((f) => f.fuel === 0).length).toBe(4);
+    expect(fired.every((f) => f.injections === 1)).toBe(true);
+    const late = fired.filter((f) => f.soi !== 2 && f.soi !== -3);
+    expect(late.length).toBe(1);
+    expect(late[0].soi!).toBeCloseTo(0, 6);
+    expect(late[0].fuel).toBeGreaterThan(1e-5);
   });
 
   it('starts its textbook ladder from the air-standard Diesel cycle', () => {
@@ -106,7 +228,7 @@ describe('diesel (compression ignition)', () => {
     // At 16:1 the ideal Diesel cycle is well above any real step.
     expect(ladder[0].efficiency).toBeGreaterThan(0.55);
     expect(ladder[ladder.length - 1].efficiency).toBeCloseTo(r.brakeEfficiency, 5);
-  }, 120000);
+  });
 });
 
 describe('Miller cycle (1.5 TSI evo2)', () => {

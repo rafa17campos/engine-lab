@@ -4,7 +4,7 @@
  * The file name is a hash of the map key; the key itself is checked on load, so a map
  * of another engine (or of older physics) is never used by mistake.
  */
-import type { EngineMap } from '../core/engineMap';
+import type { EngineMap, MapPoint } from '../core/engineMap';
 
 const PREFIX = 'engine-sim.map.';
 const INDEX = 'engine-sim.maps';
@@ -19,6 +19,22 @@ export function mapHash(key: string): string {
   }
   return `${h.toString(16).padStart(8, '0')}-${key.length.toString(16)}`;
 }
+
+/**
+ * What driving reads of a map, added up: a few numbers that tell one map from another. Not a hash:
+ * learned again on another computer or browser a map comes out the same but for the last digits
+ * (a millionth at most), and it is still the same map. Each place weighs differently, so that a
+ * change up here and down there does not go unseen.
+ */
+export function mapSums(map: EngineMap): number[] {
+  const over = (value: (p: MapPoint) => number) => map.points.reduce((a, row, i) => a + row.reduce((b, p, k) => b + value(p) * (1 + i + k / row.length), 0), 0);
+  return [
+    over((p) => p.torque), over((p) => p.fuel), over((p) => p.air), over((p) => p.exhaustT), over((p) => p.boost),
+    map.motoring.reduce((a, x, i) => a + x * (1 + i), 0), map.turbo.reduce((a, x, i) => a + (x.tau + x.immediate) * (1 + i), 0),
+  ].map((x) => Number(x.toPrecision(8)));
+}
+/** The same but for those last digits. */
+export const sameSums = (a: number[], b: number[]): boolean => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= 1e-5 * Math.abs(x));
 
 /** The maps shipped with the site (maps/index.json), fetched once. */
 let shipped: Promise<Set<string>> | null = null;
