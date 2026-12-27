@@ -103,7 +103,8 @@ tools used in industry before 1D gas dynamics):
   sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size). Ignition when the
-  Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T) reaches 1. Watson's
+  Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T; the pressure and temperature
+  terms added in the exponent, see the limitations) reaches 1. Watson's
   share of the fuel injected during the delay burns as a premixed spike; the rest burns
   as fast as the spray mixes (Chmela-Orthaber style: turbulent kinetic energy from the
   jet plus port swirl, over the chamber size), slowed by the O2 the burned gas no
@@ -538,6 +539,14 @@ and that a stock engine lands in the range of real naturally aspirated engines
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
+- Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
+  temperature term or multiplying it, and the second makes the delay less than half as long. The
+  original paper was not seen; the model adds them, as the sources that do not copy one another do,
+  and because it is what measurements bear out. Evaluated by itself (not in the simulator) against 30 published delays of
+  five engines with a single injection, it is 27 % short on average, 35 % RMS (multiplied: 69 % short); in
+  air alone 5 % short, 19 % RMS (11 of the 30). It does not know the oxygen, so with EGR (15-17 % O2) it is about
+  40 % short: at part load the real spray lights later than here, with more premixed burn. In the
+  cold (below 850 K at the end of compression) it is about 45 % short, so cold starts look easier than they are.
 - Live pedal: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
   (no shunt). Fuel mixed upstream (port or ideal vapour) is carried from the throttle,
   so a fuel cut is modelled as no combustion rather than as an empty intake.
