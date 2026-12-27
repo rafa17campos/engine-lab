@@ -555,6 +555,9 @@ const CAM_LATCH_ANGLE = 90;
 /** How far past its spark angle a cylinder still fires late when the spark moves earlier, deg. */
 const LATE_SPARK_WINDOW = 45;
 
+/** The same for a diesel's start of injection, deg. */
+const LATE_INJECTION_WINDOW = 45;
+
 function crossed(a: number, b: number, target: number): boolean {
   // Is target + 720 k inside (a, b] for some integer k?
   const k = Math.ceil((a - target) / 720);
@@ -1906,8 +1909,14 @@ export class EngineSimulator {
     const la = a - off, lb = b - off;
     const cyc = this.cyc[c];
     const inj = e.diesel ?? DEFAULT_DIESEL_INJECTION;
-    const soi = -inj.injectionStart;
-    if (cyc.ivc && !cyc.diesel && crossed(la, lb, soi)) {
+    // A start moved earlier between cycles can land behind a cylinder that has not injected yet (a
+    // four-cylinder has one at firing TDC as the cycle starts): it injects at once, late, and still
+    // before the start it was waiting for.
+    const start = -inj.injectionStart;
+    const lateBy = wrapCycle(la) - start;
+    const late = lateBy > 1e-9 && lateBy < LATE_INJECTION_WINDOW;
+    if (cyc.ivc && !cyc.diesel && (crossed(la, lb, start) || late)) {
+      const soi = late ? wrapCycle(la) : start;
       const mFuel = this.directFuelFor(c, o);
       const rhoF = g.fuel.liquidDensity ?? 830;
       const dp = Math.max(inj.railPressure - this.p[i], 1e5);
