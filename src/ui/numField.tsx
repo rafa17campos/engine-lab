@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { type FieldEvent, fieldStep } from './typing';
 
 /**
  * A number to type in. It counts when it is finished (Enter, leaving the field, or each press of its
@@ -9,13 +10,16 @@ import { flushSync } from 'react-dom';
 export function NumField({ label, value, onChange, min, max, step, unit }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string }) {
   /** What is being typed; null: the value itself. */
   const [text, setText] = useState<string | null>(null);
-  useEffect(() => setText(null), [value]);
   const input = useRef<HTMLInputElement>(null);
+  const on = (event: FieldEvent) => {
+    const { text, send } = fieldStep(event, value, min, max);
+    setText(text);
+    if (send !== undefined) onChange(send);
+  };
+  useEffect(() => on({ kind: 'given' }), [value]);
   const commit = () => {
-    const typed = input.current!.value;
-    const v = typed !== '' && Number.isFinite(Number(typed)) ? Math.min(Math.max(Number(typed), min), max) : value;
-    setText(null);
-    if (v !== value) onChange(v);
+    // Taken off the page while being typed in, there is nothing to finish.
+    if (input.current) on({ kind: 'finished', shown: input.current.value });
   };
   // The browser's own `change`, which comes when a number is finished; React's comes with every key.
   const latest = useRef(commit);
@@ -30,7 +34,7 @@ export function NumField({ label, value, onChange, min, max, step, unit }: { lab
     <label title={`${min} – ${max}${unit ? ` ${unit}` : ''}`}>
       {label}
       <input ref={input} type="number" className="num-input" min={min} max={max} step={step} value={text ?? String(value)}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => on({ kind: 'typed', text: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
         onBlur={commit} />
       {unit}
