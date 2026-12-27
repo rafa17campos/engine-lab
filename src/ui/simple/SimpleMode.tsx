@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineView, strokeOf } from '../EngineView';
 import type { UiState } from '../params';
 import { Spinner, StaleZone } from '../stale';
-import type { PointOutput, useSimulation } from '../useSimulation';
+import type { Failure, PointOutput, useSimulation } from '../useSimulation';
 import { Controls } from './Controls';
 import { EngineCards } from './EngineCards';
 import { Experiments } from './Experiments';
@@ -28,8 +28,8 @@ interface Props {
   current: boolean;
   /** It has been for another one long enough to say so. */
   stale: boolean;
-  /** The last thing computed failed, and nothing is being computed since. */
-  error: boolean;
+  /** Why the last thing computed failed, if nothing is being computed since. */
+  error: Failure | null;
   onRetry: () => void;
   /** All there could be, always in the same order. */
   jobs: Job[];
@@ -49,7 +49,7 @@ interface Props {
 export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
   const { t } = useTranslation();
   const now = useRef<HTMLHeadingElement>(null);
-  const failed = error && !current;
+  const failed = !!error && !current;
   /** The experiments only take figures computed from nothing. */
   const fresh = current && out?.fresh ? out : null;
   const busy = !failed && (!out || stale);
@@ -89,10 +89,10 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
             <span className={`simple-busy${busy ? ' on' : ''}`} role="status">{busy && <><Spinner /> {t(long ? 'simple.computingLong' : 'simple.computing')}</>}</span>
             {busy && long && <PassingButton then={now} className="simple-stop" aria-label={t('simple.stopPoint')} onClick={sim.stopPoint}>{t('simple.stop')}</PassingButton>}
           </div>
-          {failed ? <Failed then={now} onRetry={onRetry} /> : <StaleZone stale={stale}><Now out={out} /></StaleZone>}
+          {failed ? <Failed then={now} unloaded={error?.unloaded} onRetry={onRetry} /> : <StaleZone stale={stale}><Now out={out} /></StaleZone>}
         </section>
       </main>
-      <Experiments ui={ui} sim={sim} out={fresh} failed={error && !fresh} told={failed} onRetry={onRetry} simple={simple} />
+      <Experiments ui={ui} sim={sim} out={fresh} failed={fresh ? null : error} told={failed} onRetry={onRetry} simple={simple} />
       <footer className="hint">
         <p>{t('simple.about')} {t('about.license')}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('about.source')}</a></>}</p>
       </footer>

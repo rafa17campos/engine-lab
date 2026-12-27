@@ -497,7 +497,7 @@ export function App() {
       { id: 'test', busy: doctor.busy, stop: doctor.cancel },
     ];
     return (
-      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={!!sim.error && !sim.pointBusy}
+      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
         onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );
@@ -611,7 +611,7 @@ export function App() {
         </aside>
 
         <main>
-          {sim.error && <div className="error">{sim.error}</div>}
+          {sim.error && <div className="error">{sim.error.message}</div>}
           {!r ? (
             <p className="note">{t('app.computing')}</p>
           ) : (

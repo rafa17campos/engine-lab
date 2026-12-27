@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { CycleResult } from '../../core/simulator';
 import { effectiveConfig, type UiState } from '../params';
 import { Spinner } from '../stale';
-import type { PointOutput, useSimulation } from '../useSimulation';
+import type { Failure, PointOutput, useSimulation } from '../useSimulation';
 import { Experiment, experimentBefore, EXPERIMENTS } from './experiments';
 import { experimentValues, figures } from './figures';
 import { Failed, isLong, PassingButton } from './Failed';
@@ -12,7 +12,7 @@ import type { SimpleModeState } from './useSimpleMode';
 const COLUMNS = ['force', 'power', 'fuel'] as const;
 
 /** The "Try this" buttons of the engine on screen and, once one is pressed, what it did. */
-export function Experiments({ ui, sim, out, failed, told, onRetry, simple }: { ui: UiState; sim: ReturnType<typeof useSimulation>; /** The result for the engine as it is now; null while it computes. */ out: PointOutput | null; /** It could not be computed. */ failed: boolean; /** And the screen says so somewhere else. */ told: boolean; onRetry: () => void; simple: SimpleModeState }) {
+export function Experiments({ ui, sim, out, failed, told, onRetry, simple }: { ui: UiState; sim: ReturnType<typeof useSimulation>; /** The result for the engine as it is now; null while it computes. */ out: PointOutput | null; /** It could not be computed. */ failed: Failure | null; /** And the screen says so somewhere else. */ told: boolean; onRetry: () => void; simple: SimpleModeState }) {
   const { t } = useTranslation();
   const list = EXPERIMENTS[ui.presetId] ?? [];
   const buttons = useRef<HTMLUListElement>(null);
@@ -41,7 +41,7 @@ export function Experiments({ ui, sim, out, failed, told, onRetry, simple }: { u
   );
 }
 
-function Running({ x, here, ui, sim, out, failed, told, onRetry, onUndo }: { x: Experiment; here: boolean; ui: UiState; sim: ReturnType<typeof useSimulation>; out: PointOutput | null; failed: boolean; told: boolean; onRetry: () => void; onUndo: () => void }) {
+function Running({ x, here, ui, sim, out, failed, told, onRetry, onUndo }: { x: Experiment; here: boolean; ui: UiState; sim: ReturnType<typeof useSimulation>; out: PointOutput | null; failed: Failure | null; told: boolean; onRetry: () => void; onUndo: () => void }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -66,7 +66,7 @@ function Running({ x, here, ui, sim, out, failed, told, onRetry, onUndo }: { x: 
   }, []);
   const after = out?.result;
   const ready = before && after;
-  const failedBefore = useMemo(() => !before && !!sim.referenceError(beforeConfig, true, true), [before, beforeConfig, sim.referenceErrors]); // eslint-disable-line react-hooks/exhaustive-deps
+  const failedBefore = useMemo(() => (before ? undefined : sim.referenceError(beforeConfig, true, true)), [before, beforeConfig, sim.referenceErrors]); // eslint-disable-line react-hooks/exhaustive-deps
   const long = (sim.referenceBusy && isLong(sim.referenceSeconds)) || (!after && isLong(sim.live?.seconds));
   const cell = (r: CycleResult | undefined, c: (typeof COLUMNS)[number], none: boolean) => {
     if (!r) return none ? '—' : '…';
@@ -86,14 +86,16 @@ function Running({ x, here, ui, sim, out, failed, told, onRetry, onUndo }: { x: 
           {COLUMNS.map((c) => (
             <tr key={c} className={here && c === x.watch ? 'watch' : undefined}>
               <th scope="row">{t(`simple.figures.${c}`)}</th>
-              <td>{cell(before, c, failedBefore)}</td>
-              <td>{cell(after, c, failed)}</td>
+              <td>{cell(before, c, !!failedBefore)}</td>
+              <td>{cell(after, c, !!failed)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <div className="simple-result-text" aria-live="polite">
-        {failed || failedBefore ? <Failed then={title} quiet={told} onRetry={() => { if (failed) onRetry(); if (!before?.converged) compute(); }} />
+      {/* A failure is an alert of its own, or silent if told somewhere else: outside what is read as it changes. */}
+      {(failed || failedBefore) && <Failed then={title} unloaded={failed?.unloaded || failedBefore?.unloaded} quiet={told} onRetry={() => { if (failed) onRetry(); if (!before?.converged) compute(); }} />}
+      <div className={failed || failedBefore ? undefined : 'simple-result-text'} aria-live="polite">
+        {failed || failedBefore ? null
           : ready && !(before.converged && after.converged) ? <p>{t('simple.experiments.unsettled')}</p>
           : !here ? <p>{t('simple.experiments.moved')}</p>
           : ready ? <p><b>{t('simple.experiments.happened')}.</b> {t(`${key}.result`, experimentValues(before, after))}</p>

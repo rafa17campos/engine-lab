@@ -21,18 +21,18 @@ export function useBackend(): 'wasm' | 'ts' | undefined {
   );
 }
 
-/**
- * A worker for the jobs below. `onFail`: it could not even load (no network, a new version just
- * published) or broke outside a job, so nothing more will come out of it.
- */
-function makeWorker(onFail: (message: string) => void) {
+/** Why something could not be computed. `unloaded`: its worker could not even load (no network, a new version just published). */
+export interface Failure { message: string; unloaded?: boolean }
+
+/** A worker for the jobs below. `onFail`: it did not load or broke outside a job, so nothing more will come out of it. */
+function makeWorker(onFail: (message: string, unloaded: boolean) => void) {
   const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   w.addEventListener('message', (ev) => {
     if (ev.data?.kind !== 'backend' || ev.data.name === backend) return;
     backend = ev.data.name;
     backendListeners.forEach((cb) => cb());
   });
-  w.addEventListener('error', (ev) => onFail(ev.message || i18n.t('app.workerFailed')));
+  w.addEventListener('error', (ev) => onFail(ev.message || i18n.t('app.workerFailed'), !ev.message));
   return w;
 }
 
@@ -55,14 +55,14 @@ function useJobWorker() {
     const id = ++seq.current;
     listener.current = onMessage;
     if (!worker.current) {
-      const w = makeWorker((message) => {
+      const w = makeWorker((message, unloaded) => {
         if (worker.current !== w) return;
         w.terminate();
         worker.current = null;
         if (!busyRef.current) return;
         busyRef.current = false;
         setBusy(false);
-        listener.current({ id: seq.current, kind: 'error', message });
+        listener.current({ id: seq.current, kind: 'error', message, unloaded });
       });
       worker.current = w;
     }
@@ -271,7 +271,7 @@ export function useSimulation() {
   /** ECU calibration: boost by rpm, then cells, across the pool. */
   const calibrate = useJobPool(CALIBRATION_POOL_SIZE);
   const [output, setOutput] = useState<PointOutput | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   /** The point being computed, cycle by cycle, while it takes a while. */
   const [live, setLive] = useState<LivePoint | null>(null);
 
@@ -289,7 +289,7 @@ export function useSimulation() {
         if (m.kind === 'progress') { setLive({ config, settling: m.settling, seconds: m.seconds }); return; }
         setLive(null);
         settled.keep(config, 'point', quick, m.state);
-        if (m.kind === 'error') setError(m.message);
+        if (m.kind === 'error') setError({ message: m.message, unloaded: m.unloaded });
         else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, fresh, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
       });
     },
@@ -299,12 +299,12 @@ export function useSimulation() {
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
-  const [referenceErrors, setReferenceErrors] = useState<Record<string, string>>({});
+  const [referenceErrors, setReferenceErrors] = useState<Record<string, Failure>>({});
   /** Time spent on a `fresh` one so far, s. */
   const [referenceSeconds, setReferenceSeconds] = useState(0);
   /** `quick` and `fresh` as in `runPoint`. */
   const referenceFor = (config: EngineConfig, quick = precision === 'quick', fresh = false): CycleResult | undefined => references[referenceKey(config, quick, fresh)];
-  const referenceError = (config: EngineConfig, quick: boolean, fresh: boolean): string | undefined => referenceErrors[referenceKey(config, quick, fresh)];
+  const referenceError = (config: EngineConfig, quick: boolean, fresh: boolean): Failure | undefined => referenceErrors[referenceKey(config, quick, fresh)];
   const runReference = useCallback(
     (config: EngineConfig, quick = isQuick(), fresh = false) => {
       const key = referenceKey(config, quick, fresh);
@@ -314,7 +314,7 @@ export function useSimulation() {
       reference.run(fresh ? { kind: 'point', config, quick } : { kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'progress') { setReferenceSeconds(m.seconds); return; }
         setReferenceSeconds(0);
-        if (m.kind === 'error') setReferenceErrors((r) => ({ ...r, [key]: m.message }));
+        if (m.kind === 'error') setReferenceErrors((r) => ({ ...r, [key]: { message: m.message, unloaded: m.unloaded } }));
         else setReferences((r) => ({ ...r, [key]: { ...m.result, trace: undefined } }));
       });
     },
