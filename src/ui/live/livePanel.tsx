@@ -53,7 +53,6 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const vehicleKey = JSON.stringify(vehicle);
   const model = useMemo(() => liveModel(engine, map, vehicle), [map, vehicleKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const turbo = map.turbo.length > 0;
-  const mapEnd = map.rpms[map.rpms.length - 1];
   const density = FUELS[engine.fuel.id].liquidDensity ?? 745;
 
   const [running, setRunning] = useState(false);
@@ -312,7 +311,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   return (
     <section className="live">
       {!plain && <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />}
-      {!plain && !engine.ecu?.enabled && <p className="hint live-no-ecu">{t(mapEnd < model.revLimit ? 'live.noEcu' : 'live.noEcuMapEnd', { map: num(mapEnd), end: num(model.revLimit) })}</p>}
+      {!plain && !engine.ecu?.enabled && <p className="hint live-no-ecu">{t('live.noEcu', { end: num(model.revLimit) })}</p>}
       <div
         ref={stage}
         className={`live-stage card${running ? ' running' : ''}`}

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { readStored } from './storage';
 
 /**
  * How the app computes: 'quick' runs points on `quickOptions` (src/core/backend.ts), each from where
@@ -9,7 +10,7 @@ import { useSyncExternalStore } from 'react';
  */
 export type Precision = 'quick' | 'full';
 const STORAGE = 'engine-lab-precision';
-let current: Precision = (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE) === 'full') ? 'full' : 'quick';
+let current: Precision = readStored(STORAGE) === 'full' ? 'full' : 'quick';
 const listeners = new Set<() => void>();
 
 export const getPrecision = (): Precision => current;

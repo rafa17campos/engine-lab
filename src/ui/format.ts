@@ -19,6 +19,9 @@ export function num(v: number, digits = 0): string {
 /** Signed number for changes, e.g. "+3,1" or "−0,4". */
 export const signed = (v: number, digits = 0) => (v > 0 ? '+' : '') + num(v, digits);
 
+/** The figures of a finding, a note or a remedy, for its text. */
+export const figures = (values: Record<string, number> = {}): Record<string, string> => Object.fromEntries(Object.entries(values).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
+
 /** Temperature with Celsius first, e.g. "298 °C · 571 K". */
 export const tempBoth = (kelvin: number) => `${num(kelvin - 273.15, 0)} °C · ${num(kelvin, 0)} K`;
 

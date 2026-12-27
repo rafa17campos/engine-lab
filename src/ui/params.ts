@@ -1,6 +1,7 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
+import { cloneConfig, COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
-import { defaultEcu } from '../core/ecu';
+import { defaultEcu, EcuConfig, ecuForFuel } from '../core/ecu';
+import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
 import i18n from './i18n';
@@ -15,7 +16,11 @@ export interface UiState {
   presetId: string;
   config: EngineConfig;
   extras: Extras;
+  /** The settings left behind when the fuel was switched, for switching back (`setFuel`). */
+  otherFuel?: OtherFuel;
 }
+
+export type OtherFuel = Pick<EngineConfig, 'fuel' | 'diesel' | 'ecu'>;
 
 /** Sidebar groups: what you drive, what the ECU sets, the hardware, then the model's own knobs. */
 export type Group = 'drive' | 'ecu' | 'block' | 'head' | 'breathing' | 'turbo' | 'aftertreatment' | 'egr' | 'fuel' | 'ambient' | 'model';
@@ -102,20 +107,56 @@ const dieselOf = (s: UiState) => s.config.diesel ?? DEFAULT_DIESEL_INJECTION;
 export const ecuOn = (s: UiState) => !!s.config.ecu?.enabled;
 const manual = (s: UiState) => !ecuOn(s);
 
-/** Switch fuel, moving the settings that only make sense for one of them to sensible values. */
+/** Octane numbers of a petrol: the range of its control. */
+const PETROL_OCTANE = [85, 105] as const;
+
+/**
+ * What an engine with nothing kept aside had with its preset's fuel: those switched by an earlier version,
+ * or whose saved settings were damaged. The mixture and the kind of injection were overwritten, so the
+ * preset's; the rest is what stayed in the engine, the ECU's maps too, or the preset's if they did not.
+ */
+function presetFuel(s: UiState, id: string): OtherFuel | undefined {
+  if (PRESETS[s.presetId]?.fuel.id !== id) return undefined;
+  const preset = cloneConfig(PRESETS[s.presetId]), { fuel, diesel, ecu } = s.config;
+  return id === 'diesel'
+    ? { fuel: { ...preset.fuel, cetane: fuel.cetane ?? preset.fuel.cetane }, diesel, ecu: ecu?.injection ? ecu : preset.ecu }
+    : { fuel: { ...preset.fuel, octane: fuel.octane }, ecu: ecu?.spark ? ecu : preset.ecu };
+}
+
+/**
+ * Switch fuel. What only makes sense for one of them (its own settings, the injection, the ECU's maps
+ * for it) is kept aside and comes back with it, so going there and back leaves the config as it was.
+ * The first time, the other fuel starts from ordinary settings and the ECU's default maps for it.
+ */
 function setFuel(s: UiState, id: string) {
-  const f = s.config.fuel;
-  if (f.id === id) return;
-  f.id = id;
-  if (id === 'diesel') {
-    f.injection = 'direct';
-    f.equivalenceRatio = 1 / 1.3;
-    f.cetane = f.cetane ?? 52;
-    s.config.diesel = s.config.diesel ?? { ...DEFAULT_DIESEL_INJECTION };
+  const c = s.config;
+  if (c.fuel.id === id) return;
+  const { fuel, diesel, ecu } = c;
+  const left: OtherFuel = JSON.parse(JSON.stringify({ fuel, diesel, ecu }));
+  const kept = s.otherFuel?.fuel.id === id ? s.otherFuel : presetFuel(s, id);
+  if (kept) {
+    c.fuel = kept.fuel;
+    if (kept.diesel) c.diesel = kept.diesel;
+    else delete c.diesel;
+  } else if (id === 'diesel') {
+    c.fuel = { ...fuel, id, injection: 'direct', equivalenceRatio: 1 / 1.3, cetane: fuel.cetane ?? 52 };
+    c.diesel = diesel ?? { ...DEFAULT_DIESEL_INJECTION };
   } else {
-    f.injection = 'port';
-    f.equivalenceRatio = 1;
+    c.fuel = { ...fuel, id, injection: 'port', equivalenceRatio: 1 };
   }
+  // A diesel's own octane (25) is no petrol's.
+  if (!isDiesel(s) && c.fuel.octane < PETROL_OCTANE[0]) c.fuel = { ...c.fuel, octane: FUELS[id].defaultOctane };
+  if (ecu) c.ecu = ecuForFuel(c, ecu, kept?.ecu);
+  s.otherFuel = left;
+}
+
+/**
+ * The ECU to go back to from the engine as edited (the app's altitude not in it, as when it was switched):
+ * the preset's or, running on the other fuel, that one with the default maps for this fuel.
+ */
+export function originalEcu(s: UiState): EcuConfig | undefined {
+  const shipped = cloneConfig(PRESETS[s.presetId]).ecu;
+  return shipped && !!shipped.injection !== isDiesel(s) ? ecuForFuel(s.config, shipped) : shipped;
 }
 
 /**
@@ -222,7 +263,8 @@ export const PARAMS: ParamDef[] = [
     kind: 'select', key: 'injection', group: 'fuel', visible: petrolOnly, options: ['vapour', 'port', 'airbox', 'direct'],
     get: (s) => (s.config.fuel.injection === 'port' && s.config.fuel.airShare !== undefined ? 'airbox' : s.config.fuel.injection ?? 'vapour'), set: setInjection,
   },
-  { ...slider('octane', 'fuel', 85, 105, 1, 'RON', (s) => s.config.fuel.octane, (s, v) => (s.config.fuel.octane = v)), visible: petrolOnly },
+  // A diesel's own octane (25) is no petrol's: seen from one, as the original of an engine switched to petrol, the usual.
+  { ...slider('octane', 'fuel', ...PETROL_OCTANE, 1, 'RON', (s) => (isDiesel(s) ? FUELS.gasoline.defaultOctane : s.config.fuel.octane), (s, v) => (s.config.fuel.octane = v)), visible: petrolOnly },
   { ...slider('sparkAdvance', 'ecu', -15, 50, 0.5, '°', (s) => s.config.combustion.sparkAdvance, (s, v) => (s.config.combustion.sparkAdvance = v), 1), visible: (s) => petrolOnly(s) && manual(s) },
   { ...slider('burnDuration', 'model', 25, 90, 1, '°', (s) => s.config.combustion.burnDuration, (s, v) => (s.config.combustion.burnDuration = v)), visible: petrolOnly },
   slider('combustionEfficiency', 'model', 85, 100, 0.5, '%', (s) => s.config.combustion.efficiency * 100, (s, v) => (s.config.combustion.efficiency = v / 100), 1),

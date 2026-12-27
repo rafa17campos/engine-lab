@@ -32,10 +32,9 @@
  *    not slow an engine the wheels are driving. Robotised and sequential boxes refuse it too.
  *  - Automatic box: the harder the pedal, the later it changes up, at full pedal at the best
  *    points of the road test; it changes down when the lower gear is well below its own point.
- *  - Without the ECU there is no rev limiter, as in the road test, and the change-up points go up
- *    to the piston speed that ends the range (topRpm). The map may end before: past its last speed
- *    the torque stays as it is there. The fuel is only cut at the end of all that, because nothing
- *    is known of the engine beyond; the full model goes on until it comes apart.
+ *  - Without the ECU there is no rev limiter, as in the road test: the map, and the change-up points
+ *    with it, go on to the end of the range (rangeEnd). The fuel is cut there, because nothing is
+ *    known of the engine beyond; the full model goes on until it comes apart.
  *  - Tyres: the driven ones pass at most the vehicle's traction share of the load on them and the
  *    engine is held back to that (traction control: no wheelspin). Braking, all the grip.
  *  - Idle: below the lightest pedal of the map the torque goes with the fuel (the Willans line);
@@ -47,7 +46,7 @@
  * after the pedal moves (intake filling, mixture and boost control), what is between its speeds.
  * scripts/live-check.ts measures how much against the full model.
  */
-import { EngineConfig, topRpm } from './config';
+import { EngineConfig, rangeEnd } from './config';
 import { FUELS } from './thermo/fuels';
 import { clutchCapacity, DRIVE, GEARBOXES, roadForce, shiftPlanFrom, Vehicle } from './drive';
 import { EngineMap, idleRpm, immediatePedal, lookup, MapPoint, motoringTorque, pedalFor, torqueAt } from './engineMap';
@@ -90,7 +89,7 @@ export interface LiveModel {
   /** How gears change: driver's clutch, or racing dogs with a short cut. */
   box: LiveBox;
   shiftTime: number;
-  /** Speed at which the fuel is cut, rpm: the limiter's or, without the ECU, the end of what is known. */
+  /** Speed at which the fuel is cut, rpm: the limiter's or, without the ECU, the end of the range and of the map. */
   revLimit: number;
   idle: number;
   /** Command that holds the idle speed with nothing to pull (below the map's first pedal: its share). */
@@ -180,12 +179,12 @@ export const defaultBox = (v: Vehicle): LiveBox => (v.downforceArea ? 'dog' : 'm
 export function liveModel(e: EngineConfig, map: EngineMap, vehicle: Vehicle, options: { box?: LiveBox; shiftTime?: number; rotatingMass?: number; idle?: number } = {}): LiveModel {
   const box = options.box ?? defaultBox(vehicle);
   const end = map.rpms[map.rpms.length - 1];
-  const revLimit = e.ecu?.enabled ? Math.min(e.ecu.revLimit, end) : Math.max(topRpm(e), end);
+  const revLimit = Math.min(rangeEnd(e), end);
   const idle = options.idle ?? Math.max(idleRpm(e), map.rpms[0]);
   const lightest = torqueAt(map, idle, map.pedals[0]);
   const drag = motoringTorque(map, idle);
   const fullLoad = map.rpms.map((rpm, i) => ({ rpm, torque: map.points[i][map.pedals.length - 1].torque }));
-  const launchRpm = launchSpeed(map, idle, e.ecu?.revLimit ?? end);
+  const launchRpm = launchSpeed(map, idle, rangeEnd(e));
   return {
     engine: e, map, vehicle, box,
     shiftTime: options.shiftTime ?? GEARBOXES[box].times[0],

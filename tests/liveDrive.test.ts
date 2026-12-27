@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cloneConfig, EngineConfig } from '../src/core/config';
+import { cloneConfig, EngineConfig, rangeEnd } from '../src/core/config';
 import { defaultVehicle, DRIVE, roadForce, shiftPlanFrom, Vehicle } from '../src/core/drive';
-import { EngineMap, immediatePedal, lookup, mapKey, motoringTorque, pedalFor, torqueAt } from '../src/core/engineMap';
+import { EngineMap, immediatePedal, lookup, mapFits, mapKey, mapRpms, motoringTorque, pedalFor, torqueAt } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
 import { advanceLive, askGear, kineticEnergy, LIVE, LiveInput, LiveModel, liveModel, LiveState, rpmInGear, startLive, stepLive, topSpeed } from '../src/core/liveDrive';
 import { performanceSheet } from '../src/core/performance';
@@ -195,14 +195,24 @@ describe('driving live on the map', () => {
       const on = liveModel(e, map, v);
       for (const up of on.up) expect(up).toBeLessThanOrEqual(on.revLimit - DRIVE.limiterHysteresis);
       e.ecu!.enabled = false;
-      // The box and the limit are what is tried here: the map of the same engine with its ECU will do.
-      const m = liveModel(e, map, v);
-      expect(m.up).toEqual(shiftPlanFrom(e, v, map.rpms.map((rpm, i) => ({ rpm, torque: map.points[i][map.pedals.length - 1].torque }))).up);
-      for (const up of m.up) expect(up).toBeLessThanOrEqual(m.revLimit - DRIVE.limiterHysteresis);
+      // The box and the limit are what is tried here: the map of the same engine with its ECU will do,
+      // with its last row again for those that a map without it has beyond.
+      const rpms = mapRpms(e), last = map.rpms.length - 1;
+      const free = { ...map, rpms, points: rpms.map((_, i) => map.points[Math.min(i, last)]), motoring: rpms.map((_, i) => map.motoring[Math.min(i, last)]) };
+      expect(mapFits(e, free), id).toBe(true);
+      const m = liveModel(e, free, v);
+      // The end of the range, but for the rounding of the map's last row.
+      expect(Math.abs(m.revLimit - rangeEnd(e)), id).toBeLessThanOrEqual(25);
+      expect(m.up).toEqual(shiftPlanFrom(e, v, rpms.map((rpm, i) => ({ rpm, torque: free.points[i][map.pedals.length - 1].torque }))).up);
+      for (const up of m.up) expect(up).toBeLessThanOrEqual(rangeEnd(e) - DRIVE.limiterHysteresis);
+      // It pulls away at the speed the performance figures do.
+      expect(m.launchRpm, id).toBe(performanceSheet(e, free, v).launchRpm);
+      expect(on.launchRpm, id).toBe(performanceSheet(PRESETS[id], map, v).launchRpm);
       const gears = [0];
       let s = run(m, startLive(m), FLOOR, 40, (x) => {
         if (x.gear !== gears[gears.length - 1]) gears.push(x.gear);
-        if (x.cut === 'limiter' && x.gear < v.gears.length - 1) throw new Error(`${id}: limiter in gear ${x.gear + 1}, ${x.rpm} rpm`);
+        // With the drive open a racing engine runs on a little past its change-up point, with the ECU as well.
+        if (x.cut === 'limiter' && x.phase === 'locked' && x.gear < v.gears.length - 1) throw new Error(`${id}: limiter in gear ${x.gear + 1}, ${x.rpm} rpm`);
       });
       expect(gears, id).toEqual(gears.map((_, i) => i));
       expect(gears.length, id).toBeGreaterThan(2);

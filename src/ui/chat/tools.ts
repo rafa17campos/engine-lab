@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
-import { diagnoseGeometry, diagnoseRange, knockAtEdge } from '../../core/diagnostics';
+import { diagnoseGeometry, diagnoseRange, knockAtEdge, RangeFinding } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
 import { Points, repair, replay } from '../../core/repair';
@@ -10,6 +10,7 @@ import { defaultEcu, EcuConfig, EGR_MAX_RATE, Map1D, Map2D } from '../../core/ec
 import { mapKey } from '../../core/engineMap';
 import { loadCalibration } from '../calibrationCache';
 import { PRESETS } from '../../core/engines/presets';
+import { figures } from '../format';
 import { effectiveConfig, PARAMS, UiState } from '../params';
 
 /**
@@ -237,6 +238,9 @@ function pointSummary(e: EngineConfig, r: CycleResult) {
   };
 }
 
+/** A finding as the interface writes it. */
+const findingText = (t: TFunction, f: RangeFinding): string => t(`diag.items.${f.id}`, { defaultValue: f.id, ...figures(f.values) });
+
 const fail = (message: string) => JSON.stringify({ error: message });
 
 /** Runs one tool; the result is JSON text for the model. */
@@ -290,14 +294,14 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       if (!Number.isFinite(rpm) || rpm < 300 || rpm > 25000) return fail('rpm between 300 and 25000');
       if (!Number.isFinite(throttle) || throttle < 0 || throttle > 1) return fail('throttle between 0 and 1');
       const r = await ctx.point(config, rpm, throttle);
-      return JSON.stringify({ rpm, throttle, ...pointSummary(config, r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values, text: ctx.t(`diag.items.${f.id}`, { defaultValue: f.id, ...Object.fromEntries(Object.entries(f.values ?? {}).map(([k, v]) => [k, r1(v)])) }) })) });
+      return JSON.stringify({ rpm, throttle, ...pointSummary(config, r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values, text: findingText(ctx.t, f) })) });
     }
     case 'diagnose': {
       const [points] = await ctx.evaluate([config]);
       const findings = diagnoseRange(config, points);
       return JSON.stringify({
         geometry: diagnoseGeometry(config).map((d) => ({ id: d.id, severity: d.severity, values: d.values })),
-        findings: findings.map((f) => ({ id: f.id, severity: f.severity, worst_rpm: r1(f.worstRpm, 0), rpms: f.rpms.map((x) => r1(x, 0)), values: f.values, caused_by: f.causedBy, text: ctx.t(`diag.items.${f.id}`, { defaultValue: f.id }) })),
+        findings: findings.map((f) => ({ id: f.id, severity: f.severity, worst_rpm: r1(f.worstRpm, 0), rpms: f.rpms.map((x) => r1(x, 0)), values: f.values, caused_by: f.causedBy, text: findingText(ctx.t, f) })),
         full_pedal: points.map((p) => ({ rpm: r1(p.rpm, 0), ...pointSummary(config, p.result) })),
       });
     }
@@ -436,7 +440,8 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'use_design': {
       const d = ctx.designs.get(String(input.design_id));
       if (!d) return fail('unknown design_id');
-      ctx.setUi((s) => ({ presetId: d.template, config: d.config, extras: s.extras }));
+      // Nothing of the engine it replaces: its other fuel, its friction and altitude (the design was worked out without).
+      ctx.setUi(() => ({ presetId: d.template, config: d.config, extras: { frictionScale: 1, altitude: 0 } }));
       return JSON.stringify({ loaded: input.design_id });
     }
     default:

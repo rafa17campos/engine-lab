@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originalEngine } from '../originalEngine';
 import type { UiState } from '../params';
+import { readStored, store } from '../storage';
 import type { Wheel } from './drive';
 import { EXPERIMENTS, experimentAfter } from './experiments';
 import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, type Loaded, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
@@ -10,11 +11,8 @@ const STATE_STORAGE = 'engine-lab-simple';
 /** What is noted of the engine loaded, saved whenever the app saves that engine. */
 const ABOUT_STORAGE = 'engine-lab-simple-engine';
 
-const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
-const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode, or full */ } };
-
 /** The mode, its notes and the engine to open with. `ui`: the engine as the app reads it from `engineStorage`, before it saves it. */
-export const startApp = (engineStorage: string, ui: UiState): Start => resume({ mode: read(MODE_STORAGE), notes: read(STATE_STORAGE), about: read(ABOUT_STORAGE), engine: read(engineStorage) }, ui);
+export const startApp = (engineStorage: string, ui: UiState): Start => resume({ mode: readStored(MODE_STORAGE), notes: readStored(STATE_STORAGE), about: readStored(ABOUT_STORAGE), engine: readStored(engineStorage) }, ui);
 
 /**
  * Whether the app shows the simple mode, and what its screen does to the engine loaded, which both
@@ -30,7 +28,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     return { state, own: on && isOwn(ui, state.applied), experiment: on ? experimentStatus(ui, state.applied) : null };
   }, [on, saved, ui]);
   useEffect(() => { if (state !== saved) setSaved(state); }, [state, saved]);
-  useEffect(() => write(MODE_STORAGE, on ? 'simple' : 'complete'), [on]);
+  useEffect(() => store(MODE_STORAGE, on ? 'simple' : 'complete'), [on]);
 
   // Every tab of the app saves its notes in the same place. What another one has written is brought in
   // before writing over it, and as it is written, so that no tab loses an engine of another's.
@@ -42,14 +40,14 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   }, []);
   const known = useRef(firstKnown(start.notes, start.state));
   useEffect(() => {
-    const x = sync(known.current, read(STATE_STORAGE), on, state, ui);
+    const x = sync(known.current, readStored(STATE_STORAGE), on, state, ui);
     known.current = x.known;
-    if (x.write !== null) write(STATE_STORAGE, x.write);
+    if (x.write !== null) store(STATE_STORAGE, x.write);
     if (x.state !== state) setSaved(x.state);
     if (x.renumbered.size) setUi((s) => renumber(s, x.renumbered));
   }, [state, heard]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only as the engine itself is saved: at any other time the one saved may be another tab's.
-  useEffect(() => write(ABOUT_STORAGE, JSON.stringify(aboutLoaded(state))), [ui]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => store(ABOUT_STORAGE, JSON.stringify(aboutLoaded(state))), [ui]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The mode as of now, for what finishes later than the render it was started in.
   const onNow = useRef(on);

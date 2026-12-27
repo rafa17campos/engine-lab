@@ -11,7 +11,8 @@ import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
-import { mergeConfig, mergeDefaults } from './savedEngine';
+import { openSaved } from './savedEngine';
+import { readStored, store } from './storage';
 import { changed, designed, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
@@ -72,8 +73,9 @@ function exportState({ mine: _, ...ui }: Loaded): void {
 /** An exported engine back into the app; fields added since it was saved take the preset's values. */
 function parseImport(text: string): UiState {
   const s = JSON.parse(text) as Partial<UiState> & { format?: string };
-  if (s.format !== EXPORT_FORMAT || !s.config || !s.presetId || !PRESETS[s.presetId]) throw new Error('format');
-  return { presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults(initialState(s.presetId).extras, s.extras ?? initialState(s.presetId).extras) };
+  const ui = s.format === EXPORT_FORMAT ? openSaved(s) : undefined;
+  if (!ui) throw new Error('format');
+  return ui;
 }
 
 function loadState(): UiState {
@@ -81,7 +83,8 @@ function loadState(): UiState {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
       const s = JSON.parse(raw) as UiState;
-      if (s.config && s.extras && PRESETS[s.presetId]) return { ...s, config: mergeConfig(PRESETS[s.presetId], s.config) };
+      const ui = openSaved(s);
+      if (ui) return { ...s, otherFuel: undefined, ...ui };
     }
   } catch { /* ignore */ }
   return initialState();
@@ -127,7 +130,7 @@ export function App() {
   const [designOpen, setDesignOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   // First steps: a one-line bar until opened; "Hide" removes it (the header button brings it back).
-  const [guideShown, setGuideShown] = useState(() => localStorage.getItem(GUIDE_STORAGE) !== '1');
+  const [guideShown, setGuideShown] = useState(() => readStored(GUIDE_STORAGE) !== '1');
   const [guideOpen, setGuideOpen] = useState(false);
   const sim = useSimulation();
   const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -141,7 +144,7 @@ export function App() {
   // starts moves them by up to 1 %.
   const fresh = simple.on && simple.experiment !== null;
   // Persist and re-simulate (debounced) on every change.
-  useEffect(() => localStorage.setItem(STORAGE, JSON.stringify(ui)), [ui]);
+  useEffect(() => store(STORAGE, JSON.stringify(ui)), [ui]);
   // At rest while the simple mode drives: the engine on its screen waits as it was.
   const atWheel = simple.on ? simple.wheel : null, resting = atWheel !== null;
   const rested = useRef(false);
@@ -733,7 +736,7 @@ export function App() {
                   {tab === 'ecu' && (
                     <EcuTab
                       config={out?.config ?? config}
-                      original={original.config.ecu}
+                      ui={ui}
                       result={r}
                       onChange={setEcu}
                       calibration={calibration}

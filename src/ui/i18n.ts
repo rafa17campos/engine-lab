@@ -1,5 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { readStored } from './storage';
 
 const en = {
   app: {
@@ -795,8 +796,7 @@ const en = {
     preparing: 'Preparing the sound with the full model: {{done}} of {{total}} engine speeds. You can drive meanwhile.',
     noSound: 'This browser cannot make the sound as you drive.',
     tooSlow: 'The sound is off: for several seconds this device has not made it fast enough. Press Sound to try again.',
-    noEcu: 'Without the ECU there is no rev limiter. The map ends at {{map}} rpm: beyond it the torque stays as it is there, and at {{end}} rpm the fuel is cut, because nothing is known of the engine past that.',
-    noEcuMapEnd: 'Without the ECU there is no rev limiter. Here the fuel is cut at {{end}} rpm, where the map ends, because nothing is known of the engine past that.',
+    noEcu: 'Without the ECU there is no rev limiter. Here the fuel is cut at {{end}} rpm, where the map ends, because nothing is known of the engine past that.',
     soundFailed: 'The sound of this engine could not be prepared.',
     lights: {
       limiter: 'Limiter', limiterHelp: 'The rev limiter is cutting the fuel',
@@ -840,7 +840,7 @@ const en = {
       progress: '{{percent}} % · {{elapsed}} so far',
       eta: 'about {{left}} left',
       etaPending: 'estimating time left…',
-      explain: 'Learning runs the full model at 100 operating points and a few turbo steps, on all the processor cores (one to a few minutes). The map is kept in the browser.',
+      explain: 'Learning runs the full model at more than a hundred operating points and a few turbo steps, on all the processor cores (one to a few minutes). The map is kept in the browser.',
       learn: 'Learn the engine',
       relearn: 'Learn again',
       cancel: 'Stop',
@@ -2359,8 +2359,7 @@ const es: typeof en = {
     preparing: 'Preparando el sonido con el modelo completo: {{done}} de {{total}} regímenes. Mientras tanto puedes conducir.',
     noSound: 'Este navegador no puede generar el sonido mientras conduces.',
     tooSlow: 'Sonido apagado: durante varios segundos este dispositivo no ha llegado a generarlo a tiempo. Pulsa Sonido para volver a intentarlo.',
-    noEcu: 'Sin la centralita no hay limitador de vueltas. El mapa acaba a {{map}} rpm: más allá el par se queda como está ahí, y a {{end}} rpm se corta el combustible, porque pasado ese punto no se sabe nada del motor.',
-    noEcuMapEnd: 'Sin la centralita no hay limitador de vueltas. Aquí el combustible se corta a {{end}} rpm, donde acaba el mapa, porque pasado ese punto no se sabe nada del motor.',
+    noEcu: 'Sin la centralita no hay limitador de vueltas. Aquí el combustible se corta a {{end}} rpm, donde acaba el mapa, porque pasado ese punto no se sabe nada del motor.',
     soundFailed: 'No se ha podido preparar el sonido de este motor.',
     lights: {
       limiter: 'Limitador', limiterHelp: 'El limitador de vueltas está cortando el combustible',
@@ -2404,7 +2403,7 @@ const es: typeof en = {
       progress: '{{percent}} % · {{elapsed}} transcurrido',
       eta: 'quedan unos {{left}}',
       etaPending: 'calculando el tiempo restante…',
-      explain: 'Aprender ejecuta el modelo completo en 100 puntos de funcionamiento y unos escalones de turbo, en todos los núcleos del procesador (de uno a pocos minutos). El mapa se guarda en el navegador.',
+      explain: 'Aprender ejecuta el modelo completo en más de cien puntos de funcionamiento y unos escalones de turbo, en todos los núcleos del procesador (de uno a pocos minutos). El mapa se guarda en el navegador.',
       learn: 'Aprender el motor',
       relearn: 'Aprender de nuevo',
       cancel: 'Parar',
@@ -3129,7 +3128,7 @@ const es: typeof en = {
   },
 };
 
-const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('engine-sim.lang') : null;
+const saved = readStored('engine-sim.lang');
 const browser = typeof navigator !== 'undefined' && navigator.language.startsWith('es') ? 'es' : 'en';
 
 // The page says which language it is in: screen readers and the browser's translator go by it.

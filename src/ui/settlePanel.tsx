@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { SettleNote, settleNotes, SLOW_POINT_CYCLES } from '../core/settling';
 import type { LivePoint } from './useSimulation';
-import { num } from './format';
+import { figures, num } from './format';
 import { Spinner } from './stale';
 
 /**
@@ -46,10 +46,8 @@ const engineSeconds = (live: LivePoint, cycles: number) => (cycles * 120) / live
 
 type T = ReturnType<typeof useTranslation>['t'];
 
-const fmt = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
-
 function noteText(t: T, x: SettleNote): string {
-  const v = fmt(x.values);
+  const v = figures(x.values);
   const parts = [t(`settle.notes.${x.id}`, v)];
   if (x.values.projected !== undefined) parts.push(t(x.values.tip !== undefined ? 'settle.notes.projectedBurst' : 'settle.notes.projected', v));
   if (x.values.decaying !== undefined) parts.push(t(x.values.decaying ? 'settle.notes.dying' : x.id === 'turboOscillating' ? 'settle.notes.sustainedTurbo' : 'settle.notes.sustainedEngine'));
