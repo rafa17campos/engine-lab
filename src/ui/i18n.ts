@@ -2632,6 +2632,8 @@ const es: typeof en = {
 const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('engine-sim.lang') : null;
 const browser = typeof navigator !== 'undefined' && navigator.language.startsWith('es') ? 'es' : 'en';
 
+// The page says which language it is in: screen readers and the browser's translator go by it.
+i18n.on('languageChanged', (lng) => { if (typeof document !== 'undefined') document.documentElement.lang = lng; });
 i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, es: { translation: es } },
   lng: saved ?? browser,

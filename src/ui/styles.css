@@ -237,8 +237,8 @@ canvas.stage { background: radial-gradient(120% 90% at 50% 30%, #161c25 0%, #0d1
 .anim-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .anim-controls button.active { background: var(--surface-2); border-color: var(--accent); }
 .chip { background: var(--surface-2); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.speed { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 96px; }
-.speed input { flex: 1; accent-color: var(--accent); }
+.speed { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 150px; }
+.speed input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .hint { color: var(--text-secondary); font-size: 12px; margin: 0; line-height: 1.45; }
 
 .right-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
