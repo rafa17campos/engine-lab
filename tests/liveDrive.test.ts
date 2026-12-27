@@ -88,14 +88,17 @@ describe('driving live on the map', () => {
   it('the clutch and the driveline only ever take energy', () => {
     for (const id of ['vw_15etsi', 'cosworth_tj2005', 'psa_dw10cted4']) {
       const m = made(id);
-      // A step in which engine and wheels cross speeds ends a little on the other side: at most what
-      // the whole clutch turns the engine by in a step, times that same torque.
+      // Only the step in which engine and wheels cross speeds may give some back, ending a little on the
+      // other side: at most what the whole clutch turns the engine by in a step, times that same torque.
+      const slip = (x: LiveState) => x.rpm - rpmInGear(m, x.speed, x.gear);
+      const crosses = (a: LiveState, b: LiveState) => slip(a) * slip(b) < 0 || (a.phase !== 'locked' && b.phase === 'locked');
       const crossing = (m.clutch * LIVE.dt) ** 2 / (2 * m.vehicle.engineInertia);
       let s = startLive(m);
       for (const [pedal, brake, seconds] of [[1, 0, 6], [0, 0, 1.5], [0.3, 0, 2], [0, 0.6, 2], [1, 0, 2], [0, 1, 6], [0.2, 0, 3]]) {
         for (let i = 0; i < seconds / LIVE.dt; i++) {
           const n = stepLive(m, s, { pedal, brake });
-          if (!(n.energy.clutch >= s.energy.clutch - crossing)) throw new Error(`${id} clutch gives ${s.energy.clutch - n.energy.clutch} J at ${s.t} s, ${s.phase}`);
+          const allowed = crosses(s, n) ? crossing : 1e-9 * s.energy.clutch;
+          if (!(n.energy.clutch >= s.energy.clutch - allowed)) throw new Error(`${id} clutch gives ${s.energy.clutch - n.energy.clutch} J at ${s.t} s, ${s.phase}`);
           if (!(n.energy.driveline >= s.energy.driveline - 1e-6)) throw new Error(`${id} driveline gives ${s.energy.driveline - n.energy.driveline} J at ${s.t} s, ${s.phase}`);
           s = n;
         }
@@ -141,7 +144,9 @@ describe('driving live on the map', () => {
     for (const id of ['cosworth_ca2006', 'vw_15etsi']) {
       const m = made(id);
       const v = m.vehicle;
-      let s = startLive(m), on = 0, off = 0;
+      let s = startLive(m);
+      // Steps held at the limit and steps under it, pulling away on the clutch and with it in.
+      const on = { launch: 0, locked: 0 }, under = { launch: 0, locked: 0 };
       for (let i = 0; i < 6000; i++) {
         const n = stepLive(m, s, FLOOR);
         const most = m.traction * (v.mass * DRIVE.gravity + 0.5 * m.rhoAir * (v.downforceArea ?? 0) * s.speed ** 2);
@@ -150,12 +155,13 @@ describe('driving live on the map', () => {
         // through dogs all at once.
         if (n.speed > 0 && s.speed > 0 && n.phase === s.phase) {
           if (force > most * (1 + 1e-6)) throw new Error(`${id}: ${force} N of ${most} at ${s.t} s, ${s.phase}`);
-          if (n.tractionControl) { on++; expect(force / most).toBeCloseTo(1, 5); } else off++;
+          // The light: on with the force at the limit, and only then.
+          if (Math.abs(force / most - 1) < 1e-5 !== n.tractionControl) throw new Error(`${id}: light ${n.tractionControl} with ${force} N of ${most} at ${s.t} s, ${s.phase}`);
+          if (n.phase === 'launch' || n.phase === 'locked') (n.tractionControl ? on : under)[n.phase]++;
         }
         s = n;
       }
-      expect(on, id).toBeGreaterThan(100);
-      expect(off, id).toBeGreaterThan(100);
+      for (const n of [on.launch, on.locked, under.launch, under.locked]) expect(n, `${id} ${JSON.stringify({ on, under })}`).toBeGreaterThan(20);
     }
   });
 
