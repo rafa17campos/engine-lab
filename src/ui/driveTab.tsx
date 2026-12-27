@@ -196,7 +196,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound }: { driv
         <div className={`learn-box ${road.status}`}>
           <div>
             <strong>{t(road.status === 'learning' ? 'live.noMap.learning' : 'live.noMap.title')}</strong>
-            {road.progress && <LearnProgress {...road.progress} />}
+            {road.status === 'learning' && road.progress && <LearnProgress {...road.progress} />}
             <div className="hint">{t('live.noMap.text')}</div>
           </div>
           {road.status === 'learning'
