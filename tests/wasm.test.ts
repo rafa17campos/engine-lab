@@ -85,7 +85,7 @@ describe('Rust/Wasm simulator', () => {
     const opts = { trace: true, transient: true };
     const ts = new EngineSimulator(cloneConfig(e), opts);
     const rs = new WasmEngineSimulator(cloneConfig(e), opts);
-    [1900, 2100, 1900, 2100, 2100].forEach((rpm, i) => {
+    [1900, 2100, 1900, 2100, 2100, 1900].forEach((rpm, i) => {
       for (const s of [ts, rs]) {
         s.fuelCut = i === 2;
         s.setOperating(rpm, 0.5);

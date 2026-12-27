@@ -501,7 +501,10 @@ pub struct EngineSimulator {
     inlet_node: usize,
     exhaust_heat_acc: usize,
     direct_fuel: Option<f64>,
+    /// Diesel: fuel per cycle the pedal asks for (all cylinders), kg; none while the fuel is cut.
     diesel_request: f64,
+    /// The same through a fuel cut: what the first cycle after it is metered from.
+    pedal_request: f64,
     /// Diesel: what full pedal asks for is set by the engine as configured (its boost and smoke
     /// limit), not by the ECU's maps: like a real ECU's driver's-wish map, the pedal asks for a
     /// quantity of fuel, and the smoke limiter (and the boost) only cap what it gets. Otherwise a
@@ -657,6 +660,7 @@ impl EngineSimulator {
             exhaust_heat_acc: 0,
             direct_fuel: None,
             diesel_request: 0.0,
+            pedal_request: 0.0,
             fuel_per_air,
             pedal_boost,
             pedal_fuel_per_air: fuel_per_air,
@@ -1319,7 +1323,8 @@ impl EngineSimulator {
         let p = e.operating.throttle;
         let full = m::min(m::max((p - dd::FULL_PEDAL_FROM) / (dd::FULL_PEDAL_TO - dd::FULL_PEDAL_FROM), 0.0), 1.0);
         let wish = m::max(p, dd::IDLE_SHARE) * (1.0 + full * (dd::FULL_PEDAL_FUEL - 1.0));
-        self.diesel_request = if self.fuel_cut { 0.0 } else { wish * rho_ref * vd_total * self.pedal_fuel_per_air * self.fuel_scale };
+        self.pedal_request = wish * rho_ref * vd_total * self.pedal_fuel_per_air * self.fuel_scale;
+        self.diesel_request = if self.fuel_cut { 0.0 } else { self.pedal_request };
     }
 
     fn set_mixture(&mut self, phi: f64) {
@@ -2848,7 +2853,9 @@ impl EngineSimulator {
         }
         let target = if self.diesel { m::min(self.diesel_request, air * self.fuel_per_air) } else { air * self.fuel_per_air };
         let kept = if injected > 0.0 { m::min(m::max(fuel_in / injected, 0.5), 1.0) } else { 1.0 };
-        self.direct_fuel = Some(target / kept / self.config.cylinders.count as f64);
+        // A fuel cut acts on the injectors (direct_fuel_for): the quantity for the next cycle goes on following the pedal.
+        let next = if self.diesel { m::min(self.pedal_request, air * self.fuel_per_air) } else { target };
+        self.direct_fuel = Some(next / kept / self.config.cylinders.count as f64);
         (fuel_in - target).abs() / m::max(target, 1e-12)
     }
 
