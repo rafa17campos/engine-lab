@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloneConfig, EngineConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { LiveControl, LiveSynth, liveVoice } from '../src/ui/live/liveSynth';
-import { SoundPoint, synthesize } from '../src/ui/sound';
+import { EngineSound, SoundPoint, synthesize } from '../src/ui/sound';
 
 const RATE = 48000;
 
@@ -103,22 +103,112 @@ describe('live sound', () => {
       const limit = PRESETS[id].ecu!.revLimit;
       const { s } = made(id, at(0.15 * limit, { amp: 0.1 }));
       const block = new Float32Array(800);
-      let last = 0, jump = 0, top = 0;
+      let last = 0, jump = 0, top = 0, bad = 0;
       for (let k = 0; k < 600; k++) {
         const x = Math.abs(Math.sin(k * 0.05));
         s.set(at((0.13 + 0.89 * x) * limit, { amp: k % 40 < 20 ? 1 : 0.05, cut: k % 90 > 70 ? 0.5 : k % 40 > 30 ? 1 : 0, temperature: 600 + 700 * x, boost: 1.4e5 * x }), 1 / 60);
         s.render(block);
         for (const v of block) {
-          expect(Number.isFinite(v)).toBe(true);
+          if (!Number.isFinite(v)) bad++;
           jump = Math.max(jump, Math.abs(v - last));
           top = Math.max(top, Math.abs(v));
           last = v;
         }
       }
+      expect(bad, id).toBe(0);
       // A click would be a jump of the size of the signal itself.
       expect(jump / top, id).toBeLessThan(0.75);
-      s.quality(1);
-      for (let k = 0; k < 100; k++) { s.render(block); expect(rms(block)).toBeGreaterThan(0); }
     }
+  });
+
+  it('dropping the oversampling on a slow device is not heard', () => {
+    for (const id of ['vw_15etsi', 'honda_ra121e', 'yamaha_sr500']) {
+      const go = (over: 1 | 2) => {
+        const { s } = made(id, at(0.5 * PRESETS[id].ecu!.revLimit));
+        s.render(new Float32Array(4800));
+        s.quality(over);
+        const out = new Float32Array(4800);
+        s.render(out);
+        return out;
+      };
+      const fine = go(2), coarse = go(1);
+      const apart = (from: number, to: number) => rms(fine.map((x, i) => x - coarse[i]), from, to) / rms(fine);
+      // The coarser one is a little different for good; the change itself adds nothing to that.
+      const settled = apart(2400, 4800);
+      expect(settled, id).toBeLessThan(0.25);
+      expect(apart(0, 240), id).toBeLessThan(2 * settled + 0.05);
+    }
+  });
+});
+
+describe('the app\'s own sound while driving', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  /** An audio context that only keeps its state; suspending takes a moment, as in a browser. */
+  class Context {
+    static last: Context;
+    state = 'running';
+    currentTime = 0;
+    sampleRate = 8000;
+    sources: { stopped: boolean }[] = [];
+    constructor() { Context.last = this; }
+    async resume() { await null; this.state = 'running'; }
+    async suspend() { await null; await null; this.state = 'suspended'; }
+    private node = () => { const n = { gain: { value: 0, cancelScheduledValues() {}, setTargetAtTime() {} }, connect: (to: unknown) => to }; return n; };
+    createGain = this.node;
+    createWaveShaper = this.node;
+    createDynamicsCompressor = this.node;
+    createBuffer = (_c: number, n: number) => { const d = new Float32Array(n); return { getChannelData: () => d }; };
+    createBufferSource = () => { const s = { stopped: false, connect() {}, start() {}, stop() { s.stopped = true; } }; this.sources.push(s); return s; };
+  }
+  const settled = () => new Promise((r) => setTimeout(r, 5));
+  const e = cloneConfig(PRESETS.vw_15etsi);
+  const p = points(e);
+
+  it('stays silent whatever is asked of it, and then goes on', async () => {
+    vi.stubGlobal('AudioContext', Context);
+    const s = new EngineSound();
+    s.play(p[1], e);
+    await settled();
+    expect(Context.last.state).toBe('running');
+    s.hush(true);
+    await settled();
+    expect(Context.last.state).toBe('suspended');
+    // A new result while driving.
+    s.play(p[2], e);
+    await settled();
+    expect(Context.last.state).toBe('suspended');
+    s.hush(false);
+    await settled();
+    expect(Context.last.state).toBe('running');
+    // Back before the suspension has got anywhere.
+    s.hush(true);
+    s.hush(false);
+    await settled();
+    expect(Context.last.state).toBe('running');
+  });
+
+  it('is silent from the start if it is first asked for while driving', async () => {
+    vi.stubGlobal('AudioContext', Context);
+    const s = new EngineSound();
+    s.hush(true);
+    s.play(p[1], e);
+    await settled();
+    expect(Context.last.state).toBe('suspended');
+  });
+
+  it('a run being played is over when the driving starts, not left for the next pause', async () => {
+    vi.stubGlobal('AudioContext', Context);
+    const s = new EngineSound();
+    let ended = 0;
+    s.playSequence([p[1], p[2]], [0, 0.05], 0.1, e, () => { ended++; });
+    s.hush(true);
+    expect(ended).toBe(1);
+    expect(Context.last.sources[0].stopped).toBe(true);
+    expect(s.clipTime()).toBeNull();
+    s.hush(false);
+    await settled();
+    expect(Context.last.sources).toHaveLength(1);
+    expect(ended).toBe(1);
   });
 });

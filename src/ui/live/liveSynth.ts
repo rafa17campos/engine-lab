@@ -103,9 +103,9 @@ export class LiveSynth {
   private readonly pulse: Int32Array;
   private readonly gain: Float64Array;
   private readonly decided: Uint8Array;
-  private primaries: Pipe[] = [];
-  private tail!: Pipe;
-  private over = 2;
+  private readonly primaries: Pipe[];
+  private readonly tail: Pipe;
+  private over: 1 | 2 = 2;
   private t = 0;
   // Filters.
   private mean = 0; private housing = 0; private tailWas = 0; private radiated = 0;
@@ -125,15 +125,23 @@ export class LiveSynth {
     this.gain = new Float64Array(this.cylinders);
     this.decided = new Uint8Array(this.cylinders);
     for (let c = 0; c < this.cylinders; c++) this.decide(c);
-    this.quality(2);
+    // Room for the finest rate.
+    const R = this.sampleRate * this.over;
+    this.primaries = voice.offsets.map(() => new Pipe(voice.primaryArea, voice.primaryLength, R, this.t));
+    this.tail = new Pipe(voice.tailArea, TAIL_LENGTH, R, this.t);
   }
 
-  /** Internal oversampling: 2 as the other sounds, 1 for a device that does not keep up. */
+  /**
+   * Internal oversampling: 2 as the other sounds, 1 for a device that does not keep up. The pipes
+   * keep times, not samples, so what is in them goes on at the new rate and the change is not heard.
+   */
   quality(over: 1 | 2) {
+    if (over === this.over) return;
+    // The silencer remembers its last two samples: from now on they are this much further apart, or closer.
+    const f = this.over / over;
     this.over = over;
-    const R = this.sampleRate * over;
-    this.primaries = this.voice.offsets.map(() => new Pipe(this.voice.primaryArea, this.voice.primaryLength, R, this.t));
-    this.tail = new Pipe(this.voice.tailArea, TAIL_LENGTH, R, this.t);
+    this.x2 = this.x1 + (this.x2 - this.x1) * f;
+    this.y2 = this.y1 + (this.y2 - this.y1) * f;
     this.sinceTune = 1e9;
   }
 

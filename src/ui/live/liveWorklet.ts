@@ -1,7 +1,8 @@
 /**
  * The audio thread's end of real-time driving: a LiveSynth fed with the engine's state a few tens
  * of times a second. It watches how much of its time it needs: past half of it, it drops the
- * oversampling; if that is not enough either it says so, and the page turns the sound off.
+ * oversampling; if for several seconds that is not enough either it says so, and the page turns the
+ * sound off (one slow second is some other program, not the device).
  */
 import { LiveControl, LiveSynth, LiveVoice } from './liveSynth';
 
@@ -14,12 +15,15 @@ declare const AudioWorkletProcessor: new () => { port: MessagePort };
 
 /** Time between load checks, s of sound, and the shares of real time that call for less. */
 const CHECK = 1, HEAVY = 0.5, TOO_HEAVY = 0.7;
+/** Checks in a row past the last one before giving up. */
+const PATIENCE = 4;
 
 class LiveProcessor extends AudioWorkletProcessor {
   private synth: LiveSynth | null = null;
   private spent = 0;
   private made = 0;
   private over: 1 | 2 = 2;
+  private slow = 0;
 
   constructor() {
     super();
@@ -45,7 +49,8 @@ class LiveProcessor extends AudioWorkletProcessor {
     this.made += out.length;
     if (this.made >= CHECK * sampleRate) {
       const load = this.spent / 1000 / (this.made / sampleRate);
-      const tooSlow = this.over === 1 && load > TOO_HEAVY;
+      this.slow = this.over === 1 && load > TOO_HEAVY ? this.slow + 1 : 0;
+      const tooSlow = this.slow >= PATIENCE;
       if (this.over === 2 && load > HEAVY) this.synth.quality((this.over = 1));
       this.port.postMessage({ load, over: this.over, tooSlow } satisfies FromWorklet);
       this.spent = this.made = 0;
