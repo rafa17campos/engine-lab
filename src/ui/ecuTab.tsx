@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationBox, useCalibration } from './calibrateBox';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { defaultEgrMap, EcuConfig, flatCamMap, Map1D, Map2D } from '../core/ecu';
+import { defaultEgrMap, EcuConfig, ecuForFuel, flatCamMap, Map1D, Map2D } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
 import { CycleResult } from '../core/simulator';
 import { num } from './format';
@@ -54,7 +54,7 @@ interface Selection { i0: number; j0: number; i1: number; j1: number }
 const inSel = (s: Selection | null, i: number, j: number) =>
   !!s && i >= Math.min(s.i0, s.i1) && i <= Math.max(s.i0, s.i1) && j >= Math.min(s.j0, s.j1) && j <= Math.max(s.j0, s.j1);
 
-export function EcuTab({ config, original, result, onChange, onEnable, calibration, liveConfig }: {
+export function EcuTab({ config, original: shipped, result, onChange, onEnable, calibration, liveConfig }: {
   config: EngineConfig;
   /** The automatic calibration, and the engine as set now (the one it calibrates). */
   calibration: ReturnType<typeof useCalibration>;
@@ -67,6 +67,8 @@ export function EcuTab({ config, original, result, onChange, onEnable, calibrati
 }) {
   const { t } = useTranslation();
   const ecu = config.ecu;
+  // Running on the other fuel, the preset's own maps are of no use to it: the default ones for this fuel.
+  const original = useMemo(() => (shipped && !!shipped.injection !== !!FUELS[liveConfig.fuel.id].compressionIgnition ? ecuForFuel(liveConfig, shipped) : shipped), [shipped, liveConfig]);
   const maps = availableMaps(ecu);
   const [mapId, setMapId] = useState<MapId>('spark');
   const id = maps.includes(mapId) ? mapId : maps[0];

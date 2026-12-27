@@ -337,3 +337,28 @@ export function defaultEcu(e: EngineConfig, d: EcuDefaults = {}): EcuConfig {
   }
   return ecu;
 }
+
+/** The maps that only make sense for one kind of fuel; the EGR rates are another for each. */
+const FUEL_MAPS = ['spark', 'lambda', 'enrich', 'injection', 'smoke', 'egr'] as const;
+
+/**
+ * The ECU of an engine whose fuel has just been changed to `e.fuel`: the maps of that fuel and none of
+ * the other's, with the rest (on or off, rev limit, boost, cams) as it is now. The maps come from `kept`,
+ * the ECU the engine had with this fuel before, in its order of fields too: maps and calibrations are
+ * found by the config's JSON. Without one, or if it had no such maps, they start as in `defaultEcu`.
+ */
+export function ecuForFuel(e: EngineConfig, now: EcuConfig, kept?: EcuConfig): EcuConfig {
+  const main = FUELS[e.fuel.id].compressionIgnition ? 'injection' : 'spark';
+  const maps: EcuConfig = kept?.[main] ? kept : defaultEcu(e, { revLimit: now.revLimit });
+  const out: Partial<Record<keyof EcuConfig, unknown>> = {};
+  for (const k of [...Object.keys(maps === kept ? kept : now), ...Object.keys(now), ...FUEL_MAPS] as (keyof EcuConfig)[]) {
+    const v = ((FUEL_MAPS as readonly string[]).includes(k) ? maps : now)[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out as unknown as EcuConfig;
+}
+
+/** A saved engine running on another fuel than its preset: without the preset's maps for its own. */
+export function dropFuelMaps(ecu: EcuConfig, saved: EcuConfig): void {
+  for (const k of FUEL_MAPS) if (!saved[k]) delete ecu[k];
+}
