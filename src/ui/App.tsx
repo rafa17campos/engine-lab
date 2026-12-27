@@ -18,6 +18,7 @@ import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
+import { useTold } from './simple/useTold';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
@@ -314,6 +315,7 @@ export function App() {
   const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
   const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
+  const told = useTold(road, !simple.on ? null : resting ? 'driving' : 'engine');
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
   const design = useDesign(sim);
@@ -512,7 +514,7 @@ export function App() {
     ];
     return (
       <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
-        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs}
+        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} learned={told}
         driving={{ road, config: roadConfig, vehicle: drive.vehicle, onAudible: (on) => sound.current?.hush(on) }} onDrive={() => { setSoundOn(false); simple.drive('asIs'); }} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );

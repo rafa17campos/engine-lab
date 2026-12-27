@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { knockAtEdge } from '../../core/diagnostics';
 import { EngineView, strokeOf } from '../EngineView';
 import type { UiState } from '../params';
+import type { Learned } from '../roadTab';
 import { Spinner, StaleZone } from '../stale';
 import type { Failure, PointOutput, useSimulation } from '../useSimulation';
 import { Controls } from './Controls';
@@ -35,6 +36,8 @@ interface Props {
   onRetry: () => void;
   /** All there could be, always in the same order. */
   jobs: Job[];
+  /** How learning to drive this engine ended, if it has and it is still to be told. */
+  learned: Learned | null;
   /** What it takes to drive the engine on screen, while it is being driven. */
   driving: Driving;
   onDrive: () => void;
@@ -51,7 +54,7 @@ interface Props {
 }
 
 /** The whole app on one screen, for someone who knows nothing about engines. */
-export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, driving, onDrive, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
+export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, learned, driving, onDrive, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
   const { t } = useTranslation();
   const now = useRef<HTMLHeadingElement>(null);
   const failed = !!error && !current;
@@ -70,6 +73,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
     driveButton.current?.focus({ preventScroll: true });
   }, [simple.wheel]);
   const running = jobs.filter((j) => j.busy).map((j, i) => <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <PassingButton then={simple.title} aria-label={t(`simple.stopJob.${j.id}`)} onClick={j.stop}>{t('simple.stop')}</PassingButton></p>);
+  if (learned) running.push(<p key="learned"><span aria-hidden>{learned.ok ? '✓' : '⚠'}</span> <span>{t(learned.ok ? 'simple.learned' : 'simple.notLearned')}</span></p>);
   if (simple.wheel) {
     const back = () => simple.drive(null);
     return (
@@ -81,7 +85,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
             <button className="primary" aria-label={t('simple.drive.leaveLong')} onClick={back}><span aria-hidden>←</span> {t('simple.drive.leave')}</button>
           </div>
         </header>
-        <DriveScreen ui={ui} simple={simple} driving={driving} wheel={simple.wheel} />
+        <DriveScreen ui={ui} simple={simple} driving={driving} failed={learned?.ok === false} wheel={simple.wheel} />
         <div className="simple-actions simple-drive-end"><button onClick={back}><span aria-hidden>←</span> {t('simple.drive.leaveLong')}</button></div>
       </div>
     );

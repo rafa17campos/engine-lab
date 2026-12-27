@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EngineConfig } from '../../core/config';
 import type { Vehicle } from '../../core/drive';
@@ -27,12 +27,11 @@ export interface Driving {
  * The engine on screen in a car, driven in real time: the complete mode's panel with only what is needed.
  * The pedals are let go and the sound stops as it leaves the page.
  */
-export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAudible }, wheel }: { ui: UiState; simple: SimpleModeState; driving: Driving; wheel: Wheel }) {
+export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAudible }, failed, wheel }: { ui: UiState; simple: SimpleModeState; driving: Driving; /** It could not be learned. */ failed: boolean; wheel: Wheel }) {
   const { t } = useTranslation();
   const title = useRef<HTMLHeadingElement>(null);
   // The button pressed is gone with its screen.
   useEffect(() => { window.scrollTo(0, 0); title.current?.focus({ preventScroll: true }); }, []);
-  const [asked, setAsked] = useState(false);
   const experiment = simple.experiment ? simple.state.applied!.id : null;
   const status = driveStatus({ map: road.map, key: road.mapKeyNow, checked: road.checked, learning: road.learning, ui, wheel, experiment, own: simple.own });
   const map = status === 'ready' ? road.map : null;
@@ -52,7 +51,7 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
           <section className="simple-learn card">
             <h3>{t(`simple.drive.${status}`)}</h3>
             {road.progress && <LearnProgress {...road.progress} />}
-            <p>{t(status === 'learning' ? 'simple.drive.meanwhile' : 'simple.drive.learningOtherText')}</p>
+            <p>{t(status === 'learning' ? 'simple.drive.meanwhile' : 'simple.drive.learningOtherText', { button: t('simple.drive.leaveLong') })}</p>
             <div className="simple-actions">
               <PassingButton then={title} onClick={road.cancelLearn}>{t(status === 'learning' ? 'simple.stop' : 'simple.drive.stopOther')}</PassingButton>
               {change && wheel === 'asIs' && without}
@@ -62,9 +61,9 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
           <section className="simple-learn card">
             <h3>{t(`simple.drive.${status}`, { change })}</h3>
             <p>{t('simple.drive.learnText')}</p>
-            {asked && road.learnError && <p className="warn-text" role="alert">{t('simple.drive.learnFailed')}</p>}
+            {failed && <p className="warn-text" role="alert">{t('simple.drive.learnFailed')}</p>}
             <div className="simple-actions">
-              <PassingButton then={title} className="primary" onClick={() => { setAsked(true); road.learn(); }}>{t('simple.drive.learn')}</PassingButton>
+              <PassingButton then={title} className="primary" onClick={road.learn}>{t('simple.drive.learn')}</PassingButton>
               {status === 'changed' && without}
             </div>
           </section>

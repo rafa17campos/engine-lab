@@ -27,6 +27,9 @@ import { LearnProgress } from './progress';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)';
 
+/** How learning an engine ended, by the key of its map. Stopped by the visitor, it does not count as an end. */
+export interface Learned { key: string; ok: boolean }
+
 /**
  * Route, vehicle, learned map and result live in the app, so they survive switching tabs. `use`: what for.
  * The simple mode wants only the `map`, to drive in real time, and until then `nothing`: no map is
@@ -42,6 +45,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   const [learnError, setLearnError] = useState<string | null>(null);
   /** The engine being learned, which may no longer be the one on screen. */
   const [learner, setLearner] = useState<string | null>(null);
+  /** How the last learning ended, until it has been told or another starts. */
+  const [learned, setLearned] = useState<Learned | null>(null);
   const [result, setResult] = useState<{ results: Record<ShiftStrategy, RoadResult>; seconds: number; route: RouteSpec } | null>(null);
   const [strategy, setStrategy] = useState<ShiftStrategy>('driver');
   const key = useMemo(() => mapKey(config), [config]);
@@ -79,6 +84,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
     const update = () => setProgress({ done: work.reduce((a, w) => a + w, 0), total, startedAt });
     setLearnError(null);
     setLearner(key);
+    setLearned(null);
     update();
     sim.learn.run(
       jobs.map((job) => ({ kind: 'mapJob' as const, config: c, job })),
@@ -91,9 +97,10 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
         const m = assembleMap(c, results, (performance.now() - startedAt) / 1000);
         saveMap(m);
         setMap((now) => mapInHand(now, m, keyNow.current));
+        setLearned({ key, ok: true });
         setProgress(null);
       },
-      (msg) => { setLearnError(msg); setProgress(null); },
+      (msg) => { setLearnError(msg); setLearned({ key, ok: false }); setProgress(null); },
       (i, m) => {
         work[i] = Math.min(m.work, weights[i]);
         update();
@@ -118,7 +125,9 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, checked: checked === key, learning, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
+  const forget = (told: Learned) => setLearned((now) => (now === told ? null : now));
+
+  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, checked: checked === key, learning, learned, forget, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
 }
 
 type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; total: number } | { status: 'playing'; time: number; duration: number };
