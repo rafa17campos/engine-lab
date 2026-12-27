@@ -935,7 +935,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 - The CBR600RR burns 10.4 % less in neutral without coming near its limiter: what it lacks is the filling of the intake. With port
   injection the full model's fuel comes in with the air through the throttle, and the overrun leaves the intake nearly empty and
   without fuel; filling it again takes in some 0.13 g that real time does not count, most of the 0.17 g between them. (With half the intake
-  volume the full model burns 5 % less, with twice 10 % more.) The SR500 has the same, but there turning faster weighs more: +5.7 %.
+  volume the full model burned 5 % less, with twice 10 % more: measured once, with MAP_PHYSICS 21.) The SR500 has the same, but there turning faster weighs more: +5.7 %.
 
 What a map cannot hold:
 
