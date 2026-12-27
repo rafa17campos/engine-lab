@@ -259,10 +259,13 @@ export function useSimulation() {
   const settled = useRef(new SettledStates<'point'>()).current;
 
   const runPoint = useCallback(
-    /** `quick` false: this one with the full model whatever the app's mode (to check a quick result). */
-    (config: EngineConfig, quick = isQuick()) => {
+    /**
+     * `quick` false: this one with the full model whatever the app's mode (to check a quick result).
+     * `fresh`: from nothing and not from the last one, for figures to compare to the last digit.
+     */
+    (config: EngineConfig, quick = isQuick(), fresh = false) => {
       setLive(null);
-      point.run({ kind: 'point', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
+      point.run({ kind: 'point', config, quick, from: fresh ? undefined : settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'progress') { setLive({ config, settling: m.settling, seconds: m.seconds }); return; }
         setLive(null);
         settled.keep(config, 'point', quick, m.state);
@@ -276,12 +279,12 @@ export function useSimulation() {
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
-  /** `quick` as in `runPoint`: the app's mode unless told otherwise. */
+  /** `quick` and `fresh` as in `runPoint`. */
   const referenceFor = (config: EngineConfig, quick = precision === 'quick'): CycleResult | undefined => references[`${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`];
   const runReference = useCallback(
-    (config: EngineConfig, quick = isQuick()) => {
+    (config: EngineConfig, quick = isQuick(), fresh = false) => {
       const key = `${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`;
-      reference.run({ kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
+      reference.run({ kind: 'result', config, quick, from: fresh ? undefined : settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
       });
     },

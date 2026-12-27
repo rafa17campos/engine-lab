@@ -556,7 +556,7 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
       ctx.stroke();
       ctx.restore();
       // Phaser moved: how far, next to the cam.
-      if (phase !== undefined && phase > 0.5) {
+      if (phase !== undefined && phase > 0.5 && !drawingOnly) {
         ctx.fillStyle = col;
         ctx.font = '600 10px system-ui, sans-serif';
         ctx.textAlign = 'center';
@@ -805,7 +805,7 @@ export function EngineView({ config, trace, index: crankIndex, sparkAngle, diese
     // Hot gas rushing out warms the exhaust port.
     const blow = flow.maxEx > 0 ? Math.max(trace.flowExhaust[i], 0) / flow.maxEx : 0;
     glow(ctx, seatEx.x + 0.2 * boreW, portY, boreW * 0.7, exhaustRgb, 0.3 * blow);
-  }, [config, trace, index, sparkAngle, diesel, knock, ecu, flow, injection, forces, showForces, expanded, size]);
+  }, [config, trace, index, sparkAngle, diesel, knock, ecu, flow, injection, forces, showForces, expanded, size, drawingOnly]);
 
   const i = Math.min(index, last);
   const theta = trace.theta[i];

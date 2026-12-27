@@ -44,7 +44,7 @@ export function SimpleMode({ ui, sim, simple, pending, stale, index, playing, se
         <h1>{t('app.title')}</h1>
         <div className="header-controls">
           {language}
-          <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span aria-hidden>→</span></button>
+          <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span className="simple-arrow" aria-hidden>→</span></button>
         </div>
       </header>
       <p className="simple-intro">{t('simple.intro')}</p>
@@ -62,7 +62,7 @@ export function SimpleMode({ ui, sim, simple, pending, stale, index, playing, se
           </button>
           {/* What else can be done with the engine as it is goes here, beside its sound. */}
         </div>
-        <section className="simple-now">
+        <section className="simple-now card">
           <div className="simple-now-head">
             <h2>{t('simple.now.title')}</h2>
             <span className={`simple-busy${busy ? ' on' : ''}`} role="status">{busy && <><Spinner /> {t((sim.live?.seconds ?? 0) > LONG ? 'simple.computingLong' : 'simple.computing')}</>}</span>

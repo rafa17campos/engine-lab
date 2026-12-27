@@ -33,7 +33,7 @@ const CLAIMS: Record<string, (b: CycleResult, a: CycleResult) => void> = {
   raceCams: (b, a) => { expect.soft(force(b, a)).toBeLessThan(0.85); },
   roadCams: (b, a) => { expect.soft(power(b, a)).toBeLessThan(0.85); },
   noTurbo: (b, a) => { expect.soft(force(b, a)).toBeLessThan(0.65); expect.soft(burned(b, a)).toBeGreaterThan(0.4); expect.soft(burned(b, a)).toBeLessThan(0.62); },
-  noTurboDiesel: (b, a) => { expect.soft(force(b, a)).toBeLessThan(0.55); expect.soft(burned(b, a)).toBeLessThan(0.55); },
+  noTurboDiesel: (b, a) => { expect.soft(force(b, a)).toBeLessThan(0.55); expect.soft(burned(b, a)).toBeGreaterThan(0.42); expect.soft(burned(b, a)).toBeLessThan(0.58); },
   moreBoost: (b, a) => { expect.soft(force(b, a)).toBeGreaterThan(1.05); expect.soft(force(b, a)).toBeLessThan(1.25); expect.soft(held(a)).toBeGreaterThan(held(b) + 3); expect.soft(fuel(b, a)).toBeLessThan(0.98); expect.soft(a.turbo!.boost / b.turbo!.boost).toBeCloseTo(1.5, 1); },
   moreBoostDiesel: (b, a) => { expect.soft(force(b, a)).toBeGreaterThan(1.08); expect.soft(burned(b, a)).toBeGreaterThan(1.08); expect.soft(a.pMax).toBeGreaterThan(1.08 * b.pMax); },
   noIntercooler: (b, a) => { expect.soft(force(b, a)).toBeLessThan(0.93); expect.soft(burned(b, a)).toBeLessThan(0.97); expect.soft(held(a)).toBeGreaterThan(held(b)); },

@@ -45,7 +45,7 @@ function Running({ x, here, ui, sim, out, onUndo }: { x: Experiment; here: boole
   const before = sim.referenceFor(beforeConfig, true);
   useEffect(() => {
     if (before) return;
-    const h = setTimeout(() => sim.runReference(beforeConfig, true), 200);
+    const h = setTimeout(() => sim.runReference(beforeConfig, true, true), 200);
     return () => clearTimeout(h);
   }, [beforeConfig]); // eslint-disable-line react-hooks/exhaustive-deps
   // It opens above the buttons: into view if the one pressed was further down.

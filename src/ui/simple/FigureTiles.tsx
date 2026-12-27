@@ -17,7 +17,7 @@ export const FigureTiles = memo(function FigureTiles({ r }: { r: CycleResult | u
       <div className="simple-figure">
         <span className="tile-label">{t('simple.figures.force')}</span>
         <span className="tile-value">{f ? f.force : '—'}<small> N·m</small></span>
-        <span className="tile-sub">{r && (pulls ? t('simple.figures.forceSub', { kg: num(r.torque / G, r.torque / G < 10 ? 1 : 0) }) : t('simple.figures.forceBrake'))}</span>
+        <span className="tile-sub">{r && (pulls ? t('simple.figures.forceSub', { kg: num(r.torque / G, r.torque / G < 3 ? 1 : 0) }) : t('simple.figures.forceBrake'))}</span>
       </div>
       <div className="simple-figure">
         <span className="tile-label">{t('simple.figures.power')}</span>

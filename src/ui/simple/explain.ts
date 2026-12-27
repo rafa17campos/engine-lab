@@ -17,8 +17,15 @@ const NEARLY_ALL = 0.97;
 const CHOKED = 0.8;
 /** Boost asked for, Pa, from which the turbo is worth a word, and the share of it that counts as reached. */
 const SOME_BOOST = 0.1e5, REACHED = 0.85;
+/** Boost, Pa, below which it is not worth a figure. */
+const NO_BOOST = 0.1e5;
 /** Lambda up to which the diesel is on its smoke limit (1.3 on the preset), over the limit asked for. */
 const AT_SMOKE_LIMIT = 1.04;
+/**
+ * And only with the pedal this far down: at part pedal lambda sits at the limit too, where the EGR takes
+ * all the air to spare, and there more pedal does bring more fuel.
+ */
+const ALL_THE_FUEL = 0.9;
 /** Spark held back by knock control, degrees, from which it is worth a word. */
 const HELD_BACK = 3;
 
@@ -42,7 +49,7 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   if (!pulls) out.push({ id: r.diesel ? 'brakingDiesel' : 'braking' });
   else if (r.diesel) {
     const lambda = Math.min(r.emissions.lambda, r.diesel.trappedLambda ?? Infinity);
-    out.push(lambda * (r.ecu?.phi ?? e.fuel.equivalenceRatio) < AT_SMOKE_LIMIT ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
+    out.push(pedal >= ALL_THE_FUEL && lambda * (r.ecu?.phi ?? e.fuel.equivalenceRatio) < AT_SMOKE_LIMIT ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
   } else if (r.brakeEfficiency < BARELY) out.push({ id: 'barely' });
   else if (asked < SOME_BOOST) {
     if (inside < CHOKED) out.push({ id: 'choked', values: { inside: 100 * inside } });
@@ -51,7 +58,8 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
     else out.push({ id: pedal < 0.9 ? 'nearlyAll' : 'wideOpen' });
   }
   if (pulls && asked >= SOME_BOOST) {
-    if (boost < REACHED * asked) out.push({ id: 'turboShort', values: { boost: boost / 1e5 } });
+    if (boost < NO_BOOST) out.push({ id: 'turboNone' });
+    else if (boost < REACHED * asked) out.push({ id: 'turboShort', values: { boost: boost / 1e5 } });
     else out.push({ id: r.diesel ? 'turboDiesel' : 'turbo', values: { boost: boost / 1e5, more: (100 * boost) / e.ambient.pressure } });
   }
 

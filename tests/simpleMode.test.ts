@@ -114,7 +114,7 @@ describe('what the simple mode remembers', () => {
 describe('explain', () => {
   /** A made-up point: only what the sentences look at. */
   const point = (o: { throttle?: number; rpm?: number; torque?: number; inside?: number; eff?: number; boost?: number; target?: number; lambda?: number; phi?: number; retard?: number; knock?: boolean; friction?: number; residual?: number }, diesel = false) => ({
-    throttle: o.throttle ?? 1, rpm: o.rpm ?? 3000, torque: o.torque ?? 100, bmep: 8e5, power: 30000, pMax: 60e5, meanPistonSpeed: 10,
+    throttle: o.throttle ?? 1, rpm: o.rpm ?? 3000, torque: o.torque ?? 100, bmep: 8e5, imepNet: 9e5, power: 30000, pMax: 60e5, meanPistonSpeed: 10,
     brakeEfficiency: o.eff ?? 0.33, meanIntakePressure: (o.inside ?? 1) * 101325, meanExhaustTemperature: 900, burnedAtExhaustOpen: 0.99,
     residualFraction: o.residual ?? 0.08, egrRate: 0, volumetricEfficiency: 0.9, converged: true, cycles: 10,
     knock: { occurs: o.knock ?? false, integral: 0.5 }, emissions: { lambda: o.lambda ?? 1 },
@@ -135,6 +135,7 @@ describe('explain', () => {
   it('tells a turbo that blows from one asked to, and from one at rest', () => {
     expect(ids('vw_15etsi', point({ target: 1e5 }))[0]).toBe('turbo');
     expect(ids('vw_15etsi', point({ target: 1e5, boost: 0.3e5 }))[0]).toBe('turboShort');
+    expect(ids('vw_15etsi', point({ target: 1e5, boost: 0.04e5 }))[0]).toBe('turboNone');
     expect(ids('vw_15etsi', point({ throttle: 0.45, target: 0 }))[0]).toBe('turboWaiting');
   });
 
@@ -142,8 +143,14 @@ describe('explain', () => {
     for (const throttle of [0, 0.1, 0.5, 1]) for (const lambda of [1.3, 2, 6]) for (const torque of [-10, 5, 300]) for (const target of [0, 0.5e5, 1.2e5]) {
       const said = ids('psa_dw10cted4', point({ throttle, lambda, torque, target, phi: 1 / 1.3, eff: torque > 100 ? 0.38 : 0.05, inside: 0.9 }, true));
       expect(said.length).toBeLessThanOrEqual(3);
-      for (const id of said) expect(['brakingDiesel', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'friction', 'pace', 'limiter']).toContain(id);
+      for (const id of said) expect(['brakingDiesel', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'turboNone', 'friction', 'pace', 'limiter']).toContain(id);
     }
+  });
+
+  it('says the diesel gets all the fuel its air can burn only with the pedal down', () => {
+    const at = (throttle: number) => ids('psa_dw10cted4', point({ throttle, lambda: 1.3, target: 1e5, phi: 1 / 1.3 }, true))[0];
+    expect(at(0.5)).toBe('dieselLean');
+    expect(at(1)).toBe('dieselLimit');
   });
 
   it('says one thing of what stands out: knock, the limit, the spark held back', () => {
@@ -162,7 +169,7 @@ describe('explain', () => {
   });
 
   it('has a text for everything it says, in both languages', () => {
-    const all = ['broken', 'rough', 'braking', 'brakingDiesel', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen', 'turboWaiting', 'turbo', 'turboDiesel', 'turboShort', 'dieselLean', 'dieselLimit', 'knock', 'knockHeld', 'limiter', 'friction', 'pace'];
+    const all = ['broken', 'rough', 'braking', 'brakingDiesel', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen', 'turboWaiting', 'turbo', 'turboDiesel', 'turboShort', 'turboNone', 'dieselLean', 'dieselLimit', 'knock', 'knockHeld', 'limiter', 'friction', 'pace'];
     for (const lng of ['en', 'es']) for (const id of all) expect(i18n.exists(`simple.now.${id}`, { lng }), `${lng} ${id}`).toBe(true);
   });
 });

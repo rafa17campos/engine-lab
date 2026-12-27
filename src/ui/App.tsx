@@ -133,10 +133,11 @@ export function App() {
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
   const quick = simple.on || precision === 'quick';
-  // Persist and re-simulate (debounced) on every change.
+  // Persist and re-simulate (debounced) on every change. An experiment's figures start from nothing, as
+  // those they are compared with: where a quick run starts moves them by up to 1 %.
   useEffect(() => {
     localStorage.setItem(STORAGE, JSON.stringify(ui));
-    const h = setTimeout(() => sim.runPoint(config, quick), 200);
+    const h = setTimeout(() => sim.runPoint(config, quick, simple.on && simple.experiment === 'here'), 200);
     return () => clearTimeout(h);
   }, [ui, quick]); // eslint-disable-line react-hooks/exhaustive-deps
 
