@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readStored, store } from '../src/ui/storage';
+import { forget, readStored, store } from '../src/ui/storage';
 
 /** The browser with its storage blocked for the site: just naming it throws. */
 const block = () => Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
@@ -13,10 +13,20 @@ describe('browser storage', () => {
 
   it('full or blocked, saving goes on without it', () => {
     Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => 'kept', setItem: () => { throw new Error('QuotaExceededError'); } } });
-    expect(() => store('a', 'b')).not.toThrow();
+    expect(store('a', 'b')).toBe(false);
     expect(readStored('a')).toBe('kept');
     block();
-    expect(() => store('a', 'b')).not.toThrow();
+    expect(store('a', 'b')).toBe(false);
+    expect(() => forget('a')).not.toThrow();
+    expect(readStored('a')).toBeNull();
+  });
+
+  it('tells what it could keep', () => {
+    const kept = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } } });
+    expect(store('a', 'b')).toBe(true);
+    expect(readStored('a')).toBe('b');
+    forget('a');
     expect(readStored('a')).toBeNull();
   });
 

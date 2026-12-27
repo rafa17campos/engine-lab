@@ -1,10 +1,10 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originalEngine } from '../originalEngine';
-import type { UiState } from '../params';
+import type { Loaded, UiState } from '../params';
 import { readStored, store } from '../storage';
 import type { Wheel } from './drive';
 import { EXPERIMENTS, experimentAfter } from './experiments';
-import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, type Loaded, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
+import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
 
 const MODE_STORAGE = 'engine-lab-mode';
 const STATE_STORAGE = 'engine-lab-simple';
@@ -28,7 +28,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     return { state, own: on && isOwn(ui, state.applied), experiment: on ? experimentStatus(ui, state.applied) : null };
   }, [on, saved, ui]);
   useEffect(() => { if (state !== saved) setSaved(state); }, [state, saved]);
-  useEffect(() => store(MODE_STORAGE, on ? 'simple' : 'complete'), [on]);
+  useEffect(() => { store(MODE_STORAGE, on ? 'simple' : 'complete'); }, [on]);
 
   // Every tab of the app saves its notes in the same place. What another one has written is brought in
   // before writing over it, and as it is written, so that no tab loses an engine of another's.
@@ -47,7 +47,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     if (x.renumbered.size) setUi((s) => renumber(s, x.renumbered));
   }, [state, heard]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only as the engine itself is saved: at any other time the one saved may be another tab's.
-  useEffect(() => store(ABOUT_STORAGE, JSON.stringify(aboutLoaded(state))), [ui]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { store(ABOUT_STORAGE, JSON.stringify(aboutLoaded(state))); }, [ui]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The mode as of now, for what finishes later than the render it was started in.
   const onNow = useRef(on);

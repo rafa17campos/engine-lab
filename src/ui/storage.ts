@@ -7,7 +7,11 @@ export function readStored(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
-/** Kept if it can be; otherwise it lasts until the page closes. */
-export function store(key: string, value: string): void {
-  try { localStorage.setItem(key, value); } catch { /* full or blocked */ }
+/** Kept if it can be, which it tells; otherwise it lasts until the page closes. */
+export function store(key: string, value: string): boolean {
+  try { localStorage.setItem(key, value); return true; } catch { return false; } // Full or blocked.
+}
+
+export function forget(key: string): void {
+  try { localStorage.removeItem(key); } catch { /* blocked: there is nothing kept */ }
 }

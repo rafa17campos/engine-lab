@@ -10,14 +10,13 @@ import { EngineView } from './EngineView';
 import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
-import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
+import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved } from './savedEngine';
-import { readStored, store } from './storage';
+import { forget, readStored, store } from './storage';
 import { changed, designed, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
-import type { Loaded } from './simple/simpleState';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
@@ -144,7 +143,7 @@ export function App() {
   // starts moves them by up to 1 %.
   const fresh = simple.on && simple.experiment !== null;
   // Persist and re-simulate (debounced) on every change.
-  useEffect(() => store(STORAGE, JSON.stringify(ui)), [ui]);
+  useEffect(() => { store(STORAGE, JSON.stringify(ui)); }, [ui]);
   // At rest while the simple mode drives: the engine on its screen waits as it was.
   const atWheel = simple.on ? simple.wheel : null, resting = atWheel !== null;
   const rested = useRef(false);
@@ -405,7 +404,7 @@ export function App() {
   const hideGuide = () => {
     setGuideOpen(false);
     setGuideShown(false);
-    localStorage.setItem(GUIDE_STORAGE, '1');
+    store(GUIDE_STORAGE, '1');
   };
 
   // ---- stale result: the controls have moved on but the shown result is for an
@@ -485,7 +484,7 @@ export function App() {
   const language = (
     <div className="seg" role="group" aria-label={t('app.language')}>
       {(['en', 'es'] as const).map((l) => (
-        <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); localStorage.setItem('engine-sim.lang', l); }}>
+        <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); store('engine-sim.lang', l); }}>
           {l.toUpperCase()}
         </button>
       ))}
@@ -551,7 +550,7 @@ export function App() {
             if (!f) return;
             try { setUi(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
           }} />
-          <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) localStorage.removeItem(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
+          <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) forget(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
           <button onClick={() => setAboutOpen((o) => !o)} aria-expanded={aboutOpen}>{t('about.button')}</button>
           {backend === 'ts' && (
             <span className={`backend-pill ${backend}`} title={t(`app.backend.${backend}Help`)}>

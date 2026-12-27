@@ -6,12 +6,12 @@ import i18n from '../src/ui/i18n';
 import { originalEngine } from '../src/ui/originalEngine';
 import { defaultEcu } from '../src/core/ecu';
 import { changed, designed, repaired, withEcu } from '../src/ui/edits';
-import { effectiveConfig, PARAMS } from '../src/ui/params';
+import { effectiveConfig, type Loaded, PARAMS } from '../src/ui/params';
 import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
-import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, type Loaded, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, type SimpleState, startsSimple, sync, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
+import { aboutLoaded, asToday, EMPTY, experimentStatus, firstKnown, follow, isOwn, ownToLoad, parseSimple, type Removed, remember, removeOwn, renumber, resume, type SimpleState, startsSimple, sync, toComplete, track, undoRemove, whileComplete } from '../src/ui/simple/simpleState';
 import { type ChatContext, runTool } from '../src/ui/chat/tools';
 import { mergeConfig } from '../src/ui/savedEngine';
 
