@@ -13,6 +13,8 @@ export interface Experiment {
   to?: Point;
   /** What is changed on the engine. */
   change?: (s: UiState) => void;
+  /** Its text says that nothing changes: there is nothing in it to feel at the wheel. */
+  nothing?: boolean;
   /** Another speed its text sends to, with the change on. */
   next?: number;
   /** The figure to look at. */
@@ -39,7 +41,7 @@ export const EXPERIMENTS: Record<string, Experiment[]> = {
   yamaha_sr500: [
     { id: 'barely', at: full(3000), to: { rpm: 3000, throttle: 0.1 }, watch: 'fuel' },
     { id: 'compression', at: full(3000), change: set({ compressionRatio: 12 }), watch: 'fuel' },
-    { id: 'premium', at: full(3000), change: set({ octane: 98 }), watch: 'force' },
+    { id: 'premium', at: full(3000), change: set({ octane: 98 }), nothing: true, watch: 'force' },
     { id: 'altitude', at: full(3000), change: set({ altitude: 3000 }), watch: 'force' },
     { id: 'rev', text: 'revSingle', at: full(5000), to: full(7000), watch: 'force' },
   ],
@@ -68,7 +70,7 @@ export const EXPERIMENTS: Record<string, Experiment[]> = {
     { id: 'slow', at: full(17000), to: full(6000), watch: 'power' },
     { id: 'roadCams', at: full(19000), change: set({ intakeOpen: 5, intakeClose: 40, exhaustOpen: 40, exhaustClose: 5 }), next: 8000, watch: 'power' },
     { id: 'altitude', text: 'mexico', at: full(17000), change: set({ altitude: 2200 }), watch: 'power' },
-    { id: 'premium', text: 'pumpFuel', at: full(17000), change: set({ octane: 95 }), watch: 'power' },
+    { id: 'premium', text: 'pumpFuel', at: full(17000), change: set({ octane: 95 }), nothing: true, watch: 'power' },
   ],
 };
 

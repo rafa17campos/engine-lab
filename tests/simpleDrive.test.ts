@@ -76,6 +76,11 @@ describe('driving from the simple mode', () => {
     expect(key(changed(petrol, fuel, 'diesel'))).toBe(key(card));
   });
 
+  it('says that an experiment changes nothing only where the model gives the same', () => {
+    // tests/simpleExperiments.test.ts holds these two to it.
+    expect(Object.entries(EXPERIMENTS).flatMap(([id, list]) => list.filter((x) => x.nothing).map((x) => `${id} ${x.text ?? x.id}`))).toEqual(['yamaha_sr500 premium', 'cosworth_ca2006 pumpFuel']);
+  });
+
   it('has a text for every reason, in both languages', () => {
     const reasons: DriveStatus[] = ['checking', 'learning', 'learningOther', 'changed', 'own', 'missing'];
     for (const lng of ['en', 'es']) for (const r of reasons) expect(i18n.getResource(lng, 'translation', `simple.drive.${r}`), `${lng} ${r}`).toBeTruthy();

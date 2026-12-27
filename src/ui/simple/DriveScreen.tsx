@@ -39,7 +39,9 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
   const x = experiment ? EXPERIMENTS[ui.presetId]?.find((e) => e.id === experiment) : undefined;
   const change = x?.change ? t(`simple.experiments.items.${x.text ?? x.id}.title`) : null;
   const name = SIMPLE_ENGINES.some((e) => e.id === ui.presetId) ? t(`simple.cards.${ui.presetId}.name`) : t(`presets.${ui.presetId}`).split(' · ')[0];
-  const without = <PassingButton then={title} onClick={() => simple.drive('before')}>{t('simple.drive.dropChange')}</PassingButton>;
+  // Where the change makes no difference, there is no point in minutes of learning: driving without it goes first.
+  const first = status === 'changed' && !!x?.nothing;
+  const without = <PassingButton then={title} className={first ? 'primary' : undefined} onClick={() => simple.drive('before')}>{t('simple.drive.dropChange')}</PassingButton>;
   return (
     <main className="simple-drive">
       <h2 ref={title} tabIndex={-1}>{t(simple.own ? 'simple.drive.titleOwn' : 'simple.drive.title', { name })}</h2>
@@ -63,8 +65,9 @@ export function DriveScreen({ ui, simple, driving: { road, config, vehicle, onAu
             <p>{t('simple.drive.learnText')}</p>
             {failed && <p className="warn-text" role="alert">{t('simple.drive.learnFailed')}</p>}
             <div className="simple-actions">
-              <PassingButton then={title} className="primary" onClick={road.learn}>{t('simple.drive.learn')}</PassingButton>
-              {status === 'changed' && without}
+              {first && without}
+              <PassingButton then={title} className={first ? undefined : 'primary'} onClick={road.learn}>{t('simple.drive.learn')}</PassingButton>
+              {status === 'changed' && !first && without}
             </div>
           </section>
         )}
