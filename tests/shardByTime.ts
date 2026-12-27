@@ -14,6 +14,7 @@ const SECONDS: Record<string, number> = {
   'wallTemperature.test.ts': 110,
   'presets.test.ts': 90,
   'compressor.test.ts': 80,
+  'simpleExperiments.test.ts': 80,
   'calibrate.test.ts': 70,
   'drive.test.ts': 70,
   'emissions.test.ts': 60,
