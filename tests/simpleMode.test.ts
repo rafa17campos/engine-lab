@@ -354,6 +354,10 @@ describe('explain', () => {
   it('does not call it broken when there is too little pedal, but does when it could not run', () => {
     expect(ids('mazda_skyactiv_20', point({ throttle: 0, torque: -20, eff: -0.5, inside: 0.3, residual: 0.5 }))[0]).toBe('braking');
     expect(ids('mazda_skyactiv_20', point({ throttle: 0.02, inside: 0.3, torque: 3, residual: 0.5 }))).toEqual(['rough']);
+    // Hardly any pedal at high speed: the little that burns does so too slowly, and it is still braking.
+    expect(ids('yamaha_sr500', point({ throttle: 0, rpm: 6000, torque: -14, inside: 0.16, residual: 0.45, burned: 0.4 }))[0]).toBe('braking');
+    expect(ids('yamaha_sr500', point({ throttle: 0, rpm: 6000, torque: -14, inside: 0.16, residual: 0.45, burned: 0 }))).toEqual(['broken']);
+    expect(ids('yamaha_sr500', point({ throttle: 1, torque: -14, burned: 0.4 }))).toEqual(['broken']);
     // One that never fires does not pull either, but that is no engine braking.
     expect(ids('mazda_skyactiv_20', point({ torque: -20, burned: 0 }))).toEqual(['broken']);
     const dead = point({ torque: -20 }, true);

@@ -29,6 +29,8 @@ const ALL_THE_FUEL = 0.9;
 const HELD_BACK = 3;
 /** Stalls that only mean too little pedal to pull, when it does not pull. */
 const JUST_BRAKING = new Set(['negativeTorque', 'negativeTorqueDiesel', 'tooDiluted']);
+/** Share of the fuel burned in time below which the engine cannot be said to burn it at all. */
+const HARDLY_FIRES = 0.1;
 /** And how far down the pedal is when it has no more to give. */
 const FLOORED = 0.9;
 
@@ -41,16 +43,18 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   const found = (id: string) => wrong.some((d) => d.id === id);
   // Too little pedal to pull is not a fault, and with it the charge is mostly burned gas.
   const pulls = r.torque >= 0;
-  const stalls = (list: Diagnostic[]) => list.filter((d) => d.severity === 'stall' && (pulls || !JUST_BRAKING.has(d.id)));
+  const inside = r.meanIntakePressure / e.ambient.pressure;
+  const pedal = r.throttle;
+  const choked = inside < CHOKED && pedal < FLOORED;
+  // Neither is the fire it is left with so slow that the exhaust valve cuts it short, while there is one.
+  const braking = (id: string) => !pulls && (JUST_BRAKING.has(id) || (id === 'misfire' && choked && r.burnedAtExhaustOpen > HARDLY_FIRES));
+  const stalls = (list: Diagnostic[]) => list.filter((d) => d.severity === 'stall' && !braking(d.id));
   if (stalls(geometry).length || wrong.some((d) => d.severity === 'impossible')) return [{ id: 'broken' }];
   // Stopped before it settled (a turbo still speeding up, say): what it is like on the way says nothing.
   if (!r.converged) return [{ id: 'unsettled' }];
   if (stalls(wrong).some((d) => d.id !== 'tooDiluted')) return [{ id: 'broken' }];
 
   const out: Sentence[] = [];
-  const inside = r.meanIntakePressure / e.ambient.pressure;
-  const pedal = r.throttle;
-  const choked = inside < CHOKED && pedal < FLOORED;
   if (stalls(wrong).length) return [{ id: choked ? 'rough' : 'diluted', values: { burned: 100 * r.residualFraction } }];
   const boost = r.turbo?.boost ?? 0, asked = r.turbo?.target ?? 0;
 
