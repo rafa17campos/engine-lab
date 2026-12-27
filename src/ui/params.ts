@@ -1,4 +1,4 @@
-import { COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
+import { cloneConfig, COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu, EcuConfig, ecuForFuel } from '../core/ecu';
 import { PRESETS } from '../core/engines/presets';
@@ -111,15 +111,16 @@ const manual = (s: UiState) => !ecuOn(s);
 const PETROL_OCTANE = [85, 105] as const;
 
 /**
- * What an engine switched by an earlier version, which kept nothing aside, had with its preset's fuel.
- * The mixture and the kind of injection were overwritten, so the preset's; the rest stayed in the engine.
+ * What an engine with nothing kept aside had with its preset's fuel: those switched by an earlier version,
+ * or whose saved settings were damaged. The mixture and the kind of injection were overwritten, so the
+ * preset's; the rest is what stayed in the engine, the ECU's maps too, or the preset's if they did not.
  */
 function presetFuel(s: UiState, id: string): OtherFuel | undefined {
-  const preset = PRESETS[s.presetId], { fuel, diesel } = s.config;
-  if (preset?.fuel.id !== id) return undefined;
+  if (PRESETS[s.presetId]?.fuel.id !== id) return undefined;
+  const preset = cloneConfig(PRESETS[s.presetId]), { fuel, diesel, ecu } = s.config;
   return id === 'diesel'
-    ? { fuel: { ...preset.fuel, cetane: fuel.cetane ?? preset.fuel.cetane }, diesel }
-    : { fuel: { ...preset.fuel, octane: fuel.octane } };
+    ? { fuel: { ...preset.fuel, cetane: fuel.cetane ?? preset.fuel.cetane }, diesel, ecu: ecu?.injection ? ecu : preset.ecu }
+    : { fuel: { ...preset.fuel, octane: fuel.octane }, ecu: ecu?.spark ? ecu : preset.ecu };
 }
 
 /**
@@ -154,7 +155,7 @@ function setFuel(s: UiState, id: string) {
  * the preset's or, running on the other fuel, that one with the default maps for this fuel.
  */
 export function originalEcu(s: UiState): EcuConfig | undefined {
-  const shipped = PRESETS[s.presetId].ecu;
+  const shipped = cloneConfig(PRESETS[s.presetId]).ecu;
   return shipped && !!shipped.injection !== isDiesel(s) ? ecuForFuel(s.config, shipped) : shipped;
 }
 
