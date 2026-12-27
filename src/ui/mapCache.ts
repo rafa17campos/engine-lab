@@ -47,7 +47,12 @@ function shippedMaps(): Promise<Set<string>> {
   return shipped;
 }
 
+/** Those learned since the page opened, by their key: the browser may have no room for them. The newest last. */
+const session = new Map<string, EngineMap>();
+
 export async function loadMap(key: string): Promise<EngineMap | null> {
+  const fresh = session.get(key);
+  if (fresh) return fresh;
   const hash = mapHash(key);
   try {
     const s = localStorage.getItem(PREFIX + hash);
@@ -93,6 +98,9 @@ export const mapInHand = (now: EngineMap | null, learned: EngineMap, key: string
   (now?.key === key && learned.key !== key ? now : learned);
 
 export function saveMap(m: EngineMap): void {
+  session.delete(m.key);
+  session.set(m.key, m);
+  if (session.size > KEEP) session.delete(session.keys().next().value!);
   const hash = mapHash(m.key);
   try {
     const index: string[] = JSON.parse(localStorage.getItem(INDEX) ?? '[]').filter((h: string) => h !== hash);
@@ -100,5 +108,5 @@ export function saveMap(m: EngineMap): void {
     while (index.length > KEEP) localStorage.removeItem(PREFIX + index.shift());
     localStorage.setItem(PREFIX + hash, JSON.stringify(m));
     localStorage.setItem(INDEX, JSON.stringify(index));
-  } catch { /* full or unavailable: the map lives until the page closes */ }
+  } catch { /* full or unavailable: it lasts until the page closes */ }
 }
