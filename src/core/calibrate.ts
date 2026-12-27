@@ -154,6 +154,7 @@ const HARDWARE_IDS = new Set(['pistonSpeed', 'pistonSpeedHigh', 'valvesDontFit',
  */
 export function withinLimits(e: EngineConfig, r: CycleResult, margin = false, limits: Limits = STOCK_LIMITS): boolean {
   if (!Number.isFinite(r.torque)) return false;
+  // Stricter than the diagnosis on purpose: a cycle just past the knock limit (`knockAtEdge`) is out too.
   if (r.knock.occurs) return false;
   if (r.meanExhaustTemperature > CALIBRATION.exhaustMax - (margin ? CALIBRATION.exhaustMargin : 0)) return false;
   if (r.turbo && e.turbo && r.turbo.tipSpeed > compressorOf(e.turbo).maxTip - limits.tipBelow - (margin ? CALIBRATION.tipMargin : 0)) return false;

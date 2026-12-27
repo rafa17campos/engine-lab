@@ -210,6 +210,7 @@ canvas.stage { background: radial-gradient(120% 90% at 50% 30%, #161c25 0%, #0d1
 .anim-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .anim-legend i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .anim-legend .knock { color: var(--critical-text); font-weight: 600; }
+.anim-legend .knock.edge { color: var(--warning-text); }
 .cyl-row { margin-top: 6px; }
 .cyl-row canvas { touch-action: pan-y; }
 .cyl-pick { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }

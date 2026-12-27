@@ -96,10 +96,12 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
  * Knock at the edge of what knock control allows: a point only settles with the control on once its
  * last cycle did not knock (or no retard is left), and the result is the cycle after that one. If
  * that one knocks, the spark sits right at the limit, and the control answers with a degree more;
- * it is not an engine that knocks on. A point that did not settle may still be one.
+ * it is not an engine that knocks on. A point that did not settle may still be one, and so is one
+ * whose ECU has no spark map: the control then has no spark to move (`ecuCommand`), runs out of
+ * retard and settles with the engine still knocking and no retard in the result.
  */
 export function knockAtEdge(e: EngineConfig, r: CycleResult): boolean {
-  return r.knock.occurs && r.converged && !!r.ecu && !!e.ecu?.knockControl && r.ecu.knockRetard < KNOCK.maxRetard - 0.5;
+  return r.knock.occurs && r.converged && r.ecu?.spark !== undefined && !!e.ecu?.knockControl && r.ecu.knockRetard < KNOCK.maxRetard - 0.5;
 }
 
 /** Checks on a simulated operating point. */
