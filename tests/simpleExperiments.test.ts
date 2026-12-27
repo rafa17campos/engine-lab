@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { runPoint } from '../src/core/analysis';
 import { withQuick } from '../src/core/backend';
+import { POINT_MAX_CYCLES } from '../src/core/settling';
 import type { CycleResult } from '../src/core/simulator';
 import { effectiveConfig, type UiState } from '../src/ui/params';
 import { experimentAfter, experimentBefore, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { figures } from '../src/ui/simple/figures';
 
-/** As the simple mode computes them. */
-const run = (s: UiState): CycleResult => withQuick(true, () => runPoint(effectiveConfig(s), { trace: false })).result;
+/** As the simple mode computes them, and settled: figures on the way there would prove nothing. */
+const run = (s: UiState): CycleResult => {
+  const r = withQuick(true, () => runPoint(effectiveConfig(s), { trace: false, maxCycles: POINT_MAX_CYCLES })).result;
+  expect.soft(r.converged, `${s.presetId} ${JSON.stringify(s.config.operating)}`).toBe(true);
+  return r;
+};
 
 const force = (b: CycleResult, a: CycleResult) => a.torque / b.torque;
 const power = (b: CycleResult, a: CycleResult) => a.power / b.power;

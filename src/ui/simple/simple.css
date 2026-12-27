@@ -14,6 +14,12 @@
 .simple .seg button:last-child { border-radius: 0 8px 8px 0; }
 .simple-intro { color: var(--text-secondary); max-width: 110ch; margin-bottom: 10px !important; font-size: 14px; }
 
+/* What still runs from the complete mode, in the place of the introduction. */
+.simple-jobs { max-width: none; margin: -2px 0 8px !important; }
+.simple-jobs p { display: flex; align-items: center; gap: 8px; }
+.simple-jobs p > span:nth-child(2) { flex: 0 1 auto; }
+.simple h1:focus { outline: none; }
+
 @media (max-width: 379px) { .simple-arrow { display: none; } }
 
 /* ---- engines: a strip to slide on a phone, a row on a wide window */
@@ -23,6 +29,13 @@
 .simple-card > span { font-size: 13px; }
 .simple-card small { font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; }
 .simple-card[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface-1)); }
+
+/* One of the visitor's own, with its button to remove it in the corner; and the place it leaves, to undo that. */
+.simple-own { position: relative; flex: 0 0 min(208px, 58vw); scroll-snap-align: center; display: flex; }
+.simple-own .simple-card { flex: 1; min-width: 0; }
+.simple-own .simple-card b { padding-right: 30px; }
+.simple .simple-remove { position: absolute; top: 0; right: 0; width: 44px; padding: 0; border: none; background: none; color: var(--text-secondary); }
+.simple-removed { border: 1px dashed var(--border); border-radius: 8px; justify-content: space-between; gap: 6px; }
 
 /* ---- the engine and its figures, side by side */
 .simple-main { --drawing: clamp(130px, 38vw, 240px); }
@@ -63,6 +76,11 @@
 .simple-now { margin-bottom: 18px; padding: 10px 12px; }
 .simple-now-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
 .simple-busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); text-align: right; }
+/* Small in a line of text, with a finger's room around it. */
+.simple .simple-stop { position: relative; flex: none; min-height: 28px; padding: 0 10px; font-size: 13px; }
+.simple-stop::after { content: ''; position: absolute; inset: -9px -4px; }
+.simple-failed { min-height: 9.4em; margin-top: 4px; }
+.simple-failed button { margin-top: 8px; }
 .simple-now-text { min-height: 9.4em; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 
 /* ---- things to try */
@@ -92,7 +110,7 @@
   .simple-controls { margin: 0 0 10px; border-radius: 12px; border-width: 1px; bottom: 8px; }
   .simple-actions button { flex: none; }
   .simple-figure { padding: 8px 14px; }
-  .simple-now-text { min-height: 7.3em; }
+  .simple-now-text, .simple-failed { min-height: 7.3em; }
   .simple-result-text { min-height: 4.4em; }
 }
 
@@ -114,7 +132,8 @@
 }
 @media (min-width: 1000px) {
   .simple-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(172px, 1fr); }
-  .simple-card { flex: none; }
+  .simple-card, .simple-own { flex: none; }
+  .simple-own .simple-card { flex: 1; }
   .simple-main { --drawing: 340px; column-gap: 16px; }
   .simple-figures { flex-wrap: nowrap; }
   .simple-figure { flex: 1; }

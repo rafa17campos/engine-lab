@@ -13,8 +13,9 @@ import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { mergeConfig, mergeDefaults } from './savedEngine';
 import { originalEngine as initialState, sameState } from './originalEngine';
-import { SimpleMode } from './simple/SimpleMode';
-import { useSimpleMode } from './simple/useSimpleMode';
+import { type Job, SimpleMode } from './simple/SimpleMode';
+import type { Loaded } from './simple/simpleState';
+import { startApp, useSimpleMode } from './simple/useSimpleMode';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
@@ -24,7 +25,7 @@ import { DriveTab, useDrive } from './driveTab';
 import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
-import { DesignPanel } from './designPanel';
+import { DesignPanel, useDesign } from './designPanel';
 // The chat (and the Anthropic SDK with it) loads only when opened.
 const ChatPanel = lazy(() => import('./chat/ChatPanel'));
 const WavesTab = lazy(() => import('./waves/wavesTab'));
@@ -57,7 +58,7 @@ const HP_PER_W = 1 / 735.5;
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
 
-function exportState(ui: UiState): void {
+function exportState({ mine: _, ...ui }: Loaded): void {
   const body = JSON.stringify({ format: EXPORT_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...ui }, null, 2);
   const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
@@ -96,12 +97,21 @@ function referenceAt(reference: UiState, at: EngineConfig): EngineConfig {
   return c;
 }
 
+/** The engine with one of its parameters changed. */
+function changed(s: Loaded, p: ParamDef, v: number | string): Loaded {
+  const n: Loaded = JSON.parse(JSON.stringify(s));
+  (p.set as (s: UiState, v: number | string) => void)(n, v);
+  return n;
+}
+
 export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
-  const [ui, setUi] = useState<UiState>(loadState);
-  // Decided before the effect below saves the engine: someone with nothing saved starts in the simple mode.
-  const simple = useSimpleMode(ui, setUi, STORAGE);
+  // Read before the effects below save anything: someone with nothing saved starts in the simple mode.
+  const [start] = useState(() => startApp(STORAGE, loadState()));
+  const [ui, setUiNow] = useState<Loaded>(start.ui);
+  const simple = useSimpleMode(start, ui, setUiNow);
+  const setUi = simple.fromComplete;
   const importInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>('cycle');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -126,30 +136,27 @@ export function App() {
   const [guideShown, setGuideShown] = useState(() => localStorage.getItem(GUIDE_STORAGE) !== '1');
   const [guideOpen, setGuideOpen] = useState(false);
   const sim = useSimulation();
-  const config = useMemo(() => effectiveConfig(ui), [ui]);
+  const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = useMemo(() => initialState(ui.presetId), [ui.presetId]);
   const modified = !sameState(ui, original);
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
   const quick = simple.on || precision === 'quick';
-  // Persist and re-simulate (debounced) on every change. An experiment's figures start from nothing, as
-  // those they are compared with: where a quick run starts moves them by up to 1 %.
+  // An experiment's figures start from nothing, as those they are compared with: where a quick run
+  // starts moves them by up to 1 %.
+  const fresh = simple.on && simple.experiment !== null;
+  // Persist and re-simulate (debounced) on every change.
+  useEffect(() => localStorage.setItem(STORAGE, JSON.stringify(ui)), [ui]);
   useEffect(() => {
-    localStorage.setItem(STORAGE, JSON.stringify(ui));
-    const h = setTimeout(() => sim.runPoint(config, quick, simple.on && simple.experiment === 'here'), 200);
+    const h = setTimeout(() => sim.runPoint(config, quick, fresh), 200);
     return () => clearTimeout(h);
-  }, [ui, quick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [config, quick, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const update = useCallback((p: ParamDef, v: number | string) => {
-    setUi((s) => {
-      const n: UiState = JSON.parse(JSON.stringify(s));
-      (p.set as (s: UiState, v: number | string) => void)(n, v);
-      return n;
-    });
-  }, []);
+  const update = useCallback((p: ParamDef, v: number | string) => setUi((s) => changed(s, p, v)), [setUi]);
   const param = (key: string) => PARAMS.find((p) => p.key === key)!;
-  const move = useCallback((key: 'throttle' | 'rpm', v: number) => update(param(key), v), [update]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The simple mode's two controls. */
+  const move = useCallback((key: 'throttle' | 'rpm', v: number) => setUiNow((s) => changed(s, PARAMS.find((p) => p.key === key)!, v)), []);
   // A spark found on the sweep: with the ECU on it goes into the map cell for this point.
   const applySpark = (v: number) => {
     const ecu = ui.config.ecu;
@@ -159,7 +166,7 @@ export function App() {
     const z = ecu.spark.z.map((row, jj) => row.map((c, ii) => (ii === i && jj === j ? v : c)));
     setEcu({ ...ecu, spark: { ...ecu.spark, z } });
   };
-  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => ({ ...s, config: { ...s.config, ecu } })), []);
+  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => ({ ...s, config: { ...s.config, ecu } })), [setUi]);
 
   // ---- reference engine for the "what changed" chips: the preset as it comes, or one the
   // user pinned. It runs at the current operating point, so moving rpm or pedal shows no change.
@@ -223,6 +230,9 @@ export function App() {
   }, [soundOn]);
   useEffect(() => () => sound.current?.stop(), []);
 
+  /** Stops the run a guided experiment has going, if the last one was a guide's. */
+  const guided = useRef<(() => void) | null>(null);
+
   // ---- dyno sweep
   const [sweep, setSweep] = useState<SweepData | null>(null);
   const [baseline, setBaseline] = useState<SweepData | null>(null);
@@ -242,6 +252,7 @@ export function App() {
     const key = configKey(cfg);
     const startedAt = performance.now();
     setProgress({ done: 0, total: rpms.length, startedAt });
+    guided.current = null;
     const partial: CycleResult[] = [];
     const sounds: SoundPoint[] = [];
     sim.sweep.run(
@@ -295,6 +306,7 @@ export function App() {
   const road = useRoad(sim, ui.presetId, config, simple.on);
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
+  const design = useDesign(sim);
   // The repair's changes go onto the engine being edited (not the run copy with the app's conditions).
   const applyRepair = (remedies: string[]) => setUi((s) => ({ ...s, config: replay(s.config, remedies) }));
 
@@ -306,6 +318,7 @@ export function App() {
     // Turbo engines at full boost often need the spark after TDC to stay clear of knock.
     for (let a = cfg.turbo?.enabled ? -12.5 : 0; a <= 50; a += 2.5) advances.push(a);
     const startedAt = performance.now();
+    guided.current = null;
     setSparkProgress({ done: 0, total: advances.length, startedAt });
     const pts: SparkData['points'] = [];
     sim.analysis.run({ kind: 'spark', config: cfg, advances }, (m) => {
@@ -359,7 +372,7 @@ export function App() {
   };
   const allExperiments: { id: string; run: () => void }[] = [
     { id: 'throttle', run: () => { withChanges([['throttle', 25]]); goTab('energy'); } },
-    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n)); } },
+    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n)); guided.current = cancelSpark; } },
     {
       id: 'cams',
       run: () => {
@@ -371,7 +384,9 @@ export function App() {
           for (const [k, v] of [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]] as const) (param(k).set as (s: UiState, v: number) => void)(wild, v);
           setUi(wild);
           runSweep(effectiveConfig(wild));
+          guided.current = cancelSweep;
         });
+        guided.current = cancelSweep;
       },
     },
     { id: 'knock', run: () => { withChanges([['compressionRatio', 14], ['throttle', 100]]); goTab('cycle'); } },
@@ -467,9 +482,27 @@ export function App() {
     </div>
   );
 
+  // To the simple mode without what only the complete one shows, and could stop: a sound being played
+  // back and a guide's run (the chat stops as it leaves the screen). What the visitor asked for goes on.
+  const openSimple = () => {
+    sound.current?.stopPull();
+    guided.current?.();
+    simple.show(true);
+  };
   if (simple.on) {
+    const jobs: Job[] = [
+      { id: 'learn', busy: sim.learn.busy, stop: road.cancelLearn },
+      { id: 'calibrate', busy: calibration.busy, stop: calibration.cancel },
+      { id: 'repair', busy: repair.busy, stop: repair.cancel },
+      { id: 'design', busy: design.busy, stop: design.stop },
+      { id: 'test', busy: sim.sweep.busy, stop: cancelSweep },
+      { id: 'test', busy: sim.analysis.busy, stop: () => { cancelSpark(); setLagBusy(false); } },
+      { id: 'test', busy: drive.busy, stop: drive.stop },
+      { id: 'test', busy: doctor.busy, stop: doctor.cancel },
+    ];
     return (
-      <SimpleMode ui={ui} sim={sim} simple={simple} pending={pending} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
+      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} failed={!!sim.error && !sim.pointBusy && out?.config !== config}
+        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs.filter((j) => j.busy)} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );
   }
@@ -478,7 +511,7 @@ export function App() {
     <div className="app">
       <header>
         <div className="title-block">
-          <h1>{t('app.title')}</h1>
+          <h1 ref={simple.title} tabIndex={-1}>{t('app.title')}</h1>
           <p className="subtitle">{t('app.cta')}</p>
         </div>
         <div className="header-controls">
@@ -496,7 +529,7 @@ export function App() {
             </select>
           </label>
           <button onClick={() => setUi(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
-          <button onClick={() => setDesignOpen((o) => !o)} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
+          <button onClick={() => { design.reset(); setDesignOpen((o) => !o); }} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
           <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen} title={t('chat.help')}>💬 {t('chat.button')}</button>
           <button onClick={() => exportState(ui)} title={t('app.exportHelp')}>⤓ {t('app.export')}</button>
           <button onClick={() => importInput.current?.click()} title={t('app.importHelp')}>⤒ {t('app.import')}</button>
@@ -514,7 +547,7 @@ export function App() {
             </span>
           )}
           {language}
-          <button onClick={() => simple.show(true)} title={t('simple.enterHelp')}>← {t('simple.enter')}</button>
+          <button onClick={openSimple} title={t('simple.enterHelp')}>← {t('simple.enter')}</button>
         </div>
       </header>
 
@@ -525,7 +558,7 @@ export function App() {
       )}
 
       {designOpen && (
-        <DesignPanel sim={sim} onClose={() => setDesignOpen(false)}
+        <DesignPanel design={design} onClose={() => { design.reset(); setDesignOpen(false); }}
           onUse={(c, template) => setUi({ ...initialState(template), config: c })} />
       )}
 

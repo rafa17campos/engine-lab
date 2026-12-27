@@ -8,10 +8,13 @@ import { effectiveConfig } from '../src/ui/params';
 import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain } from '../src/ui/simple/explain';
-import { EMPTY, experimentStatus, isOwn, SimpleState, track } from '../src/ui/simple/simpleState';
-import { startsSimple } from '../src/ui/simple/useSimpleMode';
+import { asToday, EMPTY, experimentStatus, isOwn, type Loaded, ownToLoad, parseSimple, resume, type SimpleState, startsSimple, toComplete, track } from '../src/ui/simple/simpleState';
+import { type ChatContext, runTool } from '../src/ui/chat/tools';
+import { mergeConfig } from '../src/ui/savedEngine';
 
-const engine = (id: string, change?: (e: EngineConfig) => void) => { const s = originalEngine(id); change?.(s.config); return s; };
+const engine = (id: string, change?: (e: EngineConfig) => void): Loaded => { const s = originalEngine(id); change?.(s.config); return s; };
+/** The text in that language and no other (i18n.exists falls back to English). */
+const text = (lng: string, key: string) => i18n.getResource(lng, 'translation', key) as string | undefined;
 
 describe('which mode opens', () => {
   it('is the simple one only for someone with no engine saved, until one is chosen', () => {
@@ -37,7 +40,7 @@ describe('the cards and their experiments', () => {
       ...['name', 'what', 'why'].map((k) => `simple.cards.${id}.${k}`),
       ...EXPERIMENTS[id].flatMap((x) => ['title', 'change', 'result'].map((k) => `simple.experiments.items.${x.text ?? x.id}.${k}`)),
     ]);
-    for (const lng of ['en', 'es']) for (const k of keys) expect(i18n.exists(k, { lng }), `${lng} ${k}`).toBe(true);
+    for (const lng of ['en', 'es']) for (const k of keys) expect(text(lng, k), `${lng} ${k}`).toBeTruthy();
   });
 
   it('run within reach of the two controls', () => {
@@ -61,14 +64,18 @@ describe('the cards and their experiments', () => {
 });
 
 describe('what the simple mode remembers', () => {
-  const edited = engine('yamaha_sr500', (e) => { e.cylinders.bore = 0.095; });
+  const bore = (mm: number) => engine('yamaha_sr500', (e) => { e.cylinders.bore = mm / 1000; });
+  const edited = bore(95);
+  const bores = (s: SimpleState) => s.own.map((o) => Math.round(o.engine.config.cylinders.bore * 1000));
 
   it('keeps an engine of the visitor when a card is picked, and brings it back', () => {
     const opened = track(EMPTY, edited);
-    expect(opened).toMatchObject({ open: 0, own: [edited] });
+    expect(opened).toMatchObject({ open: 1, own: [{ id: 1, engine: edited }] });
     const card = track(opened, engine('vw_15etsi'));
-    expect(card).toMatchObject({ open: null, own: [edited] });
-    expect(track(card, card.own[0])).toMatchObject({ open: 0, own: [edited] });
+    expect(card).toMatchObject({ open: null, own: [{ id: 1 }] });
+    expect(track(card, ownToLoad(card.own[0]))).toMatchObject({ open: 1, own: [{ id: 1 }] });
+    // Nothing new, nothing to write.
+    expect(track(opened, edited)).toBe(opened);
   });
 
   it('counts a preset without a card as one of theirs, and a card at another point as the card', () => {
@@ -76,14 +83,60 @@ describe('what the simple mode remembers', () => {
     expect(isOwn(engine('vw_15etsi', (e) => { e.operating = { rpm: 1500, throttle: 0.2 }; }), null)).toBe(false);
   });
 
-  it('replaces the one that was open when it comes back changed, and adds a different one', () => {
-    const opened = track(EMPTY, edited);
-    const again = engine('yamaha_sr500', (e) => { e.cylinders.bore = 0.097; });
-    expect(track(opened, again).own).toEqual([again]);
-    const other = engine('toyota_1kr');
-    expect(track(opened, other).own).toEqual([other, edited]);
+  /** To the complete mode with the first own engine on screen, `there` changing what is loaded, and back. */
+  const trip = (there: (ui: Loaded) => Loaded) => {
+    const before = track(EMPTY, edited);
+    return track(before, there(toComplete(before, edited)));
+  };
+  const copy = (s: Loaded): Loaded => JSON.parse(JSON.stringify(s));
+
+  it('replaces a saved engine by its own edits', () => {
+    // As the sliders do it, on a copy; and as the ECU, a calibration or a repair, on a new object.
+    expect(bores(trip((ui) => { const n = copy(ui); n.config.cylinders.bore = 0.097; return n; }))).toEqual([97]);
+    expect(bores(trip((ui) => ({ ...ui, config: { ...ui.config, cylinders: { ...ui.config.cylinders, bore: 0.098 } } })))).toEqual([98]);
+  });
+
+  it('keeps it beside any other engine, even one of the same preset', () => {
+    // Reset and then edited, imported, a guide's: all start from an engine of their own.
+    const other = trip(() => bore(97));
+    expect(bores(other)).toEqual([97, 95]);
+    expect(other.open).toBe(other.own[0].id);
+    // Reset and nothing more: the card.
+    expect(trip(() => engine('yamaha_sr500'))).toMatchObject({ open: null, own: [{ id: 1 }] });
+    // A design, as the panel loads it.
+    expect(bores(trip(() => ({ ...originalEngine('yamaha_sr500'), config: bore(99).config })))).toEqual([99, 95]);
     // One seen before is found again, not repeated.
-    expect(track(track(opened, other), edited)).toMatchObject({ open: 1, own: [other, edited] });
+    expect(track(other, edited)).toMatchObject({ open: 1, own: [{ id: 2 }, { id: 1 }] });
+  });
+
+  it('tells the chat\'s edits from the engines it designs', async () => {
+    const chat = async (tool: string, input: Record<string, unknown>) => {
+      const before = track(EMPTY, edited);
+      let ui = toComplete(before, edited);
+      const ctx = { ui: () => ui, setUi: (f: (s: Loaded) => Loaded) => { ui = f(ui); }, designs: new Map([['design-1', { config: bore(99).config, template: 'yamaha_sr500' }]]) } as unknown as ChatContext;
+      await runTool(tool, input, ctx);
+      return track(before, ui);
+    };
+    expect(bores(await chat('set_parameters', { changes: [{ key: 'bore', value: 97 }] }))).toEqual([97]);
+    expect((await chat('set_ecu', { rev_limit_rpm: 5000 })).own).toHaveLength(1);
+    expect(bores(await chat('use_design', { design_id: 'design-1' }))).toEqual([99, 95]);
+  });
+
+  it('does not take an edit of a card for one of the engine that was on screen before it', () => {
+    const opened = track(EMPTY, edited);
+    // Put back by hand to what it was: the card, and what is changed from there on is another engine.
+    const byHand = { ...engine('yamaha_sr500'), mine: 1 };
+    const card = track(opened, byHand);
+    expect(card.open).toBeNull();
+    const there = toComplete(card, byHand);
+    expect(bores(track(card, { ...there, config: bore(97).config }))).toEqual([97, 95]);
+  });
+
+  it('never gives a number twice', () => {
+    const two = track(track(EMPTY, edited), bore(97));
+    const removed = { ...two, own: two.own.filter((o) => o.id !== 2), open: null };
+    expect(track(removed, bore(98)).own.map((o) => o.id)).toEqual([3, 1]);
+    expect(track(parseSimple(JSON.stringify(removed)), bore(98)).own.map((o) => o.id)).toEqual([3, 1]);
   });
 
   it('knows an experiment by its change, not as an engine of the visitor', () => {
@@ -97,7 +150,7 @@ describe('what the simple mode remembers', () => {
     // Touched in the complete mode, it is theirs; and the experiment is over.
     after.config.cylinders.compressionRatio += 1;
     expect(experimentStatus(after, applied)).toBeNull();
-    expect(track({ ...EMPTY, applied }, after)).toEqual({ own: [after], open: 0, applied: null });
+    expect(track({ ...EMPTY, applied }, after)).toMatchObject({ own: [{ engine: after }], open: 1, applied: null });
   });
 
   it('gives an experiment that only moves the engine up once it is moved again', () => {
@@ -108,6 +161,116 @@ describe('what the simple mode remembers', () => {
     s.config.operating.rpm = 4000;
     expect(experimentStatus(s, applied)).toBeNull();
     expect(track({ ...EMPTY, applied }, s).applied).toBeNull();
+  });
+});
+
+describe('opening the app again', () => {
+  // The eTSI as an earlier version of its preset had it, with a field that did not exist yet.
+  const before = (change?: (e: EngineConfig) => void) => {
+    const s = engine('vw_15etsi', (e) => { e.cylinders.bore += 0.001; e.operating = { rpm: 1800, throttle: 0.3 }; change?.(e); });
+    delete (s.config.intakeValve as Partial<EngineConfig['intakeValve']>).cam;
+    delete (s.config as Partial<EngineConfig>).egr;
+    return s;
+  };
+  /** As the app reads a saved engine. */
+  const read = (s: Loaded): Loaded => ({ ...JSON.parse(JSON.stringify(s)), config: mergeConfig(PRESETS[s.presetId], JSON.parse(JSON.stringify(s.config))) });
+  const open = (mode: string | null, notes: SimpleState | object | null, s: Loaded) => resume({ mode, notes: notes && JSON.stringify(notes), engine: JSON.stringify(s) }, read(s));
+  /** Notes taken by that earlier version, whose preset it was. */
+  const noted = (s: Loaded, experiment: string | null = null, more: Partial<SimpleState> = {}): SimpleState => ({ ...EMPTY, stock: { print: JSON.stringify([s.presetId, { ...s.config, operating: null }, s.extras]), experiment }, ...more });
+
+  it('starts with the first card for someone new', () => {
+    expect(resume({ mode: null, notes: null, engine: null }, originalEngine())).toMatchObject({ on: true, state: EMPTY, ui: originalEngine() });
+  });
+
+  it('gives a card nobody touched as its preset is today, where it was', () => {
+    const s = open('simple', noted(before()), before());
+    expect(s.ui).toEqual(engine('vw_15etsi', (e) => { e.operating = { rpm: 1800, throttle: 0.3 }; }));
+    expect(track(s.state, s.ui)).toMatchObject({ own: [], open: null });
+  });
+
+  it('and with its experiment on', () => {
+    const x = EXPERIMENTS.vw_15etsi.find((e) => e.id === 'moreBoost')!;
+    const applied = { id: x.id, from: { rpm: 2000, throttle: 0.5 } };
+    const old = before((e) => { e.turbo!.boost *= 1.4; });
+    const s = open('simple', noted(old, x.id, { applied }), old);
+    expect(experimentStatus(s.ui, applied)).toBe('moved');
+    expect(s.ui.config.operating).toEqual({ rpm: 1800, throttle: 0.3 });
+    expect(track(s.state, s.ui)).toMatchObject({ own: [], applied });
+  });
+
+  it('gives the complete mode exactly what was saved, and the simple one today\'s card on the way there', () => {
+    const s = open('complete', noted(before()), before());
+    expect(s.ui).toEqual(read(before()));
+    expect(isOwn(asToday(s.state, s.ui), null)).toBe(false);
+    // Closed and opened again in between, with the fields added since now saved too.
+    const again = open('complete', s.state, s.ui);
+    expect(isOwn(asToday(again.state, again.ui), null)).toBe(false);
+  });
+
+  it('keeps one that was changed', () => {
+    const changed = before((e) => { e.cylinders.stroke += 0.002; });
+    const s = open('simple', noted(before()), changed);
+    expect(s.ui).toEqual(read(changed));
+    expect(track(s.state, s.ui)).toMatchObject({ own: [{ stock: false, old: false }] });
+  });
+
+  it('keeps an engine saved before there were notes, without saying who changed it', () => {
+    // Opens in the complete mode with it untouched; the simple mode shows it as theirs, "as you left it".
+    const s = open(null, null, before());
+    expect(s).toMatchObject({ on: false, ui: read(before()) });
+    const later = open('complete', s.state, s.ui);
+    expect(track(later.state, asToday(later.state, later.ui))).toMatchObject({ own: [{ old: true, stock: false }], open: 1 });
+    // Changed after that, it is theirs with no doubt.
+    const n = read(before()); n.config.cylinders.stroke += 0.002;
+    expect(track(later.state, n).own[0].old).toBe(false);
+    // And one that is still today's preset is the card.
+    expect(open(null, null, engine('vw_15etsi')).state).toMatchObject({ old: null });
+  });
+
+  it('trusts the first notes of the simple mode, which only said when the engine was the visitor\'s', () => {
+    const card = open('simple', { own: [], open: null, applied: null }, before());
+    expect(track(card.state, card.ui).own).toEqual([]);
+    const own = open('simple', { own: [before()], open: 0, applied: null }, before());
+    expect(track(own.state, own.ui)).toMatchObject({ open: 1, own: [{ id: 1 }] });
+  });
+
+  it('brings a preset without a card kept as it comes up to date too', () => {
+    const toyota = engine('toyota_1kr', (e) => { e.cylinders.bore += 0.001; });
+    const s = open('simple', noted(toyota, null, { own: [{ id: 4, engine: toyota, stock: true, old: false }], open: 4, next: 5 }), toyota);
+    expect(track(s.state, s.ui)).toMatchObject({ open: 4, own: [{ id: 4, stock: true, engine: { config: PRESETS.toyota_1kr } }] });
+  });
+});
+
+describe('reading what was saved of the simple mode', () => {
+  const mine = engine('yamaha_sr500', (e) => { e.cylinders.bore = 0.095; });
+  const good = (id: number) => ({ id, engine: mine, stock: false, old: false });
+
+  it('starts afresh with nothing, or nothing it can read', () => {
+    for (const x of [null, '', '{', 'null', '3', '[]', '{}', '{"own":3,"open":"x","applied":[],"stock":1}']) expect(parseSimple(x), String(x)).toEqual(EMPTY);
+  });
+
+  it('reads back what it writes', () => {
+    const s: SimpleState = { own: [good(3), good(1)], open: 1, next: 7, applied: { id: 'rev', from: { rpm: 3000, throttle: 1 } }, stock: { print: 'x', experiment: 'rev' }, old: 'y' };
+    expect(parseSimple(JSON.stringify(s))).toEqual(s);
+  });
+
+  it('leaves out only the entries it cannot read, and still knows which was open', () => {
+    const bad = [null, 7, 'x', [], {}, { id: 9 }, { id: 9, engine: { presetId: 'nobody', config: {}, extras: {} } }, { id: 9, engine: { presetId: 'toString', config: {} } }, { id: 9, engine: { presetId: 'yamaha_sr500' } }];
+    const s = parseSimple(JSON.stringify({ own: [...bad, good(2), ...bad, good(5)], open: 5, applied: { id: 'rev' } }));
+    expect(s.own.map((o) => o.id)).toEqual([2, 5]);
+    expect(s).toMatchObject({ open: 5, applied: null });
+    expect(s.next).toBeGreaterThan(5);
+    // In the first notes `open` was a place in the list.
+    expect(parseSimple(JSON.stringify({ own: [null, mine, engine('vw_15etsi')], open: 2, applied: null }))).toMatchObject({ open: 2, own: [{ id: 1 }, { id: 2, engine: { presetId: 'vw_15etsi' } }] });
+    // Two with the same number: both stay.
+    expect(new Set(parseSimple(JSON.stringify({ own: [good(1), good(1)], open: 1 })).own.map((o) => o.id)).size).toBe(2);
+  });
+
+  it('fills in what is missing of an engine', () => {
+    const s = parseSimple(JSON.stringify({ own: [{ id: 1, engine: { presetId: 'yamaha_sr500', config: { cylinders: { bore: 0.095 }, operating: { rpm: 'x' } }, extras: { altitude: 500 } } }], open: 1 }));
+    expect(s.own[0].engine.extras).toEqual({ frictionScale: 1, altitude: 500 });
+    expect(s.own[0].engine.config).toMatchObject({ cylinders: { bore: 0.095, stroke: PRESETS.yamaha_sr500.cylinders.stroke }, operating: PRESETS.yamaha_sr500.operating });
+    expect(effectiveConfig(s.own[0].engine).ambient.pressure).toBeGreaterThan(9e4);
   });
 });
 

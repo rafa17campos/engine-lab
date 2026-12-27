@@ -8,19 +8,30 @@ import { Controls } from './Controls';
 import { EngineCards } from './EngineCards';
 import { Experiments } from './Experiments';
 import { FigureTiles } from './FigureTiles';
+import { Failed, isLong } from './Failed';
 import { Now } from './Now';
 import type { SimpleModeState } from './useSimpleMode';
 
-/** Seconds on one point from which the screen says it is a slow one. */
-const LONG = 4;
+/** Something the visitor started in the complete mode that is still going. */
+export interface Job {
+  id: 'learn' | 'calibrate' | 'repair' | 'design' | 'test';
+  busy: boolean;
+  stop: () => void;
+}
 
 interface Props {
   ui: UiState;
   sim: ReturnType<typeof useSimulation>;
   simple: SimpleModeState;
-  /** The figures shown are for an engine or a point left behind; `stale`, for long enough to say so. */
-  pending: boolean;
+  /** The last result; `current` if it is for the engine as it is now. */
+  out: PointOutput | null;
+  current: boolean;
+  /** It has been for another one long enough to say so. */
   stale: boolean;
+  /** The engine as it is now could not be computed. */
+  failed: boolean;
+  onRetry: () => void;
+  jobs: Job[];
   /** Crank position of the animation, in degrees from the start of the trace. */
   index: number;
   playing: boolean;
@@ -34,30 +45,35 @@ interface Props {
 }
 
 /** The whole app on one screen, for someone who knows nothing about engines. */
-export function SimpleMode({ ui, sim, simple, pending, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
+export function SimpleMode({ ui, sim, simple, out, current, failed, onRetry, jobs, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
   const { t } = useTranslation();
-  const out = sim.output;
-  const busy = !out || stale;
+  const busy = !failed && (!out || stale);
+  const old = stale || failed;
+  const long = isLong(sim.live?.seconds);
   return (
     <div className="app simple">
       <header>
-        <h1>{t('app.title')}</h1>
+        <h1 ref={simple.title} tabIndex={-1}>{t('app.title')}</h1>
         <div className="header-controls">
           {language}
           <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span className="simple-arrow" aria-hidden>→</span></button>
         </div>
       </header>
-      <p className="simple-intro">{t('simple.intro')}</p>
-      <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} onPick={simple.pickEngine} onPickOwn={simple.pickOwn} />
-      {sim.error && <div className="error">{sim.error}</div>}
+      {jobs.length ? (
+        <div className="simple-intro simple-jobs" role="status">
+          {jobs.map((j, i) => <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <button onClick={j.stop}>{t('simple.stop')}</button></p>)}
+        </div>
+      ) : <p className="simple-intro">{t('simple.intro')}</p>}
+      <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} removed={simple.removed}
+        onPick={simple.pickEngine} onPickOwn={simple.pickOwn} onRemove={simple.removeOwn} onUndo={simple.undoRemove} />
       <main className="simple-main">
         <div className="simple-look">
-          <Drawing out={out} stale={stale} index={index} playing={playing} setPlaying={setPlaying} />
-          <StaleZone stale={stale} className="simple-figures-zone"><FigureTiles r={out?.result} /></StaleZone>
+          <Drawing out={out} stale={old} failed={failed} index={index} playing={playing} setPlaying={setPlaying} />
+          <StaleZone stale={stale} className="simple-figures-zone"><FigureTiles r={failed ? undefined : out?.result} /></StaleZone>
         </div>
         <Controls ui={ui} onMove={onMove} />
         <div className="simple-actions">
-          <button aria-pressed={soundOn} disabled={!out} title={t('anim.soundHelp')} onClick={() => setSoundOn(!soundOn)}>
+          <button disabled={!out} title={t('anim.soundHelp')} onClick={() => setSoundOn(!soundOn)}>
             <span aria-hidden>{soundOn ? '🔇' : '🔊'}</span> {t(soundOn ? 'simple.controls.quiet' : 'simple.controls.hear')}
           </button>
           {/* What else can be done with the engine as it is goes here, beside its sound. */}
@@ -65,12 +81,13 @@ export function SimpleMode({ ui, sim, simple, pending, stale, index, playing, se
         <section className="simple-now card">
           <div className="simple-now-head">
             <h2>{t('simple.now.title')}</h2>
-            <span className={`simple-busy${busy ? ' on' : ''}`} role="status">{busy && <><Spinner /> {t((sim.live?.seconds ?? 0) > LONG ? 'simple.computingLong' : 'simple.computing')}</>}</span>
+            <span className={`simple-busy${busy ? ' on' : ''}`} role="status">{busy && <><Spinner /> {t(long ? 'simple.computingLong' : 'simple.computing')}</>}</span>
+            {busy && long && <button className="simple-stop" onClick={sim.stopPoint}>{t('simple.stop')}</button>}
           </div>
-          <StaleZone stale={stale}><Now out={out} /></StaleZone>
+          {failed ? <Failed onRetry={onRetry} /> : <StaleZone stale={stale}><Now out={out} /></StaleZone>}
         </section>
       </main>
-      <Experiments ui={ui} sim={sim} out={pending ? null : out} simple={simple} />
+      <Experiments ui={ui} sim={sim} out={current && out?.fresh ? out : null} failed={failed} onRetry={onRetry} simple={simple} />
       <footer className="hint">
         <p>{t('simple.about')} {t('about.license')}{sourceUrl && <> <a href={sourceUrl} target="_blank" rel="noreferrer">{t('about.source')}</a></>}</p>
       </footer>
@@ -79,7 +96,7 @@ export function SimpleMode({ ui, sim, simple, pending, stale, index, playing, se
 }
 
 /** The cutaway with the stroke it is on, or its place while the first point computes. */
-const Drawing = memo(function Drawing({ out, stale, index, playing, setPlaying }: { out: PointOutput | null; stale: boolean; index: number; playing: boolean; setPlaying: (on: boolean) => void }) {
+const Drawing = memo(function Drawing({ out, stale, failed, index, playing, setPlaying }: { out: PointOutput | null; stale: boolean; failed: boolean; index: number; playing: boolean; setPlaying: (on: boolean) => void }) {
   const { t } = useTranslation();
   const r = out?.result;
   const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : -180;
@@ -88,7 +105,7 @@ const Drawing = memo(function Drawing({ out, stale, index, playing, setPlaying }
       <div className="simple-stage">
         {r?.trace
           ? <StaleZone stale={stale}><EngineView drawingOnly config={out!.config} trace={r.trace} index={index} sparkAngle={r.sparkAngle} diesel={r.diesel} knock={r.knock} ecu={r.ecu} rpm={r.rpm} /></StaleZone>
-          : <p><Spinner /> {t('simple.first')}</p>}
+          : <p>{failed ? '⚠' : <><Spinner /> {t('simple.first')}</>}</p>}
         <span className="simple-slow">{t('simple.slowMotion')}</span>
         <button className="simple-play" aria-label={t(playing ? 'simple.controls.pause' : 'simple.controls.play')} onClick={() => setPlaying(!playing)}><span aria-hidden>{playing ? '❚❚' : '▶'}</span></button>
       </div>

@@ -53,6 +53,15 @@ function useJobWorker() {
       if (ev.data.kind !== 'progress') { setBusy(false); busyRef.current = false; }
       onMessage(ev.data);
     };
+    // It could not even load (no network, a new version just published): an error like any other.
+    worker.current.onerror = (ev) => {
+      if (seq.current !== id || !busyRef.current) return;
+      worker.current?.terminate();
+      worker.current = null;
+      busyRef.current = false;
+      setBusy(false);
+      onMessage({ id, kind: 'error', message: ev.message || 'worker' });
+    };
     // Quick or full as the app is set when the job starts, unless the request says.
     worker.current.postMessage({ quick: isQuick(), ...req, id });
   }, []);
@@ -221,6 +230,8 @@ export interface PointOutput {
   config: EngineConfig;
   /** Settled to the quick mode's looser tolerance. */
   quick: boolean;
+  /** Computed from nothing, not from where the last one settled. */
+  fresh: boolean;
   /** Checked with the full model: the quick result it replaced, to show how far it was. */
   previous?: CycleResult;
 }
@@ -231,6 +242,8 @@ export interface LivePoint {
   /** Time spent on it so far, s. */
   seconds: number;
 }
+
+const referenceKey = (config: EngineConfig, quick: boolean, fresh: boolean) => `${quick ? 'quick' : 'full'}${fresh ? ' fresh' : ''} ${JSON.stringify(config)}`;
 
 export function useSimulation() {
   const point = useJobWorker();
@@ -270,7 +283,7 @@ export function useSimulation() {
         setLive(null);
         settled.keep(config, 'point', quick, m.state);
         if (m.kind === 'error') setError(m.message);
-        else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
+        else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, fresh, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
       });
     },
     [point.run],
@@ -279,17 +292,27 @@ export function useSimulation() {
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
+  const [referenceErrors, setReferenceErrors] = useState<Record<string, string>>({});
+  /** Time spent on a `fresh` one so far, s. */
+  const [referenceSeconds, setReferenceSeconds] = useState(0);
   /** `quick` and `fresh` as in `runPoint`. */
-  const referenceFor = (config: EngineConfig, quick = precision === 'quick'): CycleResult | undefined => references[`${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`];
+  const referenceFor = (config: EngineConfig, quick = precision === 'quick', fresh = false): CycleResult | undefined => references[referenceKey(config, quick, fresh)];
+  const referenceError = (config: EngineConfig, quick: boolean, fresh: boolean): string | undefined => referenceErrors[referenceKey(config, quick, fresh)];
   const runReference = useCallback(
     (config: EngineConfig, quick = isQuick(), fresh = false) => {
-      const key = `${quick ? 'quick' : 'full'} ${JSON.stringify(config)}`;
-      reference.run({ kind: 'result', config, quick, from: fresh ? undefined : settled.from(config, 'point', quick) }, (m) => {
-        if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
+      const key = referenceKey(config, quick, fresh);
+      setReferenceSeconds(0);
+      setReferenceErrors(({ [key]: _, ...others }) => others);
+      // A fresh one is computed as the point it is compared with: with as long to settle, and it can be stopped.
+      reference.run(fresh ? { kind: 'point', config, quick } : { kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
+        if (m.kind === 'progress') { setReferenceSeconds(m.seconds); return; }
+        setReferenceSeconds(0);
+        if (m.kind === 'error') setReferenceErrors((r) => ({ ...r, [key]: m.message }));
+        else setReferences((r) => ({ ...r, [key]: { ...m.result, trace: undefined } }));
       });
     },
     [reference.run],
   );
 
-  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, referenceFor, runReference, referenceBusy: reference.busy };
+  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference: reference.cancel };
 }
