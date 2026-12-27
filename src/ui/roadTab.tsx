@@ -106,7 +106,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: sim.learn.cancel, learnError, result, strategy, setStrategy, perf, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
+  return { vehicle, setVehicle, route, setRoute, map, status, progress, learn, cancelLearn: () => { sim.learn.cancel(); setProgress(null); }, learnError, result, strategy, setStrategy, perf, busy: sim.road.busy, soundPool: sim.sound, mapKeyNow: key };
 }
 
 type ListenState = { status: 'idle' } | { status: 'preparing'; done: number; total: number } | { status: 'playing'; time: number; duration: number };
