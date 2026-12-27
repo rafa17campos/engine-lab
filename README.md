@@ -315,7 +315,8 @@ tools used in industry before 1D gas dynamics):
   point (would it exist, run, or break) run at full pedal across the speed range on the
   worker pool, and are put together: each problem once, at its worst, with the speeds where
   it shows, what to change and why. Besides the single-point checks: knock the ECU cannot
-  stop with all its retard (30°), heavy knock retard, and mean effective pressure past what
+  stop with all its retard (30°), heavy knock retard, a point that settled right at the knock
+  limit (a note: the control retards a degree more), and mean effective pressure past what
   road engines carry (petrol 25/30 bar, diesel 28/32). A hot exhaust in the same speeds as the
   knock is shown as its consequence (late spark), not with the usual cure (more advance). The
   SkyActiv-G with a turbo at 2 bar: knock at full retard from 2250 rpm, exhaust above 1050 °C,

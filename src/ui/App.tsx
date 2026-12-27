@@ -608,7 +608,7 @@ export function App() {
                     <DiagnosticsPanel items={diagnostics} />
                   </StaleZone>
                   <StaleZone stale={stale} badge={<StaleBadge title={t('app.computing')} detail={t('app.staleValues')} />}>
-                    <Headline r={r} prev={prev} invalid={invalid} />
+                    <Headline r={r} prev={prev} invalid={invalid} knockEdge={diagnostics.some((d) => d.id === 'knockEdge')} />
                     {out && (out.quick || out.previous) && (
                       <div className="precision-line hint">
                         {out.quick ? (
@@ -841,7 +841,7 @@ function Delta({ value, digits, unit, better }: { value: number | undefined; dig
   );
 }
 
-function Headline({ r, prev, invalid }: { r: CycleResult; prev: CycleResult | null; invalid: boolean }) {
+function Headline({ r, prev, invalid, knockEdge }: { r: CycleResult; prev: CycleResult | null; invalid: boolean; /** It knocks, but just at the limit knock control holds it at. */ knockEdge: boolean }) {
   const { t } = useTranslation();
   const knock = r.knock;
   const d = (pick: (x: CycleResult) => number) => (prev ? pick(r) - pick(prev) : undefined);
@@ -865,7 +865,7 @@ function Headline({ r, prev, invalid }: { r: CycleResult; prev: CycleResult | nu
         ? { cls: 'good', icon: '✓', value: `${num(dz.ignitionDelay, 1)}°`, sub: t('results.ignitionSub', { ms: num(dz.ignitionDelayMs, 2), premixed: pct(dz.premixedFraction, 0) }), label: t('results.ignition') }
         : { cls: 'critical', icon: '⚠', value: t('results.noIgnitionShort'), sub: t('results.noIgnition'), label: t('results.ignition') };
     }
-    if (knock.occurs) {
+    if (knock.occurs && !knockEdge) {
       const before = (knock.onsetAngle ?? 0) < 0;
       return { cls: 'critical', icon: '⚠', value: t('results.knockYesShort'), sub: t(before ? 'results.knockYesBeforeSub' : 'results.knockYesSub', { angle: deg(Math.abs(knock.onsetAngle ?? 0)), fraction: pct(knock.endGasFraction ?? 0, 0) }), label: t('results.knock') };
     }
