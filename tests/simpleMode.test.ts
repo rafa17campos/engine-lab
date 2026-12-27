@@ -7,7 +7,7 @@ import { originalEngine } from '../src/ui/originalEngine';
 import { defaultEcu } from '../src/core/ecu';
 import { changed, designed, repaired, withEcu } from '../src/ui/edits';
 import { effectiveConfig, type Loaded, PARAMS } from '../src/ui/params';
-import { controlRange, SIMPLE_ENGINES } from '../src/ui/simple/engines';
+import { controlRange, FLAT_OUT, SIMPLE_ENGINES } from '../src/ui/simple/engines';
 import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
 import { explain, type SentenceId, SENTENCES } from '../src/ui/simple/explain';
 import { experimentValues } from '../src/ui/simple/figures';
@@ -689,6 +689,30 @@ describe('explain', () => {
     const at = (throttle: number) => ids('psa_dw10cted4', point({ throttle, lambda: 1.3, target: 1e5, phi: 1 / 1.3 }, true))[0];
     expect(at(0.5)).toBe('dieselLean');
     expect(at(1)).toBe('dieselLimit');
+  });
+
+  it('says that the computer allows no more only with one that does it, and to avoid smoke', () => {
+    const r = (lambda: number) => point({ lambda, target: 1e5, phi: 1 / lambda }, true);
+    // A limit set far above where smoke starts: it holds the fuel back, but not for that.
+    for (const lambda of [1.21, 1.3, 1.35]) expect(ids('psa_dw10cted4', r(lambda))[0], String(lambda)).toBe('dieselLimit');
+    for (const lambda of [1.5, 2, 3]) expect(ids('psa_dw10cted4', r(lambda))[0], String(lambda)).toBe('dieselLean');
+    // Without the ECU, as much fuel as was set, limit or no limit.
+    const off = effectiveConfig(engine('psa_dw10cted4', (c) => { c.ecu!.enabled = false; }));
+    for (const lambda of [1.21, 1.3, 2]) {
+      const none = r(lambda);
+      delete none.ecu;
+      expect(explain(off, none)[0].id, String(lambda)).toBe('dieselLean');
+      expect(explain(off, r(lambda))[0].id, String(lambda)).toBe('dieselLean');
+    }
+  });
+
+  it('says flat out only of the pedal the control calls flat out', () => {
+    const mazda = (throttle: number, inside: number) => ids('mazda_skyactiv_20', point({ throttle, inside }))[0];
+    expect(mazda(FLAT_OUT, 0.99)).toBe('wideOpen');
+    expect(mazda(1, 0.99)).toBe('wideOpen');
+    // Just short of it hardly anything is in the way, and what holds the air back is not the pedal.
+    for (const throttle of [0.9, 0.95, 0.99]) for (const inside of [0.7, 0.9, 0.99]) expect(mazda(throttle, inside), `${throttle} ${inside}`).toBe('nearlyAll');
+    expect(ids('vw_15etsi', point({ throttle: 0.95, target: 0 }))[0]).toBe('nearlyAll');
   });
 
   it('says one thing of what stands out: knock, the limit, the spark held back', () => {

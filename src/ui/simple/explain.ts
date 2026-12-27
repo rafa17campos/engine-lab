@@ -1,6 +1,7 @@
 import type { EngineConfig } from '../../core/config';
-import { type Diagnostic, diagnoseGeometry, diagnoseResult, knockAtEdge } from '../../core/diagnostics';
+import { type Diagnostic, diagnoseGeometry, diagnoseResult, knockAtEdge, LOAD_WARN } from '../../core/diagnostics';
 import type { CycleResult } from '../../core/simulator';
+import { FLAT_OUT } from './engines';
 
 /** All there is to say of an engine: keys under `simple.now`. */
 export const SENTENCES = [
@@ -28,6 +29,8 @@ const SOME_BOOST = 0.1e5;
 const NO_BOOST = 0.1e5;
 /** Lambda up to which the diesel is on its smoke limit (1.3 on the preset), over the limit asked for. */
 const AT_SMOKE_LIMIT = 1.04;
+/** And only with that limit near where smoke starts, in times that lambda: one set far above it keeps fuel back for no smoke. */
+const NEAR_SMOKE = 1.15;
 /**
  * And only with the pedal this far down: at part pedal lambda sits at the limit too, where the EGR takes
  * all the air to spare, and there more pedal does bring more fuel.
@@ -42,7 +45,7 @@ const HALFWAY = 0.5;
  * that works never gets near it: on the cards, with the pedal released, it stays above 0.35.
  */
 export const HARDLY_FIRES = 0.1;
-/** And how far down the pedal is when it has no more to give. */
+/** And how far down the pedal is when what is left of it changes next to nothing: it cannot be what is in the way. */
 const FLOORED = 0.9;
 
 /**
@@ -78,13 +81,17 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   else if (r.diesel) {
     const lambda = Math.min(r.emissions.lambda, r.diesel.trappedLambda ?? Infinity);
     if (found('smoke')) out.push({ id: 'dieselSmoke' });
-    else out.push(pedal >= ALL_THE_FUEL && lambda * (r.ecu?.phi ?? e.fuel.equivalenceRatio) < AT_SMOKE_LIMIT ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
+    else {
+      // Without the ECU nobody watches the smoke: the fuel is what was set.
+      const held = !!e.ecu?.enabled && !!r.ecu && lambda * r.ecu.phi < AT_SMOKE_LIMIT && lambda < NEAR_SMOKE * LOAD_WARN.smokeLambda;
+      out.push(pedal >= ALL_THE_FUEL && held ? { id: 'dieselLimit' } : { id: 'dieselLean', values: { air: lambda } });
+    }
   } else if (r.brakeEfficiency < BARELY) out.push({ id: 'barely' });
   else if (asked <= SOME_BOOST) {
     if (choked) out.push({ id: 'choked', values: { inside: 100 * inside } });
     else if (inside < NEARLY_ALL && pedal < FLOORED) out.push({ id: 'partly', values: { inside: 100 * inside } });
     else if (r.turbo && pedal < FLOORED) out.push({ id: 'turboWaiting' });
-    else out.push({ id: pedal < FLOORED ? 'nearlyAll' : 'wideOpen' });
+    else out.push({ id: pedal < FLAT_OUT ? 'nearlyAll' : 'wideOpen' });
   }
   if (pulls && asked > SOME_BOOST) {
     const values = { boost: boost / 1e5 };

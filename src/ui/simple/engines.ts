@@ -13,6 +13,8 @@ export const SIMPLE_ENGINES: { id: string; icon: string; minRpm: number; minPeda
 ];
 
 export const RPM_STEP = 100, PEDAL_STEP = 0.01;
+/** From here the pedal is flat out: at the control and in what is said of the engine. */
+export const FLAT_OUT = 1 - PEDAL_STEP / 2;
 
 /** How far the two controls go for the engine loaded; always wide enough for where it is running. */
 export function controlRange(s: UiState): { rpm: [number, number]; pedal: [number, number] } {
