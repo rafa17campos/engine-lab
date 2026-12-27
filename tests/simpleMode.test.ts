@@ -621,7 +621,7 @@ describe('explain', () => {
     for (const throttle of [0, 0.1, 0.5, 1]) for (const lambda of [1.3, 2, 6]) for (const torque of [-10, 5, 300]) for (const target of [0, 0.5e5, 1.2e5]) {
       const said = ids('psa_dw10cted4', point({ throttle, lambda, torque, target, phi: 1 / 1.3, eff: torque > 100 ? 0.38 : 0.05, inside: 0.9 }, true));
       expect(said.length).toBeLessThanOrEqual(3);
-      for (const id of said) expect(['broken', 'brakingDiesel', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'turboNone', 'friction', 'pace', 'limiter']).toContain(id);
+      for (const id of said) expect(['broken', 'brakingDiesel', 'holdingBack', 'dieselLean', 'dieselLimit', 'turboDiesel', 'turboShort', 'turboNone', 'friction', 'pace', 'limiter']).toContain(id);
     }
   });
 
@@ -679,6 +679,19 @@ describe('explain', () => {
     expect(ids('mazda_skyactiv_20', point({ throttle: 1, residual: 0.4 }))).toEqual(['diluted']);
     expect(ids('mazda_skyactiv_20', point({ throttle: 0.5, inside: 0.95, residual: 0.4 }))).toEqual(['diluted']);
     expect(explain(effectiveConfig(originalEngine('mazda_skyactiv_20')), point({ throttle: 0.05, inside: 0.4, residual: 0.36 }))).toEqual([{ id: 'rough', values: { burned: 36 } }]);
+  });
+
+  it('does not blame the pedal for an engine that holds back with air and fuel enough', () => {
+    const petrol = (o: Parameters<typeof point>[0]) => ids('mazda_skyactiv_20', point({ torque: -5, ...o }));
+    for (const [throttle, inside] of [[0.3, 0.99], [0.4, 0.85], [0.5, 0.7], [0.7, 0.99], [0.89, 0.99]]) expect(petrol({ throttle, inside })[0], `${throttle} ${inside}`).toBe('holdingBack');
+    expect(petrol({ throttle: 0.4, inside: 0.6 })[0]).toBe('braking');
+    // Nor is there too much burned gas in it for want of pedal.
+    expect(petrol({ throttle: 0.6, inside: 0.99, residual: 0.4 })).toEqual(['diluted']);
+    expect(petrol({ throttle: 0.6, inside: 0.99, burned: 0.4 })).toEqual(['broken']);
+    const diesel = (throttle: number) => ids('psa_dw10cted4', point({ throttle, torque: -5 }, true))[0];
+    expect([0.05, 0.4, 0.5, 0.8].map(diesel)).toEqual(['brakingDiesel', 'brakingDiesel', 'holdingBack', 'holdingBack']);
+    // Nor is it for want of air that a diesel burns badly with little pedal: it has no throttle.
+    for (const torque of [5, -5]) expect(ids('psa_dw10cted4', point({ throttle: 0.1, inside: 0.56, burned: 0.4, torque }, true))).toEqual(['broken']);
   });
 
   it('does not take one stopped halfway for settled', () => {

@@ -31,7 +31,9 @@ describe('what the simple mode says of the engines on its cards', () => {
         const { result: r, state } = withQuick(true, () => runPoint(e, { trace: false, maxCycles: POINT_MAX_CYCLES, warmStart: settled.from(e, 'point', true) }));
         settled.keep(e, 'point', true, r.converged ? state : undefined);
         const said = explain(e, r).map((x) => x.id);
-        for (const x of ['broken', 'knock', 'unsettled'] as const) expect.soft(said, what).not.toContain(x);
+        for (const x of ['broken', 'knock', 'unsettled', 'dieselSmoke', 'holdingBack'] as const) expect.soft(said, what).not.toContain(x);
+        // Only a pedal nearly released may leave it braking or running by jerks.
+        if (throttle >= 0.5) for (const x of ['braking', 'brakingDiesel', 'rough', 'diluted'] as const) expect.soft(said, what).not.toContain(x);
         expect.soft(contradictions(e, r), what).toEqual([]);
         // Far from the share of fuel burned that would mean it hardly fires.
         expect.soft(r.burnedAtExhaustOpen, what).toBeGreaterThan(3 * HARDLY_FIRES);

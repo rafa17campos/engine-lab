@@ -5,7 +5,7 @@ import type { CycleResult } from '../../core/simulator';
 
 /** All there is to say of an engine: keys under `simple.now`. */
 export const SENTENCES = [
-  'broken', 'unsettled', 'rough', 'diluted', 'braking', 'brakingDiesel', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen',
+  'broken', 'unsettled', 'rough', 'diluted', 'braking', 'brakingDiesel', 'holdingBack', 'barely', 'choked', 'partly', 'nearlyAll', 'wideOpen',
   'turboWaiting', 'turbo', 'turboDiesel', 'turboShort', 'turboNone', 'turboChoked', 'turboRestricted', 'dieselLean', 'dieselLimit', 'dieselSmoke',
   'knock', 'knockEdge', 'knockHeld', 'limiter', 'friction', 'pace',
 ] as const;
@@ -36,8 +36,8 @@ const AT_SMOKE_LIMIT = 1.04;
 const ALL_THE_FUEL = 0.9;
 /** Spark held back by knock control, degrees, from which it is worth a word. */
 const HELD_BACK = 3;
-/** Stalls that only mean too little pedal, while there is more to press. */
-const JUST_BRAKING = new Set(['negativeTorque', 'negativeTorqueDiesel', 'tooDiluted']);
+/** Pedal from which it cannot be called little, nor be to blame for an engine that does not pull. */
+const HALFWAY = 0.5;
 /**
  * Share of the fuel burned in time below which the engine cannot be said to burn it at all. An engine
  * that works never gets near it: on the cards, with the pedal released, it stays above 0.35.
@@ -58,9 +58,12 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
   const inside = r.meanIntakePressure / e.ambient.pressure;
   const pedal = r.throttle;
   const choked = inside < CHOKED && pedal < FLOORED;
-  // With the pedal nearly shut the little that gets in burns so slowly that the exhaust valve cuts it short.
-  const slowFire = choked && r.burnedAtExhaustOpen > HARDLY_FIRES;
-  const braking = (id: string) => !pulls && pedal < FLOORED && (JUST_BRAKING.has(id) || (id === 'misfire' && slowFire));
+  // Whether the pedal is what leaves it short: of air, or of fuel in a diesel, which has no throttle.
+  const little = pedal < HALFWAY && (choked || !!r.diesel);
+  // With it nearly shut the little that gets in burns so slowly that the exhaust valve cuts it short.
+  const slowFire = little && !r.diesel && r.burnedAtExhaustOpen > HARDLY_FIRES;
+  // Not pulling is no fault with more pedal to press; the stalls that come with too little of it, only with too little of it.
+  const braking = (id: string) => !pulls && pedal < FLOORED && (id === 'negativeTorque' || id === 'negativeTorqueDiesel' || (little && (id === 'tooDiluted' || (id === 'misfire' && slowFire))));
   const stalls = (list: Diagnostic[]) => list.filter((d) => d.severity === 'stall' && !braking(d.id));
   if (stalls(geometry).length || wrong.some((d) => d.severity === 'impossible')) return [{ id: 'broken' }];
   // Stopped before it settled (a turbo still speeding up, say): what it is like on the way says nothing.
@@ -69,10 +72,10 @@ export function explain(e: EngineConfig, r: CycleResult): Sentence[] {
 
   const out: Sentence[] = [];
   // Still pulling, but only just: from here down to where it brakes it goes by jerks.
-  if (stalls(wrong).length) return [{ id: choked ? 'rough' : 'diluted', values: { burned: 100 * r.residualFraction } }];
+  if (stalls(wrong).length) return [{ id: little ? 'rough' : 'diluted', values: { burned: 100 * r.residualFraction } }];
   const boost = r.turbo?.boost ?? 0, asked = r.turbo?.target ?? 0;
 
-  if (!pulls) out.push({ id: r.diesel ? 'brakingDiesel' : 'braking' });
+  if (!pulls) out.push({ id: !little ? 'holdingBack' : r.diesel ? 'brakingDiesel' : 'braking' });
   else if (r.diesel) {
     const lambda = Math.min(r.emissions.lambda, r.diesel.trappedLambda ?? Infinity);
     if (found('smoke')) out.push({ id: 'dieselSmoke' });

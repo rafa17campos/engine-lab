@@ -16,7 +16,7 @@ const run = (s: UiState): CycleResult => {
   expect.soft(r.converged, what).toBe(true);
   // What the screen says of it, beside the experiment's own text.
   const e = effectiveConfig(s), said = explain(e, r).map((x) => x.id);
-  for (const id of ['broken', 'knock', 'rough', 'diluted', 'braking'] as const) expect.soft(said, what).not.toContain(id);
+  for (const id of ['broken', 'knock', 'rough', 'diluted', 'braking', 'brakingDiesel', 'holdingBack', 'dieselSmoke'] as const) expect.soft(said, what).not.toContain(id);
   expect.soft(contradictions(e, r), what).toEqual([]);
   return r;
 };
