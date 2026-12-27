@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import i18n from './i18n';
 import { isQuick, usePrecision } from './precision';
 import { EngineConfig } from '../core/config';
 import { LadderStep } from '../core/ideal';
@@ -20,13 +21,18 @@ export function useBackend(): 'wasm' | 'ts' | undefined {
   );
 }
 
-function makeWorker() {
+/**
+ * A worker for the jobs below. `onFail`: it could not even load (no network, a new version just
+ * published) or broke outside a job, so nothing more will come out of it.
+ */
+function makeWorker(onFail: (message: string) => void) {
   const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   w.addEventListener('message', (ev) => {
     if (ev.data?.kind !== 'backend' || ev.data.name === backend) return;
     backend = ev.data.name;
     backendListeners.forEach((cb) => cb());
   });
+  w.addEventListener('error', (ev) => onFail(ev.message || i18n.t('app.workerFailed')));
   return w;
 }
 
@@ -36,6 +42,8 @@ function useJobWorker() {
   const seq = useRef(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  /** Where the job running sends what comes out of it. */
+  const listener = useRef<(m: any) => void>(() => {});
 
   useEffect(() => () => worker.current?.terminate(), []);
 
@@ -44,23 +52,26 @@ function useJobWorker() {
       worker.current.terminate();
       worker.current = null;
     }
-    if (!worker.current) worker.current = makeWorker();
     const id = ++seq.current;
+    listener.current = onMessage;
+    if (!worker.current) {
+      const w = makeWorker((message) => {
+        if (worker.current !== w) return;
+        w.terminate();
+        worker.current = null;
+        if (!busyRef.current) return;
+        busyRef.current = false;
+        setBusy(false);
+        listener.current({ id: seq.current, kind: 'error', message });
+      });
+      worker.current = w;
+    }
     setBusy(true);
     busyRef.current = true;
     worker.current.onmessage = (ev) => {
       if (ev.data.id !== id) return;
       if (ev.data.kind !== 'progress') { setBusy(false); busyRef.current = false; }
       onMessage(ev.data);
-    };
-    // It could not even load (no network, a new version just published): an error like any other.
-    worker.current.onerror = (ev) => {
-      if (seq.current !== id || !busyRef.current) return;
-      worker.current?.terminate();
-      worker.current = null;
-      busyRef.current = false;
-      setBusy(false);
-      onMessage({ id, kind: 'error', message: ev.message || 'worker' });
     };
     // Quick or full as the app is set when the job starts, unless the request says.
     worker.current.postMessage({ quick: isQuick(), ...req, id });
@@ -118,7 +129,8 @@ function useSweepPool() {
       let running = 0;
       setBusy(true);
       const quick = quickRun;
-      const pool = Array.from({ length: Math.min(POOL_SIZE, chunks.length) }, () => makeWorker());
+      const failed = (message: string) => { if (workers.current === pool) { cancel(); onError(message); } };
+      const pool: Worker[] = Array.from({ length: Math.min(POOL_SIZE, chunks.length) }, () => makeWorker(failed));
       workers.current = pool;
       const feed = (w: Worker) => {
         if (next >= chunks.length) {
@@ -143,10 +155,8 @@ function useSweepPool() {
             results.push(m.point);
             settled.keep(config, m.point.rpm, quick, m.state);
             onPoint(m.point, m.sound);
-          } else if (m.kind === 'error') {
-            cancel();
-            onError(m.message);
-          } else {
+          } else if (m.kind === 'error') failed(m.message);
+          else {
             running--;
             feed(w);
           }
@@ -183,7 +193,8 @@ function useJobPool(size = POOL_SIZE) {
       let running = 0;
       setBusy(true);
       const quick = isQuick();
-      const pool = Array.from({ length: Math.min(size, requests.length) }, () => makeWorker());
+      const failed = (message: string) => { if (workers.current === pool) { cancel(); onError(message); } };
+      const pool: Worker[] = Array.from({ length: Math.min(size, requests.length) }, () => makeWorker(failed));
       workers.current = pool;
       const feed = (w: Worker) => {
         if (next >= requests.length) {
@@ -205,11 +216,7 @@ function useJobPool(size = POOL_SIZE) {
           const m = ev.data;
           if (m.kind === 'backend') return;
           if (m.kind === 'progress') { onProgress?.(m.id, m); return; }
-          if (m.kind === 'error') {
-            cancel();
-            onError(m.message);
-            return;
-          }
+          if (m.kind === 'error') { failed(m.message); return; }
           running--;
           onResult(m.id, m);
           feed(w);
@@ -313,6 +320,7 @@ export function useSimulation() {
     },
     [reference.run],
   );
+  const cancelReference = useCallback(() => { reference.cancel(); setReferenceSeconds(0); }, [reference.cancel]);
 
-  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference: reference.cancel };
+  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, references, referenceErrors, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference };
 }
