@@ -2,6 +2,7 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, us
 import { originalEngine } from '../originalEngine';
 import type { Loaded, UiState } from '../params';
 import { readStored, store } from '../storage';
+import { useBackButton } from './backButton';
 import type { Wheel } from './drive';
 import { EXPERIMENTS, experimentAfter } from './experiments';
 import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
@@ -56,6 +57,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
 
   /** Driving the engine on screen, in the place of the rest; null while not. */
   const [wheel, drive] = useState<Wheel | null>(null);
+  useBackButton(wheel !== null, () => drive(null));
 
   // The button pressed is gone with its screen: the keyboard and the screen reader go to the title of the new one.
   const title = useRef<HTMLHeadingElement>(null);
