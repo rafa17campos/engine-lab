@@ -12,7 +12,7 @@ import { LearnProgress } from './progress';
 import type { useRoad } from './roadTab';
 import { LivePanel } from './live/livePanel';
 import { useLiveSound } from './live/soundPoints';
-import { NumField } from './numField';
+import { finishTyping, NumField } from './numField';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)';
 const DURATIONS = [3, 5, 8, 12, 20];
@@ -61,6 +61,8 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
   const defaultShiftRpm = () => Math.round(((revLimit ?? 6000) * 0.75) / 100) * 100;
   const [shift, setShift] = useState<ShiftSpec>(() => ({ box: 'fixed', mode: 'optimal', rpm: defaultShiftRpm(), time: 0.3, torqueCut: true, blip: true }));
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
+  const latest = useRef(vehicle);
+  latest.current = vehicle;
   const [duration, setDuration] = useState(8);
   const [pedal, setPedal] = useState<PedalPoint[]>(() => pedalPreset('floor', 8));
   const [startRpm, setStartRpm] = useState(1500);
@@ -79,6 +81,9 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
    * (which saves the sweep), and the CVT's line of least fuel comes from it.
    */
   const run = (config: EngineConfig, map?: EngineMap | null) => {
+    // The vehicle as it is once a number still being typed counts, not as it was when the button was drawn.
+    finishTyping();
+    const vehicle = latest.current;
     // A map that finishes learning meanwhile must not take the test off the screen.
     setView('full');
     const car = vehicle.mode === 'car';
