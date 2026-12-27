@@ -5,20 +5,24 @@
  *
  *   npx tsx scripts/live-check.ts [preset,…] [out.json]      (JOBS=n processes at once)
  *
- * With an output file (src/ui/live/precision.json) it writes the figures the app shows and the
- * README's table. The Formula 1 engines run 18-25 times slower than real time, so they do shorter
+ * With an output file (src/ui/live/precision.json) it writes the figures the app shows and prints the
+ * README's table; the presets not run stay in it as they were. MOVES=floor,gears runs only those
+ * manoeuvres, for a look: such figures are not written. Both models run as the road test is: no
+ * limit to what the tyres pass, no inertia of the wheels, one idle speed for every engine. The
+ * Formula 1 engines run 18-25 times slower than real time, so they do shorter
  * manoeuvres. Each manoeuvre is a process of its own (JOB=preset:manoeuvre, used by the parent).
  */
 import { execFile } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { cloneConfig } from '../src/core/config';
 import { defaultVehicle, drive, DRIVE, pedalAt, PedalPoint, Vehicle } from '../src/core/drive';
-import { EngineMap, mapKey, physicsVersion } from '../src/core/engineMap';
+import { EngineMap, mapKey } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
 import { LIVE, liveModel, startLive, stepLive } from '../src/core/liveDrive';
 import { initWasmSync } from '../src/core/wasmSim';
 import { mapHash } from '../src/ui/mapCache';
+import { liveProbe } from './live-probe';
 
 initWasmSync(readFileSync('src/core/wasm/engine_core.wasm'));
 
@@ -52,10 +56,16 @@ export interface Compared {
   fuel: [number, number];
 }
 
+function shippedMap(id: string): EngineMap {
+  const key = mapKey(cloneConfig(PRESETS[id]));
+  const map = JSON.parse(readFileSync(`public/maps/${mapHash(key)}.json`, 'utf8')) as EngineMap;
+  if (map.key !== key) throw new Error(`${id}: the shipped map is of another engine`);
+  return map;
+}
+
 function compare(id: string, name: string): Compared & { trace?: unknown } {
   const e = cloneConfig(PRESETS[id]);
-  const map = JSON.parse(readFileSync(`public/maps/${mapHash(mapKey(e))}.json`, 'utf8')) as EngineMap;
-  if (map.key !== mapKey(e)) throw new Error(`${id}: the shipped map is of another engine`);
+  const map = shippedMap(id);
   const mv = moves(pace(id))[name];
   const lim = e.ecu!.revLimit;
   const v: Vehicle = { ...defaultVehicle(id), mode: mv.gear === undefined ? 'neutral' : 'car', gear: mv.gear ?? 1 };
@@ -75,12 +85,13 @@ function compare(id: string, name: string): Compared & { trace?: unknown } {
   for (const c of full) {
     // The live model over the same cycle: its mean torque against the cycle's.
     let torque = 0, k = 0;
-    const rpm = s.rpm;
+    // The full model gives the speeds a cycle starts at: these have to be from the same moment.
+    const { rpm, speed } = s;
     while (s.t < c.t + c.dt - LIVE.dt / 2) { s = stepLive(m, s, { pedal: pedalAt(mv.pedal, s.t), brake: 0 }); torque += s.torque; k++; }
     torque = k ? torque / k : s.torque;
-    live.push({ t: c.t, torque, speed: s.speed, rpm: s.rpm, boost: s.boost, fuel: s.fuel, gear: s.gear + 1 });
+    live.push({ t: c.t, torque, speed, rpm, boost: s.boost, fuel: s.fuel, gear: s.gear + 1 });
     sum += (torque - c.torque) ** 2 * c.dt;
-    trace.push([c.t, c.pedal, c.rpm, rpm, c.torque, torque, c.boost / 1e5, s.boost / 1e5, c.speed * 3.6, s.speed * 3.6, c.fuelPerCycle * (c.rpm / 120) * 1e3, s.fuelRate * 1e3, c.gear, s.gear + 1, c.fuelCut ? 1 : 0, s.cut ? 1 : 0]);
+    trace.push([c.t, c.pedal, c.rpm, rpm, c.torque, torque, c.boost / 1e5, s.boost / 1e5, c.speed * 3.6, speed * 3.6, c.fuelPerCycle * (c.rpm / 120) * 1e3, s.fuelRate * 1e3, c.gear, s.gear + 1, c.fuelCut ? 1 : 0, s.cut ? 1 : 0]);
   }
   const end = full[full.length - 1], endLive = live[live.length - 1];
   const peak = Math.max(...fullLoad.map((p) => p.torque));
@@ -110,6 +121,7 @@ if (process.env.JOB) {
   process.stdout.write(JSON.stringify(compare(id, name)));
 } else {
   const [which, out] = process.argv.slice(2);
+  if (out && process.env.MOVES) { console.error('MOVES runs only some manoeuvres: its figures are not written to a file.'); process.exit(1); }
   const ids = which && which !== 'all' ? which.split(',') : Object.keys(PRESETS);
   const only = process.env.MOVES?.split(',') ?? [...MOVES];
   const jobs = ids.flatMap((id) => only.map((name) => ({ id, name })))
@@ -146,7 +158,8 @@ if (process.env.JOB) {
       const rel = (p: [number, number]) => round(100 * (p[1] / p[0] - 1), 1);
       const fuel = Object.values(r).reduce((a, c) => [a[0] + c.fuel[0], a[1] + c.fuel[1]] as [number, number], [0, 0] as [number, number]);
       return [id, {
-        map: mapHash(mapKey(e)), physics: physicsVersion(e),
+        /** What they were measured on: the map's content, and a drive on it with the live model of the time. */
+        map: mapHash(JSON.stringify(shippedMap(id))), probe: liveProbe(id, e, shippedMap(id)),
         /** Torque difference, rms over the manoeuvres in gear, % of the peak. */
         torque: round(Math.sqrt((['floor', 'tip', 'part', 'gears'] as const).reduce((a, n) => a + r[n].torque ** 2, 0) / 4), 1),
         torqueFree: round(r.neutral.torque, 1),
@@ -154,11 +167,17 @@ if (process.env.JOB) {
         speed: r.gears.end.map((x) => round(x, 1)), time: r.gears.time!.map((x) => round(x)),
         response: r.floor.response!.map((x) => round(x)),
         fuel: rel(fuel),
-        manoeuvres: Object.fromEntries(Object.entries(r).map(([n, c]) => [n, { torque: round(c.torque, 1), end: c.end.map((x) => round(x, 1)), time: c.time?.map((x) => round(x)), fuel: rel(c.fuel) }])),
+        manoeuvres: Object.fromEntries(MOVES.map((n) => [n, r[n]] as const).map(([n, c]) => [n, { torque: round(c.torque, 1), end: c.end.map((x) => round(x, 1)), time: c.time?.map((x) => round(x)), fuel: rel(c.fuel) }])),
       }];
     }));
-    writeFileSync(out, JSON.stringify({ madeWith: 'scripts/live-check.ts', about: 'Real-time driving on the learned map against the full model, preset by preset. Pairs are [full model, real time].', presets }, null, 1) + '\n');
-    console.log(`\n| Engine | Torque in gear | Free revving | Speed at the end, km/h | Time to 80 % of it, s | Answer to the pedal, s | Fuel |\n|---|---|---|---|---|---|---|`);
-    for (const [id, p] of Object.entries(presets)) console.log(`| ${id} | ${p.torque} % | ${p.torqueFree} % | ${p.speed.join(' → ')} | ${p.time.join(' → ')} | ${p.response.join(' → ')} | ${p.fuel > 0 ? '+' : ''}${p.fuel} % |`);
+    // Those not run this time keep their figures, in the presets' order.
+    const before: Record<string, unknown> = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')).presets : {};
+    const all = { ...before, ...presets };
+    const kept = Object.fromEntries(Object.keys(PRESETS).filter((id) => id in all).map((id) => [id, all[id as keyof typeof all]]));
+    writeFileSync(out, JSON.stringify({ madeWith: 'scripts/live-check.ts', about: 'Real-time driving on the learned map against the full model, preset by preset. Pairs are [full model, real time].', presets: kept }, null, 1) + '\n');
+    const pair = (p: number[], d: number) => p.map((x) => x.toFixed(d)).join(' / ');
+    console.log('\n| Engine | Steady pedal | In gear | Neutral | Speed, km/h | Time, s | Response, s | Fuel |\n|---|---|---|---|---|---|---|---|');
+    for (const [id, p] of Object.entries(presets)) console.log(`| ${id} | ${p.manoeuvres.part.torque.toFixed(1)} % | ${p.torque.toFixed(1)} % | ${p.torqueFree.toFixed(1)} % | ${pair(p.speed, 0)} | ${pair(p.time, 2)} | ${pair(p.response, 2)} | ${p.fuel > 0 ? '+' : ''}${p.fuel.toFixed(1)} % |`);
+    console.log('\nNeutral, most rpm: ' + Object.entries(presets).map(([id, p]) => `${id} ${pair(p.manoeuvres.neutral.end, 0)}`).join(', '));
   }
 }
