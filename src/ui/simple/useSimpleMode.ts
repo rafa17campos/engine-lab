@@ -39,10 +39,12 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     return () => window.removeEventListener('storage', onStorage);
   }, []);
   const known = useRef(firstKnown(start.notes, start.state));
+  /** Whether the browser has kept the notes: with its storage full or blocked, they last as long as the page. */
+  const [kept, setKept] = useState(true);
   useEffect(() => {
     const x = sync(known.current, readStored(STATE_STORAGE), on, state, ui);
     known.current = x.known;
-    if (x.write !== null) store(STATE_STORAGE, x.write);
+    if (x.write !== null) setKept(store(STATE_STORAGE, x.write));
     if (x.state !== state) setSaved(x.state);
     if (x.renumbered.size) setUi((s) => renumber(s, x.renumbered));
   }, [state, heard]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,6 +97,6 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   const runExperiment = (id: string) => put(putOn(state, ui, id));
   const undoExperiment = () => put(takeOffExperiment(state, ui));
 
-  return { on, show, title, wheel, drive, fromComplete, state, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
+  return { on, show, title, wheel, drive, fromComplete, state, kept, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
 }
 export type SimpleModeState = ReturnType<typeof useSimpleMode>;

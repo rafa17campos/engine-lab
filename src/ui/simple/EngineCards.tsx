@@ -6,11 +6,13 @@ import type { OwnEngine, Removed } from './simpleState';
 const UNDO = '.simple-removed button';
 
 /** The engines to choose from, and those of the visitor's own. On a phone, a strip to slide. */
-export const EngineCards = memo(function EngineCards({ current, own, open, removed, onPick, onPickOwn, onRemove, onUndo }: {
+export const EngineCards = memo(function EngineCards({ current, own, open, kept, removed, onPick, onPickOwn, onRemove, onUndo }: {
   /** The card on screen; null when it is one of the visitor's own. */
   current: string | null;
   own: OwnEngine[];
   open: number | null;
+  /** The browser has saved them. */
+  kept: boolean;
   /** The last one removed: its place offers to undo it. */
   removed: Removed | null;
   onPick: (id: string) => void;
@@ -39,7 +41,7 @@ export const EngineCards = memo(function EngineCards({ current, own, open, remov
       <button className="simple-card own" data-own={o.id} aria-pressed={open === o.id} onClick={() => open !== o.id && onPickOwn(o.id)}>
         <b><span aria-hidden>🔧</span> {t('simple.cards.own')}</b>
         <span>{name(o)}</span>
-        <small>{t(o.stock ? 'simple.cards.ownPicked' : o.old ? 'simple.cards.ownOld' : 'simple.cards.ownChanged')}. {t('simple.cards.ownNote')}</small>
+        <small>{t(o.stock ? 'simple.cards.ownPicked' : o.old ? 'simple.cards.ownOld' : 'simple.cards.ownChanged')}. {t(kept ? 'simple.cards.ownNote' : 'simple.cards.ownNotKept')}</small>
       </button>
       <button className="simple-remove" aria-label={t('simple.cards.remove', { name: name(o) })} title={t('simple.cards.remove', { name: name(o) })}
         onClick={() => { next.current = UNDO; onRemove(o.id); }}><span aria-hidden>✕</span></button>
