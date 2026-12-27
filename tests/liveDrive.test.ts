@@ -120,7 +120,8 @@ describe('driving live on the map', () => {
       let low = Infinity;
       s = run(m, s, OFF, 12, (x) => { low = Math.min(low, x.rpm); });
       expect(Math.abs(s.rpm - m.idle), id).toBeLessThan(15);
-      expect(low, id).toBeGreaterThan(m.idle - 60);
+      // It dips a little: the governor's work comes out a turn late too.
+      expect(low, id).toBeGreaterThan(0.9 * m.idle);
     }
   });
 
@@ -131,12 +132,13 @@ describe('driving live on the map', () => {
       const from = s.cutTime;
       let hi = 0, lo = Infinity;
       s = run(m, s, FLOOR, 1, (x) => { hi = Math.max(hi, x.rpm); lo = Math.min(lo, x.rpm); });
-      expect(hi).toBeLessThan(m.revLimit + 200);
-      expect(lo).toBeGreaterThan(m.revLimit - 250);
+      // The charges already taken in when the fuel is cut still burn: a light, powerful engine goes past.
+      expect(hi).toBeLessThan(1.025 * m.revLimit);
+      expect(lo).toBeGreaterThan(0.95 * m.revLimit);
       expect(s.cutTime - from).toBeGreaterThan(0.1);
       expect(s.cutTime - from).toBeLessThan(0.99);
       const g = run(m, manual(startLive(m, { gear: 0, rpm: 0.8 * m.revLimit, pedal: 1 })), FLOOR, 4);
-      expect(Math.abs(g.rpm - m.revLimit)).toBeLessThan(200);
+      expect(Math.abs(g.rpm - m.revLimit)).toBeLessThan(0.05 * m.revLimit);
       expect(g.gear).toBe(0);
     }
   });
@@ -244,23 +246,39 @@ describe('driving live on the map', () => {
     const lag = m.map.turbo[1];
     const s0 = manual(startLive(m, { gear: 2, rpm: lag.rpm, pedal: 0.2 }));
     const first = stepLive(m, s0, FLOOR);
-    expect(first.torque).toBeCloseTo(torqueAt(m.map, lag.rpm, immediatePedal(m.map, lag.rpm).pedal), 0);
+    expect(first.throttle).toBeCloseTo(immediatePedal(m.map, lag.rpm).pedal, 2);
+    // Two turns later the work of that charge is coming out, long before the turbo has answered.
+    const soon = run(m, first, FLOOR, 120 / lag.rpm);
+    expect(soon.torque / torqueAt(m.map, lag.rpm, soon.throttle)).toBeGreaterThan(0.93);
+    expect(soon.throttle).toBeLessThan(lag.immediate + 0.3 * (1 - lag.immediate));
     let at = 0;
     const share = lag.immediate + (1 - 1 / Math.E) * (1 - lag.immediate);
     run(m, first, FLOOR, 4, (x) => { if (!at && x.throttle >= share) at = x.t; });
     expect(at).toBeCloseTo(lag.tau, 1);
     // An engine without a turbo has nothing to wait for.
     const na = made('mazda_skyactiv_20', { mass: 1e12, rollingResistance: 0, dragArea: 0 });
-    const n = stepLive(na, manual(startLive(na, { gear: 2, rpm: 3000, pedal: 0.1 })), FLOOR);
-    expect(n.torque).toBeCloseTo(torqueAt(na.map, 3000, 1), 5);
+    const n = run(na, manual(startLive(na, { gear: 2, rpm: 3000, pedal: 0.1 })), FLOOR, 0.2);
+    expect(n.torque).toBeCloseTo(torqueAt(na.map, 3000, 1), 1);
+  });
+
+  it('the work comes out one turn after its charge was decided, a quarter in a diesel', () => {
+    for (const [id, turns] of [['mazda_skyactiv_20', 1], ['honda_ra121e', 1], ['psa_dw10cted4', 0.25]] as const) {
+      const m = made(id, { mass: 1e12, rollingResistance: 0, dragArea: 0 });
+      const rpm = 0.5 * m.revLimit;
+      const s0 = manual(startLive(m, { gear: 2, rpm, pedal: 0.4 }));
+      const from = torqueAt(m.map, rpm, 0.4), to = motoringTorque(m.map, rpm);
+      let late = 0;
+      run(m, s0, OFF, 0.5, (x) => { late += ((x.torque - to) / (from - to)) * LIVE.dt; });
+      expect(late / (60 / rpm), id).toBeCloseTo(turns, 2);
+    }
   });
 
   it('off the pedal the fuel is cut and the engine brakes the car', () => {
     const m = made('mazda_skyactiv_20');
-    const s = stepLive(m, manual(startLive(m, { gear: 2, rpm: 4000, pedal: 0.5 })), OFF);
+    const s = run(m, manual(startLive(m, { gear: 2, rpm: 4000, pedal: 0.5 })), OFF, 0.1);
     expect(s.cut).toBe('overrun');
     expect(s.fuelRate).toBe(0);
-    expect(s.torque).toBeCloseTo(motoringTorque(m.map, 4000), 6);
+    expect(s.torque).toBeCloseTo(motoringTorque(m.map, s.rpm), 0);
     expect(s.accel).toBeLessThan(0);
     expect(pedalFor(m.map, 4000, 0)).toBeGreaterThan(m.map.pedals[0]);
   });
