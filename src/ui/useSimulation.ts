@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getPrecision, isQuick, usePrecision } from './precision';
+import i18n from './i18n';
+import { isQuick, usePrecision } from './precision';
 import { EngineConfig } from '../core/config';
 import { LadderStep } from '../core/ideal';
 import { CycleResult, SettleLog } from '../core/simulator';
@@ -20,13 +21,18 @@ export function useBackend(): 'wasm' | 'ts' | undefined {
   );
 }
 
-function makeWorker() {
+/** Why something could not be computed. `unloaded`: its worker could not even load (no network, a new version just published). */
+export interface Failure { message: string; unloaded?: boolean }
+
+/** A worker for the jobs below. `onFail`: it did not load or broke outside a job, so nothing more will come out of it. */
+function makeWorker(onFail: (message: string, unloaded: boolean) => void) {
   const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   w.addEventListener('message', (ev) => {
     if (ev.data?.kind !== 'backend' || ev.data.name === backend) return;
     backend = ev.data.name;
     backendListeners.forEach((cb) => cb());
   });
+  w.addEventListener('error', (ev) => onFail(ev.message || i18n.t('app.workerFailed'), !ev.message));
   return w;
 }
 
@@ -36,6 +42,8 @@ function useJobWorker() {
   const seq = useRef(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  /** Where the job running sends what comes out of it. */
+  const listener = useRef<(m: any) => void>(() => {});
 
   useEffect(() => () => worker.current?.terminate(), []);
 
@@ -44,8 +52,20 @@ function useJobWorker() {
       worker.current.terminate();
       worker.current = null;
     }
-    if (!worker.current) worker.current = makeWorker();
     const id = ++seq.current;
+    listener.current = onMessage;
+    if (!worker.current) {
+      const w = makeWorker((message, unloaded) => {
+        if (worker.current !== w) return;
+        w.terminate();
+        worker.current = null;
+        if (!busyRef.current) return;
+        busyRef.current = false;
+        setBusy(false);
+        listener.current({ id: seq.current, kind: 'error', message, unloaded });
+      });
+      worker.current = w;
+    }
     setBusy(true);
     busyRef.current = true;
     worker.current.onmessage = (ev) => {
@@ -109,7 +129,8 @@ function useSweepPool() {
       let running = 0;
       setBusy(true);
       const quick = quickRun;
-      const pool = Array.from({ length: Math.min(POOL_SIZE, chunks.length) }, () => makeWorker());
+      const failed = (message: string) => { if (workers.current === pool) { cancel(); onError(message); } };
+      const pool: Worker[] = Array.from({ length: Math.min(POOL_SIZE, chunks.length) }, () => makeWorker(failed));
       workers.current = pool;
       const feed = (w: Worker) => {
         if (next >= chunks.length) {
@@ -134,10 +155,8 @@ function useSweepPool() {
             results.push(m.point);
             settled.keep(config, m.point.rpm, quick, m.state);
             onPoint(m.point, m.sound);
-          } else if (m.kind === 'error') {
-            cancel();
-            onError(m.message);
-          } else {
+          } else if (m.kind === 'error') failed(m.message);
+          else {
             running--;
             feed(w);
           }
@@ -174,7 +193,8 @@ function useJobPool(size = POOL_SIZE) {
       let running = 0;
       setBusy(true);
       const quick = isQuick();
-      const pool = Array.from({ length: Math.min(size, requests.length) }, () => makeWorker());
+      const failed = (message: string) => { if (workers.current === pool) { cancel(); onError(message); } };
+      const pool: Worker[] = Array.from({ length: Math.min(size, requests.length) }, () => makeWorker(failed));
       workers.current = pool;
       const feed = (w: Worker) => {
         if (next >= requests.length) {
@@ -196,11 +216,7 @@ function useJobPool(size = POOL_SIZE) {
           const m = ev.data;
           if (m.kind === 'backend') return;
           if (m.kind === 'progress') { onProgress?.(m.id, m); return; }
-          if (m.kind === 'error') {
-            cancel();
-            onError(m.message);
-            return;
-          }
+          if (m.kind === 'error') { failed(m.message); return; }
           running--;
           onResult(m.id, m);
           feed(w);
@@ -221,6 +237,8 @@ export interface PointOutput {
   config: EngineConfig;
   /** Settled to the quick mode's looser tolerance. */
   quick: boolean;
+  /** Computed from nothing, not from where the last one settled. */
+  fresh: boolean;
   /** Checked with the full model: the quick result it replaced, to show how far it was. */
   previous?: CycleResult;
 }
@@ -231,6 +249,8 @@ export interface LivePoint {
   /** Time spent on it so far, s. */
   seconds: number;
 }
+
+const referenceKey = (config: EngineConfig, quick: boolean, fresh: boolean) => `${quick ? 'quick' : 'full'}${fresh ? ' fresh' : ''} ${JSON.stringify(config)}`;
 
 export function useSimulation() {
   const point = useJobWorker();
@@ -251,7 +271,7 @@ export function useSimulation() {
   /** ECU calibration: boost by rpm, then cells, across the pool. */
   const calibrate = useJobPool(CALIBRATION_POOL_SIZE);
   const [output, setOutput] = useState<PointOutput | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   /** The point being computed, cycle by cycle, while it takes a while. */
   const [live, setLive] = useState<LivePoint | null>(null);
 
@@ -259,35 +279,50 @@ export function useSimulation() {
   const settled = useRef(new SettledStates<'point'>()).current;
 
   const runPoint = useCallback(
-    /** `quick` false: this one with the full model whatever the app's mode (to check a quick result). */
-    (config: EngineConfig, quick = isQuick()) => {
+    /**
+     * `quick` false: this one with the full model whatever the app's mode (to check a quick result).
+     * `fresh`: from nothing and not from the last one, for figures to compare to the last digit.
+     */
+    (config: EngineConfig, quick = isQuick(), fresh = false) => {
       setLive(null);
-      point.run({ kind: 'point', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
+      point.run({ kind: 'point', config, quick, from: fresh ? undefined : settled.from(config, 'point', quick) }, (m) => {
         if (m.kind === 'progress') { setLive({ config, settling: m.settling, seconds: m.seconds }); return; }
         setLive(null);
         settled.keep(config, 'point', quick, m.state);
-        if (m.kind === 'error') setError(m.message);
-        else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
+        if (m.kind === 'error') setError({ message: m.message, unloaded: m.unloaded });
+        else { setError(null); setOutput((prev) => ({ result: m.result, ladder: m.ladder, config, quick, fresh, previous: prev && JSON.stringify(prev.config) === JSON.stringify(config) && prev.quick && !quick ? prev.result : undefined })); }
       });
     },
     [point.run],
   );
 
+  const cancelPoint = useCallback(() => { point.cancel(); setLive(null); }, [point.cancel]);
+
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
-  const referenceFor = (config: EngineConfig): CycleResult | undefined => references[`${precision} ${JSON.stringify(config)}`];
+  const [referenceErrors, setReferenceErrors] = useState<Record<string, Failure>>({});
+  /** Time spent on a `fresh` one so far, s. */
+  const [referenceSeconds, setReferenceSeconds] = useState(0);
+  /** `quick` and `fresh` as in `runPoint`. */
+  const referenceFor = (config: EngineConfig, quick = precision === 'quick', fresh = false): CycleResult | undefined => references[referenceKey(config, quick, fresh)];
+  const referenceError = (config: EngineConfig, quick: boolean, fresh: boolean): Failure | undefined => referenceErrors[referenceKey(config, quick, fresh)];
   const runReference = useCallback(
-    (config: EngineConfig) => {
-      const mode = getPrecision();
-      const quick = mode === 'quick';
-      const key = `${mode} ${JSON.stringify(config)}`;
-      reference.run({ kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
-        if (m.kind === 'result') setReferences((r) => ({ ...r, [key]: m.result }));
+    (config: EngineConfig, quick = isQuick(), fresh = false) => {
+      const key = referenceKey(config, quick, fresh);
+      setReferenceSeconds(0);
+      setReferenceErrors(({ [key]: _, ...others }) => others);
+      // A fresh one is computed as the point it is compared with: with as long to settle, and it can be stopped.
+      reference.run(fresh ? { kind: 'point', config, quick } : { kind: 'result', config, quick, from: settled.from(config, 'point', quick) }, (m) => {
+        if (m.kind === 'progress') { setReferenceSeconds(m.seconds); return; }
+        setReferenceSeconds(0);
+        if (m.kind === 'error') setReferenceErrors((r) => ({ ...r, [key]: { message: m.message, unloaded: m.unloaded } }));
+        else setReferences((r) => ({ ...r, [key]: { ...m.result, trace: undefined } }));
       });
     },
     [reference.run],
   );
+  const cancelReference = useCallback(() => { reference.cancel(); setReferenceSeconds(0); }, [reference.cancel]);
 
-  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, referenceFor, runReference, referenceBusy: reference.busy };
+  return { output, error, live, runPoint, stopPoint: point.stop, cancelPoint, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, references, referenceErrors, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference };
 }

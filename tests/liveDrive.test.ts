@@ -212,7 +212,7 @@ describe('driving live on the map', () => {
       let s = run(m, startLive(m), FLOOR, 40, (x) => {
         if (x.gear !== gears[gears.length - 1]) gears.push(x.gear);
         // With the drive open a racing engine runs on a little past its change-up point, with the ECU as well.
-        if (x.cut === 'limiter' && x.phase === 'locked' && x.gear < v.gears.length - 1) throw new Error(`${id}: limiter in gear ${x.gear + 1}, ${x.rpm} rpm`);
+        if (x.cut === 'limiter' && x.phase !== 'open' && x.gear < v.gears.length - 1) throw new Error(`${id}: limiter in gear ${x.gear + 1}, ${x.rpm} rpm`);
       });
       expect(gears, id).toEqual(gears.map((_, i) => i));
       expect(gears.length, id).toBeGreaterThan(2);

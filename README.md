@@ -9,6 +9,16 @@ There is no server: everything, the optional chat assistant included, runs in th
 
 ## What you can do
 
+Someone who opens it for the first time gets the **simple mode**: one screen for people who know
+nothing about engines, with five of them to choose from, an accelerator and an engine speed to
+move, three figures, a few plain sentences about what is going on, and experiments that show what
+changed and why. It runs the same simulator, always in its quick mode. Another button takes the
+engine out on the road: the [real-time driving](#driving-in-real-time) of the complete mode with
+only a dial, two pedals and gears that change by themselves. With an experiment that changes the
+engine on, it has to be learned first, or can be driven without the change. A button leads to the
+complete mode, described below, with the same engine loaded, and another one back; the app
+remembers which was used last.
+
 Pick a preset (real engines, from a 500 cc single to Formula 1 V8, V10 and V12) or set every
 parameter in the sidebar: geometry and cylinder layout, valves and cams, pipes, turbo,
 fuel and injection, EGR, aftertreatment, ECU. Engines export and import as JSON files. In
@@ -1112,6 +1122,7 @@ public/calibrations/  precalculated ECU calibrations of the presets, one per goa
 src/ui/          React app, workers (sweeps and calibration split across a pool), charts, drawings,
                  sound, translations (en, es)
   chat/            the chat assistant: providers (Anthropic, OpenRouter) and its tools on the app
+  simple/          the simple mode: its screen, its experiments and what it says of a result
   live/            the real-time driving panel, its sound (an audio worklet) and its measured precision
 scripts/         map learning, preset calibration, checks and benchmarks (npx tsx scripts/<name>.ts)
 tests/           vitest

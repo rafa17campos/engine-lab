@@ -13,18 +13,15 @@ import { LiveAudio } from './liveAudio';
 import { History, Kind } from './history';
 import { drawDial, drawStrips, screenColors, ScreenColors, Strip } from './liveScreen';
 import { liveVoice } from './liveSynth';
+import { isGas, type Pedal, Pedals } from './pedals';
 import { MEASURED, worstFuel } from './precision';
 import type { LiveSoundSource } from './soundPoints';
 
-/** How fast a key moves a pedal and a finger's pedal follows the finger, full travels per second. */
-const KEY_PRESS = 4, KEY_LIFT = 8, FINGER = 20;
 /** The figures on the page are written this often, s: read, not watched. */
 const FIGURES = 0.1;
 /** With reduced motion the charts step on instead of rolling, s. */
 const STILL = 1;
 
-type Pedal = 'gas' | 'brake';
-const GAS = new Set(['ArrowUp', 'KeyW']), BRAKE = new Set(['ArrowDown', 'KeyS']);
 const UP = new Set(['ArrowRight', 'KeyE']), DOWN = new Set(['ArrowLeft', 'KeyQ']);
 
 export interface LivePanelProps {
@@ -39,6 +36,8 @@ export interface LivePanelProps {
   onAudible?: (on: boolean) => void;
   /** Told when the car starts and stops moving on, so that the page can rest what else it draws. */
   onRunning?: (on: boolean) => void;
+  /** Only the pedals, the dial and what they need, in plain words (the simple mode): the gears change by themselves. */
+  plain?: boolean;
 }
 
 /**
@@ -46,7 +45,7 @@ export interface LivePanelProps {
  * sound on the learned map (core/liveDrive.ts). Self-contained: it holds the car's state and stops
  * by itself when it loses the focus, the page is hidden or it goes off the page.
  */
-export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, onRunning }: LivePanelProps) {
+export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, onRunning, plain }: LivePanelProps) {
   const { t } = useTranslation();
   const vehicleKey = JSON.stringify(vehicle);
   const model = useMemo(() => liveModel(engine, map, vehicle), [map, vehicleKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,8 +65,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const state = useRef<LiveState>(startLive(model));
   const colors = useRef<ScreenColors | null>(null);
   const history = useMemo(() => new History(), []);
-  /** What each pedal is asked for: by a finger (0 to 1) or the keys held; and where it is. */
-  const pedals = useRef({ gas: 0, brake: 0, finger: {} as Partial<Record<Pedal, { id: number; at: number }>>, keys: new Set<string>() });
+  const pedals = useMemo(() => new Pedals(), []);
   const audio = useRef<LiveAudio | null>(null);
   /** Elements written to directly, by name. */
   const out = useRef<Record<string, HTMLElement | null>>({});
@@ -101,7 +99,7 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     text('to100', s.to100 !== undefined ? t('live.to100', { seconds: num(s.to100, 1) }) : '');
     text('refused', s.refused && s.t - s.refused.t < 2.5 ? t('live.refused', { gear: s.refused.gear + 1 }) : '');
     for (const k of ['gas', 'brake'] as const) {
-      const v = pedals.current[k];
+      const v = pedals[k];
       const pad = out.current[`${k}Pad`];
       pad?.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       text(`${k}Value`, `${num(v * 100)} %`);
@@ -111,32 +109,28 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
   const still = useRef(typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const draw = useCallback((withCharts = true) => {
     const s = state.current;
-    if (!dial.current || !charts.current) return;
+    if (!dial.current) return;
     colors.current ??= screenColors(dial.current);
     drawDial(dial.current, colors.current, s.rpm, model.revLimit, s.limiting);
-    if (withCharts) drawStrips(charts.current, colors.current, history, s.t, strips);
+    if (withCharts && charts.current) drawStrips(charts.current, colors.current, history, s.t, strips);
     light('limiter', s.limiting);
     light('cut', s.cut === 'overrun');
     light('clutch', s.phase === 'open' || s.phase === 'engaging' || (s.phase === 'launch' && s.speed > 0));
     light('traction', s.tractionControl);
-    for (const k of ['gas', 'brake'] as const) { const bar = out.current[`${k}Bar`]; if (bar) bar.style.transform = `scaleY(${pedals.current[k].toFixed(3)})`; }
+    for (const k of ['gas', 'brake'] as const) { const bar = out.current[`${k}Bar`]; if (bar) bar.style.transform = `scaleY(${pedals[k].toFixed(3)})`; }
   }, [model, strips, history]);
 
-  const release = () => {
-    pedals.current.keys.clear();
-    pedals.current.finger = {};
-    pedals.current.gas = pedals.current.brake = 0;
-  };
   const pause = useCallback(() => {
-    release();
+    pedals.release();
     setRunning(false);
-  }, []);
+  }, [pedals]);
   const restart = useCallback(() => {
+    pedals.restart();
     state.current = { ...startLive(model), automatic: state.current.automatic };
     history.clear();
     figures();
     draw();
-  }, [model, history, figures, draw]);
+  }, [model, history, pedals, figures, draw]);
 
   // Another map or vehicle: a new start.
   useEffect(() => { pause(); setStarted(false); restart(); }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -193,19 +187,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     const tick = (now: number) => {
       const dt = Math.max((now - last) / 1000, 0);
       last = now;
-      const p = pedals.current;
-      for (const k of ['gas', 'brake'] as const) {
-        const finger = p.finger[k];
-        const goal = finger ? finger.at : keyed(p.keys, k);
-        const rate = finger ? FINGER : goal > p[k] ? KEY_PRESS : KEY_LIFT;
-        p[k] += Math.min(Math.max(goal - p[k], -rate * dt), rate * dt);
-      }
+      pedals.step(dt);
       const before = state.current;
-      const s = advanceLive(model, before, { pedal: p.gas, brake: p.brake }, dt);
+      const s = advanceLive(model, before, { pedal: pedals.gas, brake: pedals.brake }, dt);
       state.current = s;
       const passed = s.t - before.t;
       if (passed > 0) audio.current?.set(control((s.cutTime - before.cutTime) / passed), Math.min(Math.max(dt, 0.008), 0.05));
-      history.push(s.t, { rpm: s.rpm, speed: s.speed * 3.6, torque: s.torque, gas: p.gas * 100, brake: p.brake * 100, boost: s.boost / 1e5 });
+      history.push(s.t, { rpm: s.rpm, speed: s.speed * 3.6, torque: s.torque, gas: pedals.gas * 100, brake: pedals.brake * 100, boost: s.boost / 1e5 });
       const withCharts = !still.current || now - charted > STILL * 1000;
       if (withCharts) charted = now;
       draw(withCharts);
@@ -220,13 +208,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
   /** From the click, the key or the finger itself: browsers let sound start nowhere else. */
   const openSound = () => { audio.current ??= new LiveAudio(() => setMute('tooSlow')); void audio.current.open(); };
-  const start = (scroll = true) => {
+  const start = (scroll = true, focus: HTMLElement | null = stage.current) => {
     // A mass still being typed makes another car, and that a new start: first, not once under way.
     finishTyping();
     if (wantSound) openSound();
     setStarted(true);
     setRunning(true);
-    stage.current?.focus({ preventScroll: true });
+    focus?.focus({ preventScroll: true });
     if (scroll && matchMedia('(max-width: 900px)').matches) stage.current?.scrollIntoView({ block: 'start' });
   };
   const toggleSound = () => {
@@ -252,10 +240,13 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     const code = e.code;
     if (!running) {
       if (code === 'KeyP' || (el === stage.current && (code === 'Enter' || code === 'Space'))) { e.preventDefault(); start(); }
+      // Someone who knows nothing of the panel tries the accelerator: it goes.
+      else if (plain && el === stage.current && isGas(code) && !e.repeat) { e.preventDefault(); start(); pedals.keyDown(code); }
       return;
     }
     let mine = true;
-    if (GAS.has(code) || BRAKE.has(code) || /^(Digit|Numpad)[1-9]$/.test(code)) pedals.current.keys.add(code);
+    if (pedals.keyDown(code)) { /* it is held from here on */ }
+    else if (plain && (UP.has(code) || DOWN.has(code) || code === 'KeyN' || code === 'KeyM')) mine = false;
     else if (e.repeat && (UP.has(code) || DOWN.has(code))) { /* one change per press */ }
     else if (UP.has(code)) gear('up');
     else if (DOWN.has(code)) gear('down');
@@ -267,8 +258,19 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     else if (code !== 'Space' || el !== stage.current) mine = false;
     if (mine) e.preventDefault();
   };
-  const onKeyUp = (e: React.KeyboardEvent) => { pedals.current.keys.delete(e.code); };
+  const onKeyUp = (e: React.KeyboardEvent) => { pedals.keyUp(e.code); };
   const onBlur = (e: React.FocusEvent) => { if (running && !stage.current?.contains(e.relatedTarget as Node | null)) pause(); };
+
+  /** A pedal with the focus is a slider: its keys move it and leave it there, and do not reach the panel's. */
+  const nudge = (k: Pedal) => (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const to = pedals.slid(k, e.code);
+    if (to === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!running && to > 0) start(false, e.currentTarget);
+    pedals.slide(k, to);
+  };
 
   // ---- pedals under a finger (or the mouse): how far up the pad sets how far down the pedal goes
   const press = (k: Pedal) => (e: React.PointerEvent<HTMLDivElement>) => {
@@ -276,16 +278,16 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
       // Not moving the page: the pedal would slip from under the finger.
       if (!running) start(false);
       e.currentTarget.setPointerCapture(e.pointerId);
-    } else if (pedals.current.finger[k]?.id !== e.pointerId) return;
+    } else if (!pedals.pressedBy(k, e.pointerId)) return;
     const box = e.currentTarget.getBoundingClientRect();
     const at = Math.min(Math.max((box.bottom - 10 - e.clientY) / (box.height - 30), 0.05), 1);
-    pedals.current.finger[k] = { id: e.pointerId, at };
+    pedals.press(k, e.pointerId, at);
     e.preventDefault();
   };
   const lift = (k: Pedal) => (e: React.PointerEvent) => {
     // A drive started by a finger coming down gets its sound when it is lifted: only that counts as asking for it.
     if (e.type === 'pointerup' && running && wantSound) openSound();
-    if (pedals.current.finger[k]?.id === e.pointerId) delete pedals.current.finger[k];
+    pedals.lift(k, e.pointerId);
   };
   /** Buttons keep the focus on the panel: taking it away would stop the car. */
   const hold = (e: React.PointerEvent | React.MouseEvent) => { if (running) e.preventDefault(); };
@@ -294,8 +296,10 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
     <div
       ref={put(`${k}Pad`)}
       className={`live-pad ${k}`}
-      role="slider" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}
+      role="slider" tabIndex={0} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}
       aria-label={t(`live.${k}Label`)}
+      // With the mouse the focus stays on the panel, and with it the panel's keys.
+      onKeyDown={nudge(k)} onMouseDown={(e) => e.preventDefault()}
       onPointerDown={press(k)} onPointerMove={press(k)} onPointerUp={lift(k)} onPointerCancel={lift(k)} onLostPointerCapture={lift(k)}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -307,8 +311,8 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
   return (
     <section className="live">
-      <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />
-      {!engine.ecu?.enabled && <p className="hint live-no-ecu">{t('live.noEcu', { end: num(model.revLimit) })}</p>}
+      {!plain && <LivePrecision map={map} vehicle={vehicle} presetId={presetId} />}
+      {!plain && !engine.ecu?.enabled && <p className="hint live-no-ecu">{t('live.noEcu', { end: num(model.revLimit) })}</p>}
       <div
         ref={stage}
         className={`live-stage card${running ? ' running' : ''}`}
@@ -321,18 +325,18 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
             <div className="live-readout">
               <span className="live-speed"><b ref={put('speed')}>0</b> km/h</span>
               <span className="live-gear" title={t('live.gear')}><b ref={put('gear')}>1</b></span>
-              <span className="live-rpm"><b ref={put('rpm')}>0</b> rpm</span>
+              <span className="live-rpm"><b ref={put('rpm')}>0</b> {plain ? t('simple.drive.turns') : 'rpm'}</span>
             </div>
             {!running && (
               <button className="primary live-go" onClick={() => start()}>▶ {t(started ? 'live.resume' : 'live.start')}</button>
             )}
           </div>
-          <div className="live-lights" aria-hidden="true">
+          {!plain && <div className="live-lights" aria-hidden="true">
             {(['limiter', 'cut', 'clutch', 'traction'] as const).map((k) => <span key={k} className={`live-light ${k}`} ref={put(k)} data-on="0" title={t(`live.lights.${k}Help`)}>{t(`live.lights.${k}`)}</span>)}
-          </div>
+          </div>}
           <dl className="live-figures">
-            <div><dt>{t('live.torque')}</dt><dd><b ref={put('torque')}>0</b> N·m</dd></div>
-            {turbo && <div><dt>{t('live.boost')}</dt><dd><b ref={put('boost')}>0</b> bar</dd></div>}
+            {!plain && <div><dt>{t('live.torque')}</dt><dd><b ref={put('torque')}>0</b> N·m</dd></div>}
+            {!plain && turbo && <div><dt>{t('live.boost')}</dt><dd><b ref={put('boost')}>0</b> bar</dd></div>}
             <div><dt>{t('live.consumption')}</dt><dd><b ref={put('fuel')}>0</b> l/100 km</dd></div>
           </dl>
           <p className="live-note" role="status"><span ref={put('refused')} className="warn-text" /> <span ref={put('to100')} /></p>
@@ -340,19 +344,19 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
 
         <div className="live-controls">
           {pad('brake')}
-          <div className="live-gears" onPointerDown={hold} onMouseDown={hold}>
+          {!plain && <div className="live-gears" onPointerDown={hold} onMouseDown={hold}>
             <button onClick={() => gear('up')} aria-label={t('live.up')}>▲ <span aria-hidden="true">+</span></button>
             <button onClick={() => gear('neutral')} aria-label={t('live.neutral')}>N</button>
             <button onClick={() => gear('down')} aria-label={t('live.down')}>▼ <span aria-hidden="true">−</span></button>
-          </div>
+          </div>}
           {pad('gas')}
         </div>
 
         <div className="live-buttons" onPointerDown={hold} onMouseDown={hold}>
-          <div className="seg" role="group" aria-label={t('live.box')}>
+          {!plain && <div className="seg" role="group" aria-label={t('live.box')}>
             <button className={automatic ? 'active' : ''} aria-pressed={automatic} onClick={() => setAuto(true)}>{t('live.automatic')}</button>
             <button className={automatic ? '' : 'active'} aria-pressed={!automatic} onClick={() => setAuto(false)}>{t('live.manual')}</button>
-          </div>
+          </div>}
           {running ? <button onClick={pause}>❚❚ {t('live.pause')}</button> : <button onClick={() => start()}>▶ {t(started ? 'live.resume' : 'live.start')}</button>}
           <button onClick={restart}>↺ {t('live.restart')}</button>
           <button onClick={toggleSound} aria-pressed={wantSound} disabled={!LiveAudio.supported}>{wantSound ? '🔊' : '🔇'} {t('live.sound')}</button>
@@ -360,25 +364,15 @@ export function LivePanel({ engine, map, vehicle, sound, presetId, onAudible, on
         <p className="live-note hint" role="status">
           {mute ? t(`live.${mute}`)
             : sound.failed ? t('live.soundFailed')
-            : wantSound && sound.preparing ? t('live.preparing', sound.preparing) : ''}
+            : wantSound && sound.preparing ? t(plain ? 'simple.drive.preparing' : 'live.preparing', sound.preparing) : ''}
         </p>
 
-        <canvas ref={charts} className={`live-charts${turbo ? ' five' : ''}`} role="img" aria-label={t('live.charts.label')} />
+        {!plain && <canvas ref={charts} className={`live-charts${turbo ? ' five' : ''}`} role="img" aria-label={t('live.charts.label')} />}
       </div>
-      <p id="live-keys" className="hint live-keys">{t('live.keys')}</p>
-      <p className="hint live-touch">{t('live.touch')}</p>
+      <p id="live-keys" className="hint live-keys">{t(plain ? 'simple.drive.keys' : 'live.keys')}</p>
+      <p className="hint live-touch">{t(plain ? 'simple.drive.touch' : 'live.touch')}</p>
     </section>
   );
-}
-
-/** Pedal the keys ask for: full with an arrow, tenths with the numbers. */
-function keyed(keys: Set<string>, k: Pedal): number {
-  let v = 0;
-  for (const code of keys) {
-    if ((k === 'gas' ? GAS : BRAKE).has(code)) return 1;
-    if (k === 'gas' && /[1-9]$/.test(code)) v = Math.max(v, Number(code.slice(-1)) / 10);
-  }
-  return v;
 }
 
 /** What sets how a vehicle drives, to tell whether it is the one the engine comes with. */

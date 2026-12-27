@@ -10,6 +10,7 @@ import { defaultEcu, EcuConfig, EGR_MAX_RATE, Map1D, Map2D } from '../../core/ec
 import { mapKey } from '../../core/engineMap';
 import { loadCalibration } from '../calibrationCache';
 import { PRESETS } from '../../core/engines/presets';
+import { designed } from '../edits';
 import { figures } from '../format';
 import { effectiveConfig, PARAMS, UiState } from '../params';
 
@@ -441,7 +442,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const d = ctx.designs.get(String(input.design_id));
       if (!d) return fail('unknown design_id');
       // Nothing of the engine it replaces: its other fuel, its friction and altitude (the design was worked out without).
-      ctx.setUi(() => ({ presetId: d.template, config: d.config, extras: { frictionScale: 1, altitude: 0 } }));
+      ctx.setUi(() => designed(d.template, d.config));
       return JSON.stringify({ loaded: input.design_id });
     }
     default:

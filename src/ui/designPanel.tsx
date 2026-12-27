@@ -24,14 +24,8 @@ interface DesignRun {
   error?: string;
 }
 
-/** Designing an engine from what it is for: the rules, then the simulator, then the repair. */
-export function DesignPanel({ sim, onUse, onClose }: {
-  sim: ReturnType<typeof useSimulation>;
-  /** The engine designed, and the preset its other settings came from. */
-  onUse: (config: EngineConfig, template: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
+/** The form and the search live in the app: the search goes on in the simple mode, and is there on the way back. */
+export function useDesign(sim: ReturnType<typeof useSimulation>) {
   const [use, setUse] = useState<DesignUse>('sport');
   const [power, setPower] = useState(DEFAULT_POWER.sport);
   const [cylinders, setCylinders] = useState<number | undefined>(undefined);
@@ -56,6 +50,20 @@ export function DesignPanel({ sim, onUse, onClose }: {
       .catch((err) => { if (live.current === id && !(err instanceof Cancelled)) setRun({ ...r, phase: 'error', error: String(err.message ?? err) }); });
   };
   const stop = () => { live.current++; sim.design.cancel(); setRun(null); };
+  /** As it opens the first time. */
+  const reset = () => { stop(); setUse('sport'); setPower(DEFAULT_POWER.sport); setCylinders(undefined); };
+  return { use, setUse, power, setPower, cylinders, setCylinders, run, busy, start, stop, reset };
+}
+
+/** Designing an engine from what it is for: the rules, then the simulator, then the repair. */
+export function DesignPanel({ design, onUse, onClose }: {
+  design: ReturnType<typeof useDesign>;
+  /** The engine designed, and the preset its other settings came from. */
+  onUse: (config: EngineConfig, template: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { use, setUse, power, setPower, cylinders, setCylinders, run, busy, start, stop } = design;
   // Two decimals below 10 (λ 0.88, 1.16 L), one below 100 (18.5 m/s, 72.2 mm), none above.
   const digits = (x: number) => (Number.isInteger(x) ? 0 : Math.abs(x) < 10 ? 2 : Math.abs(x) < 100 ? 1 : 0);
   const fmt = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, digits(x))]));
@@ -84,7 +92,7 @@ export function DesignPanel({ sim, onUse, onClose }: {
             ? <button onClick={stop}>■ {t('design.stop')}</button>
             : <button className="primary" onClick={start}>{t(run ? 'design.again' : 'design.run')}</button>}
           {busy && run?.progress && <span className="hint" role="status">{t(`design.phase.${run.phase}`, { done: run.progress.done, total: run.progress.total })}</span>}
-          <button className="link" onClick={() => { stop(); onClose(); }}>{t('app.close')}</button>
+          <button className="link" onClick={onClose}>{t('app.close')}</button>
         </div>
       </div>
       {run?.error && <p className="warn-text">⚠ {run.error}</p>}

@@ -49,12 +49,13 @@ export function LearnProgress({ done, total, startedAt, label, work, ready, last
   const f = work ?? (total > 0 ? done / total : 0);
   const left = lastAt === undefined ? timeLeft(f, elapsed, ready) : timeLeft(f, (lastAt - startedAt) / 1000, ready, (now - lastAt) / 1000);
   return (
-    <div className="learn-progress" role="status">
-      <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f * 100)}>
+    // The clock ticks every second: read out it would never stop, so only the label is.
+    <div className="learn-progress">
+      <div className="bar" role="progressbar" aria-label={label ?? t('road.map.learning')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(f * 100)}>
         <div style={{ width: `${(f * 100).toFixed(1)}%` }} />
       </div>
       <span className="hint">
-        {label && <>{label} · </>}
+        {label && <><span role="status">{label}</span> · </>}
         {t('road.map.progress', { percent: num(f * 100, 0), elapsed: clock(elapsed) })}
         {' · '}
         {left === null ? t('road.map.etaPending') : t('road.map.eta', { left: clock(left) })}

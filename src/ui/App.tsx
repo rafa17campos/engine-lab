@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { cloneConfig, displacedVolume, EngineConfig } from '../core/config';
+import { displacedVolume, EngineConfig } from '../core/config';
 import { PRESETS } from '../core/engines/presets';
 import { CycleResult } from '../core/simulator';
 import { AirPathView } from './airPath';
@@ -10,23 +10,28 @@ import { EngineView } from './EngineView';
 import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
-import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
+import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved } from './savedEngine';
-import { readStored, store } from './storage';
+import { forget, readStored, store } from './storage';
+import { changed, designed, repaired, withEcu } from './edits';
+import { originalEngine as initialState, sameState } from './originalEngine';
+import { engineToDrive } from './simple/drive';
+import { type Job, SimpleMode } from './simple/SimpleMode';
+import { startApp, useSimpleMode } from './simple/useSimpleMode';
+import { useTold } from './simple/told';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
 import { isQuick, usePrecision } from './precision';
 import { BalanceTab } from './balanceTab';
-import { DriveTab, useDrive } from './driveTab';
+import { DriveTab, driveView, useDrive } from './driveTab';
 import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
-import { DesignPanel } from './designPanel';
+import { DesignPanel, useDesign } from './designPanel';
 // The chat (and the Anthropic SDK with it) loads only when opened.
 const ChatPanel = lazy(() => import('./chat/ChatPanel'));
 const WavesTab = lazy(() => import('./waves/wavesTab'));
-import { replay } from '../core/repair';
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
@@ -52,14 +57,10 @@ const TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 const LAG_FROM_PEDAL = 0.25, LAG_SECONDS = 3;
 const HP_PER_W = 1 / 735.5;
 
-function initialState(presetId = 'yamaha_sr500'): UiState {
-  return { presetId, config: cloneConfig(PRESETS[presetId]), extras: { frictionScale: 1, altitude: 0 } };
-}
-
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
 
-function exportState(ui: UiState): void {
+function exportState({ mine: _, ...ui }: Loaded): void {
   const body = JSON.stringify({ format: EXPORT_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...ui }, null, 2);
   const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
@@ -100,12 +101,14 @@ function referenceAt(reference: UiState, at: EngineConfig): EngineConfig {
   return c;
 }
 
-const sameState = (a: UiState, b: UiState) => JSON.stringify(a.config) === JSON.stringify(b.config) && JSON.stringify(a.extras) === JSON.stringify(b.extras);
-
 export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
-  const [ui, setUi] = useState<UiState>(loadState);
+  // Read before the effects below save anything: someone with nothing saved starts in the simple mode.
+  const [start] = useState(() => startApp(STORAGE, loadState()));
+  const [ui, setUiNow] = useState<Loaded>(start.ui);
+  const simple = useSimpleMode(start, ui, setUiNow);
+  const setUi = simple.fromComplete;
   const importInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>('cycle');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -130,27 +133,33 @@ export function App() {
   const [guideShown, setGuideShown] = useState(() => readStored(GUIDE_STORAGE) !== '1');
   const [guideOpen, setGuideOpen] = useState(false);
   const sim = useSimulation();
-  const config = useMemo(() => effectiveConfig(ui), [ui]);
+  const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = useMemo(() => initialState(ui.presetId), [ui.presetId]);
-  const modified = !sameState(ui, original);
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
+  const quick = simple.on || precision === 'quick';
+  // An experiment's figures start from nothing, as those they are compared with: where a quick run
+  // starts moves them by up to 1 %.
+  const fresh = simple.on && simple.experiment !== null;
   // Persist and re-simulate (debounced) on every change.
+  useEffect(() => { store(STORAGE, JSON.stringify(ui)); }, [ui]);
+  // At rest while the simple mode drives: the engine on its screen waits as it was.
+  const atWheel = simple.on ? simple.wheel : null, resting = atWheel !== null;
+  const rested = useRef(false);
   useEffect(() => {
-    store(STORAGE, JSON.stringify(ui));
-    const h = setTimeout(() => sim.runPoint(config), 200);
+    const back = rested.current, last = sim.output;
+    rested.current = resting;
+    if (resting) { sim.cancelPoint(); return; }
+    if (back && last?.config === config && last.quick === quick && last.fresh === fresh) return;
+    const h = setTimeout(() => sim.runPoint(config, quick, fresh), 200);
     return () => clearTimeout(h);
-  }, [ui, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [config, quick, fresh, resting]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const update = useCallback((p: ParamDef, v: number | string) => {
-    setUi((s) => {
-      const n: UiState = JSON.parse(JSON.stringify(s));
-      (p.set as (s: UiState, v: number | string) => void)(n, v);
-      return n;
-    });
-  }, []);
+  const update = useCallback((p: ParamDef, v: number | string) => setUi((s) => changed(s, p, v)), [setUi]);
   const param = (key: string) => PARAMS.find((p) => p.key === key)!;
+  /** The simple mode's two controls. */
+  const move = useCallback((key: 'throttle' | 'rpm', v: number) => setUiNow((s) => changed(s, PARAMS.find((p) => p.key === key)!, v)), []);
   // A spark found on the sweep: with the ECU on it goes into the map cell for this point.
   const applySpark = (v: number) => {
     const ecu = ui.config.ecu;
@@ -160,7 +169,7 @@ export function App() {
     const z = ecu.spark.z.map((row, jj) => row.map((c, ii) => (ii === i && jj === j ? v : c)));
     setEcu({ ...ecu, spark: { ...ecu.spark, z } });
   };
-  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => ({ ...s, config: { ...s.config, ecu } })), []);
+  const setEcu = useCallback((ecu: EcuConfig) => setUi((s) => withEcu(s, ecu)), [setUi]);
 
   // ---- reference engine for the "what changed" chips: the preset as it comes, or one the
   // user pinned. It runs at the current operating point, so moving rpm or pedal shows no change.
@@ -170,27 +179,32 @@ export function App() {
   useEffect(() => setPinned(null), [ui.presetId]);
   const reference = pinned ?? original;
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
-  const sameAsReference = JSON.stringify(referenceNow) === JSON.stringify(config);
+  const sameAsReference = useMemo(() => JSON.stringify(referenceNow) === JSON.stringify(config), [referenceNow, config]);
   useEffect(() => {
-    if (sameAsReference || sim.referenceFor(referenceNow)) return;
+    if (simple.on || sameAsReference || sim.referenceFor(referenceNow)) return;
     const h = setTimeout(() => sim.runReference(referenceNow), 250);
     return () => clearTimeout(h);
-  }, [referenceNow, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [referenceNow, precision, simple.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare only results for the same operating point as the one shown.
-  const shownReference = out && referenceAt(reference, out.config);
-  const shownIsReference = !!out && JSON.stringify(shownReference) === JSON.stringify(out.config);
-  const prev = !shownReference || shownIsReference ? null : sim.referenceFor(shownReference) ?? null;
-  const comparing = !sameAsReference && !sim.referenceFor(referenceNow);
+  // Worked out only as they change: each turns whole engines into text, and this renders on every frame
+  // of the animation. The simple mode compares nothing here.
+  const prev = useMemo(() => {
+    const shownReference = simple.on || !out ? null : referenceAt(reference, out.config);
+    return !shownReference || JSON.stringify(shownReference) === JSON.stringify(out!.config) ? null : sim.referenceFor(shownReference) ?? null;
+  }, [simple.on, out, reference, sim.references, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comparing = useMemo(() => !simple.on && !sameAsReference && !sim.referenceFor(referenceNow), [simple.on, sameAsReference, referenceNow, sim.references, precision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- animation
-  const [playing, setPlaying] = useState(true);
+  // The simple mode starts it stopped, on the burn, for someone who asks for less motion.
+  const [still] = useState(() => simple.on && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [playing, setPlaying] = useState(!still);
   // Driving in real time stops it: each of its frames draws the whole app again.
   const [driving, setDriving] = useState(false);
   const [speed, setSpeed] = useState(90); // crank degrees per second
-  const [index, setIndex] = useState(0);
-  const angle = useRef(0);
+  const [index, setIndex] = useState(still ? indexOfAngle(30) : 0);
+  const angle = useRef(index);
   useEffect(() => {
-    if (!playing || driving) return;
+    if (!playing || driving || resting) return;
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -201,7 +215,7 @@ export function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, driving, speed]);
+  }, [playing, driving, resting, speed]);
 
   const pickIndex = useCallback((i: number) => {
     setPlaying(false);
@@ -224,6 +238,9 @@ export function App() {
   }, [soundOn]);
   useEffect(() => () => sound.current?.stop(), []);
 
+  /** Which of the runs going on a guided experiment started, by the worker that has them. */
+  const guided = useRef({ sweep: false, analysis: false });
+
   // ---- dyno sweep
   const [sweep, setSweep] = useState<SweepData | null>(null);
   const [baseline, setBaseline] = useState<SweepData | null>(null);
@@ -234,7 +251,7 @@ export function App() {
     if (lim) setMaxRpm(lim);
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
-  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick()) => {
+  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
     // Quick: a point every 250 rpm (500 past 9000), checked to keep the peaks within a few %.
@@ -243,6 +260,7 @@ export function App() {
     const key = configKey(cfg);
     const startedAt = performance.now();
     setProgress({ done: 0, total: rpms.length, startedAt });
+    guided.current.sweep = byGuide;
     const partial: CycleResult[] = [];
     const sounds: SoundPoint[] = [];
     sim.sweep.run(
@@ -256,17 +274,18 @@ export function App() {
         setSweep({ results: [...partial], configKey: key });
       },
       (results) => {
+        guided.current.sweep = false;
         setProgress(null);
         const s = { results, configKey: key, sounds: [...sounds].sort((a, b) => a.rpm - b.rpm), config: cfg, quick };
         setSweep(s);
         onDone?.(s);
       },
-      () => setProgress(null),
+      () => { guided.current.sweep = false; setProgress(null); },
       quick,
     );
   };
 
-  const cancelSweep = () => { sim.sweep.cancel(); setProgress(null); };
+  const cancelSweep = () => { guided.current.sweep = false; sim.sweep.cancel(); setProgress(null); };
 
   // ---- sound of a full-throttle pull through the sweep's points
   const [pulling, setPulling] = useState(false);
@@ -293,16 +312,23 @@ export function App() {
   // ---- transient test
   const calibration = useCalibration(sim);
   const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
-  const road = useRoad(sim, ui.presetId, config);
+  const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
+  // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
+  const showsLearning = tab === 'road' || (tab === 'drive' && driveView(drive, road.status) === 'live');
+  const told = useTold(road, simple.on ? (resting ? 'driving' : 'engine') : showsLearning ? 'complete' : null);
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
-  // The repair's changes go onto the engine being edited (not the run copy with the app's conditions).
-  const applyRepair = (remedies: string[]) => setUi((s) => ({ ...s, config: replay(s.config, remedies) }));
+  const design = useDesign(sim);
+  const applyRepair = (remedies: string[]) => setUi((s) => repaired(s, remedies));
 
-  // ---- spark sweep
+  // ---- spark sweep and turbo response, on the same worker: either one takes the other's place
+  const cancelAnalysis = () => { guided.current.analysis = false; sim.analysis.cancel(); setSparkProgress(null); setLagBusy(false); };
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
-  const runSpark = (cfg: EngineConfig = config) => {
+  const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
+    cancelAnalysis();
+    guided.current.analysis = byGuide;
     const advances: number[] = [];
     // Turbo engines at full boost often need the spark after TDC to stay clear of knock.
     for (let a = cfg.turbo?.enabled ? -12.5 : 0; a <= 50; a += 2.5) advances.push(a);
@@ -315,20 +341,19 @@ export function App() {
         setSparkProgress({ done: pts.length, total: advances.length, startedAt });
         setSpark({ points: [...pts] });
       } else {
+        guided.current.analysis = false;
         setSparkProgress(null);
         if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
       }
     });
   };
 
-  const cancelSpark = () => { sim.analysis.cancel(); setSparkProgress(null); };
-
   // ---- turbo response: floor the pedal at constant rpm and follow the boost over time
   const [lag, setLag] = useState<LagData | null>(null);
   const [lagBusy, setLagBusy] = useState(false);
   const [lagStarted, setLagStarted] = useState(0);
-  const cancelLag = () => { sim.analysis.cancel(); setLagBusy(false); };
   const runLag = (cfg: EngineConfig = config) => {
+    cancelAnalysis();
     const key = JSON.stringify(cfg);
     const pts: LagData['points'] = [];
     setLagBusy(true);
@@ -360,7 +385,7 @@ export function App() {
   };
   const allExperiments: { id: string; run: () => void }[] = [
     { id: 'throttle', run: () => { withChanges([['throttle', 25]]); goTab('energy'); } },
-    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n)); } },
+    { id: 'spark', run: () => { const n = withChanges([]); goTab('spark'); runSpark(effectiveConfig(n), true); } },
     {
       id: 'cams',
       run: () => {
@@ -371,8 +396,8 @@ export function App() {
           const wild = JSON.parse(JSON.stringify(mild)) as UiState;
           for (const [k, v] of [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]] as const) (param(k).set as (s: UiState, v: number) => void)(wild, v);
           setUi(wild);
-          runSweep(effectiveConfig(wild));
-        });
+          runSweep(effectiveConfig(wild), undefined, undefined, true);
+        }, undefined, true);
       },
     },
     { id: 'knock', run: () => { withChanges([['compressionRatio', 14], ['throttle', 100]]); goTab('cycle'); } },
@@ -382,7 +407,7 @@ export function App() {
   const hideGuide = () => {
     setGuideOpen(false);
     setGuideShown(false);
-    localStorage.setItem(GUIDE_STORAGE, '1');
+    store(GUIDE_STORAGE, '1');
   };
 
   // ---- stale result: the controls have moved on but the shown result is for an
@@ -400,13 +425,6 @@ export function App() {
   });
 
   const lang = i18n.language.startsWith('es') ? 'es' : 'en';
-  const diagnostics = r
-    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
-    : [];
-  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
-  const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
-  const total = displacedVolume(config) * config.cylinders.count;
-  const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
 
   const groupOf = (k: Tab) => TAB_GROUPS.find((g) => g.tabs.includes(k))!;
   const lastInGroup = useRef<Record<string, Tab>>({});
@@ -442,6 +460,53 @@ export function App() {
     }, 50);
   }, []);
 
+  const language = (
+    <div className="seg" role="group" aria-label={t('app.language')}>
+      {(['en', 'es'] as const).map((l) => (
+        <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); store('engine-sim.lang', l); }}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+
+  // To the simple mode without what only the complete one shows, and could stop: a sound being played
+  // back and a guide's run (the chat stops as it leaves the screen). What the visitor asked for goes on.
+  const openSimple = () => {
+    sound.current?.stopPull();
+    if (guided.current.sweep) cancelSweep();
+    if (guided.current.analysis) cancelAnalysis();
+    simple.show(true);
+  };
+  if (simple.on) {
+    const jobs: Job[] = [
+      { id: 'learn', busy: sim.learn.busy, stop: road.cancelLearn },
+      { id: 'calibrate', busy: calibration.busy, stop: calibration.cancel },
+      { id: 'repair', busy: repair.busy, stop: repair.cancel },
+      { id: 'design', busy: design.busy, stop: design.stop },
+      { id: 'test', busy: sim.sweep.busy, stop: cancelSweep },
+      { id: 'test', busy: sim.analysis.busy, stop: cancelAnalysis },
+      { id: 'test', busy: drive.busy, stop: drive.stop },
+      { id: 'test', busy: doctor.busy, stop: doctor.cancel },
+    ];
+    return (
+      <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
+        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} learned={told}
+        driving={{ road, config: roadConfig, vehicle: drive.vehicle, onAudible: (on) => sound.current?.hush(on) }} onDrive={() => { setSoundOn(false); simple.drive('asIs'); }} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
+        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
+    );
+  }
+
+  // ---- only of the complete mode: the simple one renders on every frame as well, and has no use for it
+  const modified = !sameState(ui, original);
+  const diagnostics = r
+    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
+    : [];
+  const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
+  const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
+  const total = displacedVolume(config) * config.cylinders.count;
+  const theta = r?.trace ? r.trace.theta[Math.min(index, r.trace.theta.length - 1)] : 0;
+
   const sidebar = (
     <>
       <p className="slider-legend hint">
@@ -463,7 +528,7 @@ export function App() {
     <div className="app">
       <header>
         <div className="title-block">
-          <h1>{t('app.title')}</h1>
+          <h1 ref={simple.title} tabIndex={-1}>{t('app.title')}</h1>
           <p className="subtitle">{t('app.cta')}</p>
         </div>
         <div className="header-controls">
@@ -481,7 +546,7 @@ export function App() {
             </select>
           </label>
           <button onClick={() => setUi(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
-          <button onClick={() => setDesignOpen((o) => !o)} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
+          <button onClick={() => { design.reset(); setDesignOpen((o) => !o); }} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
           <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen} title={t('chat.help')}>💬 {t('chat.button')}</button>
           <button onClick={() => exportState(ui)} title={t('app.exportHelp')}>⤓ {t('app.export')}</button>
           <button onClick={() => importInput.current?.click()} title={t('app.importHelp')}>⤒ {t('app.import')}</button>
@@ -491,20 +556,15 @@ export function App() {
             if (!f) return;
             try { setUi(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
           }} />
-          <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) localStorage.removeItem(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
+          <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) forget(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
           <button onClick={() => setAboutOpen((o) => !o)} aria-expanded={aboutOpen}>{t('about.button')}</button>
           {backend === 'ts' && (
             <span className={`backend-pill ${backend}`} title={t(`app.backend.${backend}Help`)}>
               {t(`app.backend.${backend}`)}
             </span>
           )}
-          <div className="seg" role="group" aria-label={t('app.language')}>
-            {(['en', 'es'] as const).map((l) => (
-              <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); localStorage.setItem('engine-sim.lang', l); }}>
-                {l.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          {language}
+          <button onClick={openSimple} title={t('simple.enterHelp')}>← {t('simple.enter')}</button>
         </div>
       </header>
 
@@ -515,8 +575,8 @@ export function App() {
       )}
 
       {designOpen && (
-        <DesignPanel sim={sim} onClose={() => setDesignOpen(false)}
-          onUse={(c, template) => setUi({ ...initialState(template), config: c })} />
+        <DesignPanel design={design} onClose={() => { design.reset(); setDesignOpen(false); }}
+          onUse={(c, template) => setUi(designed(template, c))} />
       )}
 
       {aboutOpen && (
@@ -572,7 +632,7 @@ export function App() {
         </aside>
 
         <main>
-          {sim.error && <div className="error">{sim.error}</div>}
+          {sim.error && <div className="error">{sim.error.message}</div>}
           {!r ? (
             <p className="note">{t('app.computing')}</p>
           ) : (
@@ -713,10 +773,10 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelSpark} onApply={applySpark} />
+                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
-                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelLag} />
+                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}

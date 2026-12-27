@@ -42,6 +42,15 @@ failure.
 - `rust/engine-core/`: the Rust port of `simulator.ts` and its models.
 - `rust/wave-lab/`: the one-dimensional pipes behind the Pipe waves tab and the Cycle tab's 1D check (`src/ui/waves/`). Rust only.
 - `src/ui/`: the React app, its workers, and `i18n.ts` (every user-facing string).
+- `src/ui/simple/`: the simple mode, one screen for people who know nothing about engines. Its texts
+  (`simple` in `i18n.ts`) state facts about the engines: `experiments.ts` is checked against the model
+  by `tests/simpleExperiments.test.ts`, and `explain.ts` must not contradict `diagnostics.ts`
+  (`tests/simpleGrid.test.ts`). After a physics or preset change that breaks a text, change the text
+  or the experiment. It shares the loaded engine with the complete mode: code there that puts another
+  engine in its place (not an edit) starts from `originalEngine`, so that the visitor's own engine is
+  kept (`simpleState.ts`). Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
+  added to the panel for the complete mode goes behind `!plain`. It never drives an engine without
+  that very engine's map.
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
   Each script says what it does in its header comment.
@@ -79,6 +88,8 @@ failure.
   say so in the README.
 - **Presets are data.** A new engine is an `EngineConfig` in `engines/presets.ts`. New
   physics goes into a new component or submodel, not into special cases for one preset.
+  Preset ids are stored in visitors' browsers and in the files they export: one renamed or
+  removed is an engine of theirs that no longer opens.
 - **The chat uses keys the visitor brings (BYOK).** The key stays in the visitor's browser
   and goes only to the provider they choose. Never add a server, a proxy, telemetry or a
   stored key.

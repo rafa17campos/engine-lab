@@ -22,6 +22,14 @@ export interface UiState {
 
 export type OtherFuel = Pick<EngineConfig, 'fuel' | 'diesel' | 'ecu'>;
 
+/**
+ * The engine loaded, with the number of the visitor's own engine it is, once that has one. Every edit
+ * carries it along, as it copies the engine it changes; what puts another engine in its place (a reset,
+ * a preset, a file, a guide, a design) starts from a new one, without it. That is how the simple mode
+ * tells a saved engine edited from another one, however alike.
+ */
+export type Loaded = UiState & { mine?: number };
+
 /** Sidebar groups: what you drive, what the ECU sets, the hardware, then the model's own knobs. */
 export type Group = 'drive' | 'ecu' | 'block' | 'head' | 'breathing' | 'turbo' | 'aftertreatment' | 'egr' | 'fuel' | 'ambient' | 'model';
 

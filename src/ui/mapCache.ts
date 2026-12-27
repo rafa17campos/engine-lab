@@ -4,7 +4,8 @@
  * The file name is a hash of the map key; the key itself is checked on load, so a map
  * of another engine (or of older physics) is never used by mistake.
  */
-import type { EngineMap, MapPoint } from '../core/engineMap';
+import type { EngineConfig } from '../core/config';
+import { type EngineMap, mapFits, mapKey, type MapPoint } from '../core/engineMap';
 
 const PREFIX = 'engine-sim.map.';
 const INDEX = 'engine-sim.maps';
@@ -46,7 +47,12 @@ function shippedMaps(): Promise<Set<string>> {
   return shipped;
 }
 
+/** Those learned since the page opened, by their key: the browser may have no room for them. The newest last. */
+const session = new Map<string, EngineMap>();
+
 export async function loadMap(key: string): Promise<EngineMap | null> {
+  const fresh = session.get(key);
+  if (fresh) return fresh;
   const hash = mapHash(key);
   try {
     const s = localStorage.getItem(PREFIX + hash);
@@ -66,7 +72,35 @@ export async function loadMap(key: string): Promise<EngineMap | null> {
   return null;
 }
 
+/** The map kept or shipped for this very engine, if it covers its whole range (one learned before may not). */
+export async function mapFor(e: EngineConfig): Promise<EngineMap | null> {
+  const m = await loadMap(mapKey(e));
+  return m && mapFits(e, m) ? m : null;
+}
+
+/** How things stand for an engine and its map, by its key. */
+export type MapStatus = 'ready' | 'checking' | 'none' | 'learning' | 'learningOther' | 'stale';
+
+/** `checked`: a map of this engine has been looked for; `learning`: the engine being learned, if any. */
+export function mapStatus(map: { key: string } | null, key: string, checked: boolean, learning: string | null): MapStatus {
+  if (learning === key) return 'learning';
+  if (map?.key === key) return 'ready';
+  if (!checked) return 'checking';
+  if (learning !== null) return 'learningOther';
+  return map ? 'stale' : 'none';
+}
+
+/**
+ * Which map stays in hand when one has been learned: the new one, unless another engine (`key`) is on
+ * screen by then with its own in hand. The one learned is kept anyway, for when its engine is back.
+ */
+export const mapInHand = (now: EngineMap | null, learned: EngineMap, key: string): EngineMap =>
+  (now?.key === key && learned.key !== key ? now : learned);
+
 export function saveMap(m: EngineMap): void {
+  session.delete(m.key);
+  session.set(m.key, m);
+  if (session.size > KEEP) session.delete(session.keys().next().value!);
   const hash = mapHash(m.key);
   try {
     const index: string[] = JSON.parse(localStorage.getItem(INDEX) ?? '[]').filter((h: string) => h !== hash);
@@ -74,5 +108,5 @@ export function saveMap(m: EngineMap): void {
     while (index.length > KEEP) localStorage.removeItem(PREFIX + index.shift());
     localStorage.setItem(PREFIX + hash, JSON.stringify(m));
     localStorage.setItem(INDEX, JSON.stringify(index));
-  } catch { /* full or unavailable: the map lives until the page closes */ }
+  } catch { /* full or unavailable: it lasts until the page closes */ }
 }
