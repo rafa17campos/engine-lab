@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { mapKey } from '../src/core/engineMap';
+import i18n from '../src/ui/i18n';
+import { mapHash } from '../src/ui/mapCache';
+import { originalEngine } from '../src/ui/originalEngine';
+import { effectiveConfig, type UiState } from '../src/ui/params';
+import { type DriveStatus, driveStatus, engineToDrive } from '../src/ui/simple/drive';
+import { SIMPLE_ENGINES } from '../src/ui/simple/engines';
+import { experimentAfter, EXPERIMENTS } from '../src/ui/simple/experiments';
+
+const key = (s: UiState) => mapKey(effectiveConfig(s));
+
+describe('driving from the simple mode', () => {
+  const ui = originalEngine('vw_15etsi');
+  const at = (o: Partial<Parameters<typeof driveStatus>[0]> = {}) => driveStatus({ map: null, key: 'this', checked: true, learning: false, ui, wheel: 'asIs', experiment: null, own: false, ...o });
+
+  it('only drives an engine on its own map', () => {
+    expect(at({ map: { key: 'this' } })).toBe('ready');
+    for (const o of [{}, { checked: false }, { learning: true }, { own: true }, { experiment: 'noTurbo' }, { wheel: 'before' as const }]) expect(at({ ...o, map: { key: 'another' } }), JSON.stringify(o)).not.toBe('ready');
+  });
+
+  it('drives while something else is being learned, if it can', () => {
+    expect(at({ map: { key: 'this' }, learning: true })).toBe('ready');
+    expect(at({ learning: true })).toBe('learning');
+    expect(at({ learning: true, checked: false })).toBe('learning');
+  });
+
+  it('says why there is no map, once it has been looked for', () => {
+    expect(at({ checked: false, own: true })).toBe('checking');
+    expect(at({ own: true })).toBe('own');
+    expect(at({ experiment: 'noTurbo' })).toBe('changed');
+    // A card as it comes brings its map, also without the experiment: it could not be fetched.
+    expect(at()).toBe('missing');
+    expect(at({ experiment: 'noTurbo', wheel: 'before' })).toBe('missing');
+    // An experiment that only moves the engine leaves it as it comes.
+    const mazda = originalEngine('mazda_skyactiv_20');
+    expect(at({ ui: mazda, experiment: 'rev' })).toBe('missing');
+    expect(at({ ui: mazda, experiment: 'lowCompression' })).toBe('changed');
+  });
+
+  it('brings the map of every card, whatever only moves it, and none for what changes it', () => {
+    const read = (file: string) => JSON.parse(new TextDecoder().decode(readFileSync(`public/maps/${file}.json`)));
+    const shipped = new Set(read('index') as string[]);
+    for (const { id } of SIMPLE_ENGINES) {
+      const hash = mapHash(key(originalEngine(id)));
+      expect(shipped.has(hash), id).toBe(true);
+      expect(read(hash).key, id).toBe(key(originalEngine(id)));
+      for (const x of EXPERIMENTS[id]) {
+        const after = experimentAfter(id, x);
+        expect(shipped.has(mapHash(key(after))), `${id} ${x.id}`).toBe(!x.change);
+        // Without the change it is the card, and the engine on screen keeps it.
+        const was = JSON.stringify(after);
+        expect(key(engineToDrive(after, 'before')), `${id} ${x.id}`).toBe(key(originalEngine(id)));
+        expect(engineToDrive(after, 'asIs')).toBe(after);
+        expect(JSON.stringify(after)).toBe(was);
+      }
+    }
+  });
+
+  it('has a text for every reason, in both languages', () => {
+    const reasons: DriveStatus[] = ['checking', 'learning', 'changed', 'own', 'missing'];
+    for (const lng of ['en', 'es']) for (const r of reasons) expect(i18n.getResource(lng, 'translation', `simple.drive.${r}`), `${lng} ${r}`).toBeTruthy();
+  });
+});

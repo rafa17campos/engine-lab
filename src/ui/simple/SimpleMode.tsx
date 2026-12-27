@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { knockAtEdge } from '../../core/diagnostics';
 import { EngineView, strokeOf } from '../EngineView';
@@ -6,6 +6,7 @@ import type { UiState } from '../params';
 import { Spinner, StaleZone } from '../stale';
 import type { Failure, PointOutput, useSimulation } from '../useSimulation';
 import { Controls } from './Controls';
+import { DriveScreen, type Driving } from './DriveScreen';
 import { EngineCards } from './EngineCards';
 import { Experiments } from './Experiments';
 import { FigureTiles } from './FigureTiles';
@@ -34,6 +35,9 @@ interface Props {
   onRetry: () => void;
   /** All there could be, always in the same order. */
   jobs: Job[];
+  /** What it takes to drive the engine on screen, while it is being driven. */
+  driving: Driving;
+  onDrive: () => void;
   /** Crank position of the animation, in degrees from the start of the trace. */
   index: number;
   playing: boolean;
@@ -47,7 +51,7 @@ interface Props {
 }
 
 /** The whole app on one screen, for someone who knows nothing about engines. */
-export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
+export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, driving, onDrive, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
   const { t } = useTranslation();
   const now = useRef<HTMLHeadingElement>(null);
   const failed = !!error && !current;
@@ -56,6 +60,32 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
   const busy = !failed && (!out || stale);
   const old = stale || failed;
   const long = isLong(sim.live?.seconds);
+  // Back from driving: to the button that led there, where the page was.
+  const driveButton = useRef<HTMLButtonElement>(null);
+  const left = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (simple.wheel || left.current === null) return;
+    window.scrollTo(0, left.current);
+    left.current = null;
+    driveButton.current?.focus({ preventScroll: true });
+  }, [simple.wheel]);
+  const running = jobs.filter((j) => j.busy).map((j, i) => <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <PassingButton then={simple.title} aria-label={t(`simple.stopJob.${j.id}`)} onClick={j.stop}>{t('simple.stop')}</PassingButton></p>);
+  if (simple.wheel) {
+    const back = () => simple.drive(null);
+    return (
+      <div className="app simple">
+        <header>
+          <h1 ref={simple.title} tabIndex={-1}>{t('app.title')}</h1>
+          <div className="header-controls">
+            {language}
+            <button className="primary" aria-label={t('simple.drive.leaveLong')} onClick={back}><span aria-hidden>←</span> {t('simple.drive.leave')}</button>
+          </div>
+        </header>
+        <DriveScreen ui={ui} simple={simple} driving={driving} wheel={simple.wheel} />
+        <div className="simple-actions simple-drive-end"><button onClick={back}><span aria-hidden>←</span> {t('simple.drive.leaveLong')}</button></div>
+      </div>
+    );
+  }
   return (
     <div className="app simple">
       <header>
@@ -65,11 +95,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
           <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span className="simple-arrow" aria-hidden>→</span></button>
         </div>
       </header>
-      {jobs.some((j) => j.busy) ? (
-        <div className="simple-intro simple-jobs" role="status">
-          {jobs.map((j, i) => j.busy && <p key={i}><Spinner /> <span>{t(`simple.jobs.${j.id}`)}</span> <PassingButton then={simple.title} aria-label={t(`simple.stopJob.${j.id}`)} onClick={j.stop}>{t('simple.stop')}</PassingButton></p>)}
-        </div>
-      ) : <p className="simple-intro">{t('simple.intro')}</p>}
+      {running.length ? <div className="simple-intro simple-jobs" role="status">{running}</div> : <p className="simple-intro">{t('simple.intro')}</p>}
       <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} removed={simple.removed}
         onPick={simple.pickEngine} onPickOwn={simple.pickOwn} onRemove={simple.removeOwn} onUndo={simple.undoRemove} />
       <main className="simple-main">
@@ -82,7 +108,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
           <button disabled={!out} title={t('anim.soundHelp')} onClick={() => setSoundOn(!soundOn)}>
             <span aria-hidden>{soundOn ? '🔇' : '🔊'}</span> {t(soundOn ? 'simple.controls.quiet' : 'simple.controls.hear')}
           </button>
-          {/* What else can be done with the engine as it is goes here, beside its sound. */}
+          <button ref={driveButton} title={t('simple.drive.help')} onClick={() => { left.current = window.scrollY; onDrive(); }}><span aria-hidden>🛞</span> {t('simple.drive.open')}</button>
         </div>
         <section className="simple-now card">
           <div className="simple-now-head">

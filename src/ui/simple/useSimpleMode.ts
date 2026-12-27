@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { originalEngine } from '../originalEngine';
 import type { UiState } from '../params';
+import type { Wheel } from './drive';
 import { EXPERIMENTS, experimentAfter } from './experiments';
 import { aboutLoaded, asToday, experimentStatus, firstKnown, isOwn, type Loaded, ownToLoad, type Removed, remember, removeOwn as takeOff, renumber, resume, type Start, sync, toComplete, undoRemove as putBack, whileComplete } from './simpleState';
 
@@ -55,6 +56,9 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   /** Changes the engine for the complete mode. */
   const fromComplete = useMemo(() => whileComplete((): boolean => onNow.current, setUi), [setUi]);
 
+  /** Driving the engine on screen, in the place of the rest; null while not. */
+  const [wheel, drive] = useState<Wheel | null>(null);
+
   // The button pressed is gone with its screen: the keyboard and the screen reader go to the title of the new one.
   const title = useRef<HTMLHeadingElement>(null);
   const switched = useRef(false);
@@ -64,6 +68,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     onNow.current = simple;
     switched.current = true;
     setRemoved(null);
+    drive(null);
     setOn(simple);
     // From the engine as it is by then: a change may still be on its way.
     setUi((now) => (simple ? asToday(state, now) : toComplete(state, now)));
@@ -101,6 +106,6 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     setUi(s);
   }, [setUi, state, ui.presetId]);
 
-  return { on, show, title, fromComplete, state, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
+  return { on, show, title, wheel, drive, fromComplete, state, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
 }
 export type SimpleModeState = ReturnType<typeof useSimpleMode>;

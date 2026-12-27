@@ -14,6 +14,7 @@ import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, 
 import { mergeConfig, mergeDefaults } from './savedEngine';
 import { changed, designed, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
+import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import type { Loaded } from './simple/simpleState';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
@@ -141,10 +142,17 @@ export function App() {
   const fresh = simple.on && simple.experiment !== null;
   // Persist and re-simulate (debounced) on every change.
   useEffect(() => localStorage.setItem(STORAGE, JSON.stringify(ui)), [ui]);
+  // At rest while the simple mode drives: the engine on its screen waits as it was.
+  const atWheel = simple.on ? simple.wheel : null, resting = atWheel !== null;
+  const rested = useRef(false);
   useEffect(() => {
+    const back = rested.current, last = sim.output;
+    rested.current = resting;
+    if (resting) { sim.cancelPoint(); return; }
+    if (back && last?.config === config && last.quick === quick && last.fresh === fresh) return;
     const h = setTimeout(() => sim.runPoint(config, quick, fresh), 200);
     return () => clearTimeout(h);
-  }, [config, quick, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [config, quick, fresh, resting]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = useCallback((p: ParamDef, v: number | string) => setUi((s) => changed(s, p, v)), [setUi]);
   const param = (key: string) => PARAMS.find((p) => p.key === key)!;
@@ -194,7 +202,7 @@ export function App() {
   const [index, setIndex] = useState(still ? indexOfAngle(30) : 0);
   const angle = useRef(index);
   useEffect(() => {
-    if (!playing || driving) return;
+    if (!playing || driving || resting) return;
     let last = performance.now();
     let raf = 0;
     const tick = (now: number) => {
@@ -205,7 +213,7 @@ export function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, driving, speed]);
+  }, [playing, driving, resting, speed]);
 
   const pickIndex = useCallback((i: number) => {
     setPlaying(false);
@@ -302,7 +310,8 @@ export function App() {
   // ---- transient test
   const calibration = useCalibration(sim);
   const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
-  const road = useRoad(sim, ui.presetId, config, simple.on);
+  const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
+  const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
   const design = useDesign(sim);
@@ -501,7 +510,8 @@ export function App() {
     ];
     return (
       <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
-        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
+        onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs}
+        driving={{ road, config: roadConfig, vehicle: drive.vehicle, onAudible: (on) => sound.current?.hush(on) }} onDrive={() => { setSoundOn(false); simple.drive('asIs'); }} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
         soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
     );
   }

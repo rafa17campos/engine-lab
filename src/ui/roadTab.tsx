@@ -30,14 +30,16 @@ const C1 = 'var(--series-1)', C2 = 'var(--series-2)';
 type MapStatus = 'checking' | 'none' | 'ready' | 'stale' | 'learning';
 
 /**
- * Route, vehicle, learned map and result live in the app, so they survive switching tabs. `idle`: nobody
- * is going to look (the simple mode), so no map is fetched and no route driven until it ends.
+ * Route, vehicle, learned map and result live in the app, so they survive switching tabs. `use`: what for.
+ * The simple mode wants only the `map`, to drive in real time, and until then `nothing`: no map is
+ * fetched and no route driven until they are wanted.
  */
-export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, config: EngineConfig, idle = false) {
+export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, config: EngineConfig, use: 'all' | 'map' | 'nothing' = 'all') {
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
   const [route, setRoute] = useState<RouteSpec>(DEFAULT_ROUTE);
   const [map, setMap] = useState<EngineMap | null>(null);
-  const [checking, setChecking] = useState(true);
+  /** The last engine whose map has been looked for. */
+  const [checked, setChecked] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number; startedAt: number } | null>(null);
   const [learnError, setLearnError] = useState<string | null>(null);
   const [result, setResult] = useState<{ results: Record<ShiftStrategy, RoadResult>; seconds: number; route: RouteSpec } | null>(null);
@@ -53,19 +55,18 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
 
   // A map for this engine: already in hand, kept in the browser, or shipped with the site.
   useEffect(() => {
-    if (idle || map?.key === key) return;
+    if (use === 'nothing' || map?.key === key) return;
     let live = true;
-    setChecking(true);
     loadMap(key).then((m) => {
       if (!live) return;
       if (m) setMap(m);
-      setChecking(false);
+      setChecked(key);
     });
     return () => { live = false; };
-  }, [key, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, use === 'nothing']); // eslint-disable-line react-hooks/exhaustive-deps
 
   const learning = sim.learn.busy;
-  const status: MapStatus = learning ? 'learning' : map?.key === key ? 'ready' : checking ? 'checking' : map ? 'stale' : 'none';
+  const status: MapStatus = learning ? 'learning' : map?.key === key ? 'ready' : checked !== key ? 'checking' : map ? 'stale' : 'none';
 
   const learn = () => {
     const c = config;
@@ -103,8 +104,8 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   // Driving with the map is quick: redo it whenever something changes.
   const driven = useRef<unknown[]>([]);
   useEffect(() => {
-    if (idle || !map) return;
-    // Back from `idle` with nothing changed: the result is still good.
+    if (use !== 'all' || !map) return;
+    // Back from the simple mode with nothing changed: the result is still good.
     const now = [map, vehicle, route];
     if (now.every((x, i) => x === driven.current[i])) return;
     driven.current = now;
@@ -112,7 +113,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
     sim.road.run({ kind: 'road', config, map, vehicle, route: spec }, (m) => {
       if (m.kind === 'road') setResult({ results: m.results, seconds: m.seconds, route: spec });
     });
-  }, [map, vehicle, route, idle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [map, vehicle, route, use]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Performance figures straight from the map: a few milliseconds.
   const perf = useMemo<PerformanceSheet | null>(() => (map && map.key === key ? performanceSheet(config, map, vehicle) : null), [map, key, vehicle]); // eslint-disable-line react-hooks/exhaustive-deps

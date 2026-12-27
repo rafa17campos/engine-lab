@@ -48,7 +48,9 @@ failure.
   (`tests/simpleGrid.test.ts`). After a physics or preset change that breaks a text, change the text
   or the experiment. It shares the loaded engine with the complete mode: code there that puts another
   engine in its place (not an edit) starts from `originalEngine`, so that the visitor's own engine is
-  kept (`simpleState.ts`).
+  kept (`simpleState.ts`). Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
+  added to the panel for the complete mode goes behind `!plain`. It never drives an engine without
+  that very engine's map.
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
   Each script says what it does in its header comment.

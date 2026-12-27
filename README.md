@@ -12,7 +12,10 @@ There is no server: everything, the optional chat assistant included, runs in th
 Someone who opens it for the first time gets the **simple mode**: one screen for people who know
 nothing about engines, with five of them to choose from, an accelerator and an engine speed to
 move, three figures, a few plain sentences about what is going on, and experiments that show what
-changed and why. It runs the same simulator, always in its quick mode. A button leads to the
+changed and why. It runs the same simulator, always in its quick mode. Another button takes the
+engine out on the road: the [real-time driving](#driving-in-real-time) of the complete mode with
+only a dial, two pedals and gears that change by themselves. With an experiment on, it is another
+engine, which has to be learned first, or can be driven without the change. A button leads to the
 complete mode, described below, with the same engine loaded, and another one back; the app
 remembers which was used last.
 

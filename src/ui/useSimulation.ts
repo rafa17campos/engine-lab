@@ -296,6 +296,8 @@ export function useSimulation() {
     [point.run],
   );
 
+  const cancelPoint = useCallback(() => { point.cancel(); setLive(null); }, [point.cancel]);
+
   // The reference engine at the current operating point, cached by the mode it was computed in and config.
   const [references, setReferences] = useState<Record<string, CycleResult>>({});
   const [precision] = usePrecision();
@@ -322,5 +324,5 @@ export function useSimulation() {
   );
   const cancelReference = useCallback(() => { reference.cancel(); setReferenceSeconds(0); }, [reference.cancel]);
 
-  return { output, error, live, runPoint, stopPoint: point.stop, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, references, referenceErrors, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference };
+  return { output, error, live, runPoint, stopPoint: point.stop, cancelPoint, pointBusy: point.busy, analysis, sweep, drive, prep, learn, doctor, repair, design, chat, sound, road, calibrate, references, referenceErrors, referenceFor, runReference, referenceBusy: reference.busy, referenceError, referenceSeconds, stopReference: reference.stop, cancelReference };
 }
