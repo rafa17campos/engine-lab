@@ -6,6 +6,8 @@ import { diagnoseRange } from '../src/core/diagnostics';
 import { assess, candidates, hasProblems } from '../src/core/repair';
 import { CycleResult } from '../src/core/simulator';
 import { runTool } from '../src/ui/chat/tools';
+import { retardText } from '../src/ui/doctorTab';
+import i18n from '../src/ui/i18n';
 
 /** The ECU's command with its spark map asking for 20 deg, held back by `knockRetard`. */
 const held = (knockRetard: number) => ({ sparkMap: 20, knockRetard, spark: 20 - knockRetard });
@@ -91,6 +93,28 @@ describe('diagnosis across the range', () => {
       expect(knock(bare, fixed)).toEqual(['knock damage']);
     }, 240000);
 
+    it('without a spark map less advance is a remedy, knock control on or not', () => {
+      const bare = cloneConfig(e);
+      delete bare.ecu!.spark;
+      const remedies = (c: typeof e, ecu: Record<string, unknown>) => candidates(c, assess(c, [point(2000, { knock: knocks, ecu })])).map((x) => [x.remedy, x.config.combustion.sparkAdvance] as const);
+      expect(remedies(bare, { knockRetard: 0 })).toContainEqual(['lessAdvance', bare.combustion.sparkAdvance - 4]);
+      // With one, knock control is already doing it.
+      expect(remedies(e, held(30)).map(([id]) => id)).not.toContain('lessAdvance');
+    });
+
+    it('the table says that it knocks where there is no retard to show', () => {
+      const cell = (engine: typeof e, patch: Record<string, unknown>) => retardText(engine, point(2000, patch).result, (key) => key);
+      const bare = cloneConfig(e);
+      delete bare.ecu!.spark;
+      expect(cell(bare, { knock: knocks, ecu: { knockRetard: 0 } })).toBe('doctor.knocks');
+      expect(cell(off, { knock: knocks })).toBe('doctor.knocks');
+      expect(cell(off, { knock: knocks, ecu: undefined })).toBe('doctor.knocks');
+      expect(cell(e, { knock: knocks, ecu: held(30) })).toBe('30°');
+      // Just at the limit, with the map's own spark.
+      expect(cell(e, { knock: knocks })).toBe('0°');
+      expect([cell(e, {}), cell(off, { ecu: undefined })]).toEqual(['0°', '—']);
+    });
+
     it('the chat is told that it is only the limit', async () => {
       const ask = async (ecu: Record<string, unknown>) => JSON.parse(await runTool('simulate', { rpm: 2000, throttle: 1 }, {
         ui: () => ({ presetId: 'mazda_skyactiv_20', config: e, extras: { frictionScale: 1, altitude: 0 } }),
@@ -118,5 +142,25 @@ describe('diagnosis across the range', () => {
       expect(hasProblems(a)).toBe(false);
       expect(candidates(e, a)).toEqual([]);
     });
+  });
+
+  it('the chat gets the texts with their figures, as the interface writes them', async () => {
+    // The numbers go by the interface's language as well.
+    await i18n.changeLanguage('en');
+    const dz = cloneConfig(PRESETS.psa_dw10cted4);
+    const { result } = point(2000, { pMax: 212.3e5, emissions: { lambda: 1.149 }, diesel: { ignitionAngle: -2, maxPressureRise: 5e5 } });
+    const ctx = {
+      ui: () => ({ presetId: 'psa_dw10cted4', config: dz, extras: { frictionScale: 1, altitude: 0 } }),
+      point: async () => result,
+      evaluate: async () => [[{ rpm: 2000, result }]],
+      t: i18n.getFixedT('en'),
+    } as unknown as Parameters<typeof runTool>[2];
+    const simulated = JSON.parse(await runTool('simulate', { rpm: 2000, throttle: 1 }, ctx)).diagnosis;
+    const diagnosed = JSON.parse(await runTool('diagnose', {}, ctx)).findings;
+    for (const list of [simulated, diagnosed] as { id: string; text: string }[][]) {
+      const text = (id: string) => list.find((f) => f.id === id)!.text;
+      expect(text('smoke')).toContain('λ 1.15');
+      expect(text('pressure')).toContain('212 bar');
+    }
   });
 });

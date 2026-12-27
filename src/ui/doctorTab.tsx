@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { diagnoseRange, isNote, RangeFinding } from '../core/diagnostics';
+import { diagnoseRange, isNote, knockAtEdge, RangeFinding } from '../core/diagnostics';
 import { fullLoadRpms } from '../core/drive';
 import { CycleResult } from '../core/simulator';
-import { num } from './format';
+import { figures, num } from './format';
 import { Fix, SeverityIcon } from './inspector';
 import { temperatures } from './temperatures';
 import type { useSimulation } from './useSimulation';
@@ -46,6 +46,13 @@ const COLUMN_IDS: Record<string, string[]> = {
   boost: ['boostShort', 'compressorChoke', 'compressorSurge', 'restrictorLimit'],
 };
 
+/** The knock retard at a speed, or that it knocks when there is none: no ECU, no knock control, or no spark map for it. */
+export function retardText(e: EngineConfig, r: CycleResult, t: (key: string) => string): string {
+  const retard = r.ecu?.knockRetard ?? 0;
+  if (retard === 0 && r.knock.occurs && !knockAtEdge(e, r)) return t('doctor.knocks');
+  return r.ecu ? `${num(retard, 0)}°` : '—';
+}
+
 export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
   doctor: ReturnType<typeof useDoctor>;
   repair: ReturnType<typeof useRepair>;
@@ -56,7 +63,6 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
   const { t } = useTranslation();
   const { data, busy } = doctor;
   const findings = data?.findings;
-  const fmt = (v: Record<string, number> = {}) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
   const turbo = !!data?.config.turbo?.enabled;
   const flag = (rpm: number, column: string): string => {
     const f = findings?.filter((x) => COLUMN_IDS[column].includes(x.id) && x.rpms.includes(rpm));
@@ -97,7 +103,7 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
               <div className="diag-line">
                 <SeverityIcon severity={f.severity} />
                 <span className="diag-severity">{t(`diag.severity.${f.severity}`)}</span>
-                <span className="diag-text">{t(`diag.items.${f.id}`, fmt(f.values))}</span>
+                <span className="diag-text">{t(`diag.items.${f.id}`, figures(f.values))}</span>
               </div>
               <div className="doctor-where">{t('doctor.where', { worst: num(f.worstRpm, 0), range: range(f.rpms), count: f.rpms.length, total: data!.points.length })}</div>
               {f.causedBy
@@ -131,7 +137,7 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
                 <td className={flag(rpm, 'bmep')}>{num(r.bmep / 1e5, 1)} bar</td>
                 {turbo && <td className={flag(rpm, 'boost')}>{num((r.turbo?.boost ?? 0) / 1e5, 2)} bar</td>}
                 <td className={flag(rpm, 'pMax')}>{num(r.pMax / 1e5, 0)} bar</td>
-                <td className={flag(rpm, 'retard')}>{r.ecu ? `${num(r.ecu.knockRetard, 0)}°` : r.knock.occurs ? t('doctor.knocks') : '—'}</td>
+                <td className={flag(rpm, 'retard')}>{retardText(data.config, r, t)}</td>
                 <td className={flag(rpm, 'egt')}>{num(r.meanExhaustTemperature - 273.15, 0)} °C</td>
                 {turbo && <td className={flag(rpm, 'tip')}>{num(r.turbo?.tipSpeed ?? 0, 0)} m/s</td>}
               </tr>
