@@ -1,0 +1,111 @@
+/* The simple mode: one screen, few controls. Phone first; the colours are the app's. */
+.simple { max-width: 1160px; padding: 10px 10px 32px; font-size: 15px; line-height: 1.45; }
+.simple h1 { font-size: 20px; }
+.simple h2 { font-size: 17px; }
+.simple h3 { font-size: 16px; margin: 0; }
+.simple p { margin: 0; }
+.simple header { align-items: center; margin-bottom: 8px; flex-wrap: nowrap; }
+.simple .header-controls { width: auto; flex-wrap: nowrap; }
+/* Finger-sized targets. */
+.simple button { min-height: 44px; border-radius: 8px; }
+.simple .seg button { min-width: 44px; border-radius: 0; }
+.simple .seg button:first-child { border-radius: 8px 0 0 8px; }
+.simple .seg button:last-child { border-radius: 0 8px 8px 0; }
+.simple-intro { color: var(--text-secondary); max-width: 75ch; margin-bottom: 10px !important; font-size: 14px; }
+
+/* ---- engines: a strip to slide on a phone, a row on a wide window */
+.simple-cards { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -10px 10px; padding: 3px 10px 6px; }
+.simple-card { flex: 0 0 min(208px, 58vw); scroll-snap-align: center; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; gap: 1px; padding: 8px 10px; line-height: 1.3; }
+.simple-card b { font-size: 14.5px; }
+.simple-card > span { font-size: 13px; }
+.simple-card small { font-size: 12.5px; color: var(--text-secondary); margin-top: 3px; }
+.simple-card[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface-1)); }
+
+/* ---- the engine and its figures, side by side */
+.simple-look { --drawing: clamp(130px, 38vw, 240px); display: grid; grid-template-columns: var(--drawing) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+.simple-drawing { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* The tallest engine's drawing at this width, so that changing engine moves nothing. */
+.simple-stage { position: relative; flex: 1; min-height: calc(var(--drawing) * 1.76 + 32px); display: flex; flex-direction: column; justify-content: center; background: #0d1117; color: #93a0ae; border: 1px solid #232a34; border-radius: 10px; overflow: hidden; text-align: center; }
+.simple-stage canvas.stage { border: none; border-radius: 0; background: none; height: auto; }
+.simple-stage > p { padding: 0 8px; font-size: 13px; }
+.simple-slow { position: absolute; top: 6px; left: 8px; font-size: 11px; color: #93a0ae; pointer-events: none; }
+.simple .simple-play { position: absolute; right: 0; bottom: 0; width: 44px; padding: 0; border: none; background: none; color: #e8edf3; font-size: 13px; }
+.simple-stroke { min-height: 2.6em; font-size: 12.5px; line-height: 1.3; }
+.simple-figures-zone, .simple-figures-zone > .stale-content, .simple-figures { height: 100%; }
+.simple-figures { display: flex; flex-direction: column; gap: 6px; }
+.simple-figure { flex: 1; display: flex; flex-direction: column; justify-content: center; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px; }
+.simple-figure .tile-value { font-size: 24px; line-height: 1.2; }
+.simple-figure .tile-sub { min-height: 2.6em; }
+.simple-figure.fuel .tile-sub { min-height: 5.2em; }
+.simple-litres { display: flex; gap: 3px; margin: 3px 0 4px; }
+.simple-litres i { flex: 1; height: 8px; border-radius: 2px; background: linear-gradient(to right, var(--series-3) var(--part), var(--surface-2) var(--part)); }
+
+/* ---- the two controls: at the bottom of the window, under the thumb, until the page goes past them */
+.simple-controls { position: sticky; bottom: 0; z-index: 5; padding: 6px 12px 2px; margin: 0 -10px 8px; border-radius: 12px 12px 0 0; border-width: 1px 0; box-shadow: 0 -4px 14px rgb(0 0 0 / 0.1); }
+.simple-dial { display: block; }
+.simple-dial-head { display: flex; justify-content: space-between; gap: 10px; }
+.simple-dial-head b { font-variant-numeric: tabular-nums; }
+.simple-dial input { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.simple-dial input:focus-visible { outline-offset: -4px; border-radius: 10px; }
+.simple-dial input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--accent) var(--filled), var(--axis) var(--filled)); }
+.simple-dial input::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(to right, var(--accent) var(--filled), var(--axis) var(--filled)); }
+.simple-dial input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -10px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface-1); box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); }
+.simple-dial input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface-1); box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); }
+.simple-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.simple-actions button { flex: 1; }
+
+/* ---- what is going on */
+.simple-now { margin-bottom: 18px; }
+.simple-now-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+.simple-busy { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); text-align: right; }
+.simple-now-text { min-height: 11.6em; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+
+/* ---- things to try */
+.simple-try .note { margin: 2px 0 10px; }
+.simple-try-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 8px; }
+.simple-try-list button { width: 100%; height: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; }
+.simple-try-list span { font-size: 13px; color: var(--text-secondary); }
+.simple-try-list button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.simple-result { padding: 10px 12px; margin-bottom: 10px; border-color: var(--accent); scroll-margin: 8px 0; }
+.simple-result-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.simple-result-head button { flex: none; }
+.simple-result table { width: 100%; max-width: 560px; border-collapse: collapse; margin: 8px 0; font-variant-numeric: tabular-nums; }
+.simple-result th, .simple-result td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--border); }
+.simple-result th { font-weight: 400; color: var(--text-secondary); font-size: 13px; }
+.simple-result tbody th { text-align: left; }
+.simple-result td { white-space: nowrap; font-weight: 600; }
+.simple-result .watch > * { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.simple-result .watch th { color: var(--text-primary); font-weight: 600; }
+.simple-result-text { min-height: 7.3em; }
+.simple footer { margin-top: 20px; max-width: 100ch; }
+
+/* ---- tablet: the same order with room */
+@media (min-width: 640px) {
+  .simple { padding: 14px 18px 40px; }
+  .simple-cards { margin: 0 -18px 12px; padding: 3px 18px 6px; }
+  .simple-controls { margin: 0 0 10px; border-radius: 12px; border-width: 1px; bottom: 8px; }
+  .simple-actions button { flex: none; }
+  .simple-figure.fuel .tile-sub, .simple-figure .tile-sub { min-height: 1.3em; }
+  .simple-figure { padding: 8px 14px; }
+  .simple-now-text { min-height: 7.3em; }
+  .simple-result-text { min-height: 4.4em; }
+}
+
+/* ---- desktop: the engine on the left, everything about it on the right */
+@media (min-width: 960px) {
+  .simple-cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); }
+  .simple-card { flex: none; }
+  .simple-main { display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 16px; margin-bottom: 18px; }
+  .simple-look { display: contents; --drawing: 340px; }
+  .simple-drawing { grid-column: 1; grid-row: 1 / span 4; }
+  .simple-stage { min-height: 446px; flex: none; }
+  .simple-stroke { font-size: 14px; }
+  .simple-figures-zone, .simple-controls, .simple-actions, .simple-now { grid-column: 2; }
+  .simple-figures-zone { height: auto; margin-bottom: 10px; }
+  .simple-figures { flex-direction: row; }
+  .simple-figure { justify-content: flex-start; }
+  .simple-figure.fuel { flex: 1.5; }
+  .simple-figure .tile-value { font-size: 28px; }
+  .simple-controls { position: static; box-shadow: none; }
+  .simple-now { margin-bottom: 0; }
+}

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { cloneConfig, displacedVolume, EngineConfig } from '../core/config';
+import { displacedVolume, EngineConfig } from '../core/config';
 import { PRESETS } from '../core/engines/presets';
 import { CycleResult } from '../core/simulator';
 import { AirPathView } from './airPath';
@@ -12,6 +12,9 @@ import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { mergeConfig, mergeDefaults } from './savedEngine';
+import { originalEngine as initialState, sameState } from './originalEngine';
+import { SimpleMode } from './simple/SimpleMode';
+import { useSimpleMode } from './simple/useSimpleMode';
 import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
@@ -50,10 +53,6 @@ const TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 /** Pedal step for the turbo response: from part load (no boost asked), for a few seconds. */
 const LAG_FROM_PEDAL = 0.25, LAG_SECONDS = 3;
 const HP_PER_W = 1 / 735.5;
-
-function initialState(presetId = 'yamaha_sr500'): UiState {
-  return { presetId, config: cloneConfig(PRESETS[presetId]), extras: { frictionScale: 1, altitude: 0 } };
-}
 
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
@@ -97,12 +96,12 @@ function referenceAt(reference: UiState, at: EngineConfig): EngineConfig {
   return c;
 }
 
-const sameState = (a: UiState, b: UiState) => JSON.stringify(a.config) === JSON.stringify(b.config) && JSON.stringify(a.extras) === JSON.stringify(b.extras);
-
 export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
   const [ui, setUi] = useState<UiState>(loadState);
+  // Decided before the effect below saves the engine: someone with nothing saved starts in the simple mode.
+  const simple = useSimpleMode(ui, setUi, STORAGE);
   const importInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>('cycle');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -133,12 +132,13 @@ export function App() {
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
+  const quick = simple.on || precision === 'quick';
   // Persist and re-simulate (debounced) on every change.
   useEffect(() => {
     localStorage.setItem(STORAGE, JSON.stringify(ui));
-    const h = setTimeout(() => sim.runPoint(config), 200);
+    const h = setTimeout(() => sim.runPoint(config, quick), 200);
     return () => clearTimeout(h);
-  }, [ui, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ui, quick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = useCallback((p: ParamDef, v: number | string) => {
     setUi((s) => {
@@ -148,6 +148,7 @@ export function App() {
     });
   }, []);
   const param = (key: string) => PARAMS.find((p) => p.key === key)!;
+  const move = useCallback((key: 'throttle' | 'rpm', v: number) => update(param(key), v), [update]); // eslint-disable-line react-hooks/exhaustive-deps
   // A spark found on the sweep: with the ECU on it goes into the map cell for this point.
   const applySpark = (v: number) => {
     const ecu = ui.config.ecu;
@@ -169,10 +170,10 @@ export function App() {
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
   const sameAsReference = JSON.stringify(referenceNow) === JSON.stringify(config);
   useEffect(() => {
-    if (sameAsReference || sim.referenceFor(referenceNow)) return;
+    if (simple.on || sameAsReference || sim.referenceFor(referenceNow)) return;
     const h = setTimeout(() => sim.runReference(referenceNow), 250);
     return () => clearTimeout(h);
-  }, [referenceNow, precision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [referenceNow, precision, simple.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare only results for the same operating point as the one shown.
   const shownReference = out && referenceAt(reference, out.config);
   const shownIsReference = !!out && JSON.stringify(shownReference) === JSON.stringify(out.config);
@@ -180,10 +181,12 @@ export function App() {
   const comparing = !sameAsReference && !sim.referenceFor(referenceNow);
 
   // ---- animation
-  const [playing, setPlaying] = useState(true);
+  // The simple mode starts it stopped, on the burn, for someone who asks for less motion.
+  const [still] = useState(() => simple.on && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [playing, setPlaying] = useState(!still);
   const [speed, setSpeed] = useState(90); // crank degrees per second
-  const [index, setIndex] = useState(0);
-  const angle = useRef(0);
+  const [index, setIndex] = useState(still ? indexOfAngle(30) : 0);
+  const angle = useRef(index);
   useEffect(() => {
     if (!playing) return;
     let last = performance.now();
@@ -288,7 +291,7 @@ export function App() {
   // ---- transient test
   const calibration = useCalibration(sim);
   const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
-  const road = useRoad(sim, ui.presetId, config);
+  const road = useRoad(sim, ui.presetId, config, simple.on);
   const doctor = useDoctor(sim);
   const repair = useRepair(sim);
   // The repair's changes go onto the engine being edited (not the run copy with the app's conditions).
@@ -453,6 +456,23 @@ export function App() {
     </>
   );
 
+  const language = (
+    <div className="seg" role="group" aria-label={t('app.language')}>
+      {(['en', 'es'] as const).map((l) => (
+        <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); localStorage.setItem('engine-sim.lang', l); }}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (simple.on) {
+    return (
+      <SimpleMode ui={ui} sim={sim} simple={simple} pending={pending} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
+        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
+    );
+  }
+
   return (
     <div className="app">
       <header>
@@ -492,13 +512,8 @@ export function App() {
               {t(`app.backend.${backend}`)}
             </span>
           )}
-          <div className="seg" role="group" aria-label={t('app.language')}>
-            {(['en', 'es'] as const).map((l) => (
-              <button key={l} className={lang === l ? 'active' : ''} aria-pressed={lang === l} onClick={() => { i18n.changeLanguage(l); localStorage.setItem('engine-sim.lang', l); }}>
-                {l.toUpperCase()}
-              </button>
-            ))}
-          </div>
+          {language}
+          <button onClick={() => simple.show(true)} title={t('simple.enterHelp')}>← {t('simple.enter')}</button>
         </div>
       </header>
 
