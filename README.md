@@ -549,6 +549,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
   by fuel per litre, so an engine that makes less torque per litre than that one does not reach the
   maximum at full load at some speeds. Its EGR rate was not measured: it is estimated from the air
   the engine takes, good to a few points; the rates at low speed are typical ones, not that engine's.
+- Diesel NOx at light load is high. At 4.5 bar of BMEP the DW10's leaves the engine at 2.8 g/kWh at 2000 rpm and
+  6.4 at 3000; the N57's, 1.1 and 3.5 (same data, from its dry ppm and exhaust flow, as NO2). It now rises with speed
+  as measured, where it fell before (1.9 to 1.4), but it is 1.8 to 2.7 times the N57's from 1600 to 3000 rpm, and 2 to
+  4.6 times at 11-12 bar. That is another engine, with other EGR and tighter emission rules, so how much of it is the
+  model's error is not known.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
