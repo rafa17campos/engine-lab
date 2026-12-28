@@ -347,8 +347,11 @@ export async function repair(
     if (!tries.length) return { steps, final: current, config, stuck: true };
     const results = await evaluate(tries.map((c) => c.config));
     // Power lost counts against the engine as it came, not the last step.
-    const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w) }));
-    scored.sort((x, y) => x.a.score - y.a.score);
+    // A diesel that does not settle can be missing injections, and its last cycle shows more power than
+    // it has: those that settle at every speed go first (petrol points can settle slowly for harmless reasons).
+    const settles = (points: Points) => !isDiesel(e) || points.every((p) => p.result.converged);
+    const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w), settles: settles(results[i]) }));
+    scored.sort((x, y) => Number(y.settles) - Number(x.settles) || x.a.score - y.a.score);
     const best = scored[0];
     const baseline = current.score + POWER_COST * Math.max(0, (100 * (original.peakPower - current.peakPower)) / (original.peakPower || 1));
     if (best.a.score >= baseline - 1e-9) return { steps, final: current, config, stuck: true };

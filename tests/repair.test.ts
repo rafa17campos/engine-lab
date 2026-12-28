@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/core/engines/presets';
+import { runPoint } from '../src/core/analysis';
 import { cloneConfig } from '../src/core/config';
-import { assess, candidates, hasProblems, replay } from '../src/core/repair';
+import { assess, candidates, hasProblems, Points, repair, replay } from '../src/core/repair';
+import type { CycleResult } from '../src/core/simulator';
 
 describe('repair assistant', () => {
   it('offers smaller valves for valves that do not fit, and they fit after', () => {
@@ -27,4 +29,23 @@ describe('repair assistant', () => {
   it('a stock engine has no geometry problem to fix', () => {
     expect(hasProblems(assess(PRESETS.mazda_skyactiv_20, []))).toBe(false);
   });
+
+  it('prefers on a diesel a change that settles at every speed to one that seems to give more', async () => {
+    // Too much peak pressure: the first change cures it and does not settle, the second costs 1 % of power.
+    const choice = async (id: string, rpm: number, throttle: number) => {
+      const e = cloneConfig(PRESETS[id]);
+      e.operating = { rpm, throttle };
+      const { result } = runPoint(e, { trace: false });
+      const point = (change: Partial<CycleResult>): Points => [{ rpm, result: { ...result, settling: undefined, ...change } }];
+      const start = point({ pMax: 300e5 });
+      const tried = candidates(e, assess(e, start)).map((c) => c.remedy);
+      expect(tried.length).toBeGreaterThan(1);
+      const changed = (i: number) => point(i === 0 ? { converged: false } : i === 1 ? { power: 0.99 * result.power } : { pMax: 300e5 });
+      const { steps } = await repair(e, async (configs) => configs.map((_, i) => changed(i)), () => {}, 1, start);
+      return tried.indexOf(steps[0].remedy);
+    };
+    expect(await choice('psa_dw10cted4', 2000, 0.5)).toBe(1);
+    // Petrol points can settle slowly for harmless reasons: only what they give counts.
+    expect(await choice('yamaha_sr500', 4000, 0.35)).toBe(0);
+  }, 60000);
 });
