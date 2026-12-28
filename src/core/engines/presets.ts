@@ -238,7 +238,10 @@ export const PSA_DW10CTED4: EngineConfig = {
   // at light load, none once the boost is above the manifold pressure.
   egr: { opening: 0.2, diameter: mm(25), cooled: true },
   fuel: { id: 'diesel', equivalenceRatio: 1 / 1.3, octane: 25, cetane: 52, injection: 'direct' },
-  diesel: { injectionStart: 6, railPressure: 1800e5 },
+  // Maximum rail pressure 2000 bar: secondary sources that agree (French Wikipedia's article on the
+  // HDi, which gives 1650 for the earlier version, and a French technical test of the 163 hp one).
+  // No document of the maker's was read.
+  diesel: { injectionStart: 6, railPressure: 2000e5 },
   combustion: { ...base.combustion, efficiency: 0.99 },
   // Wall heat is plain Woschni: the x1.4 of the spark presets stands in for losses a diesel
   // barely has (fuel in the crevices, cycle-to-cycle variation, dissociation at lambda 1).

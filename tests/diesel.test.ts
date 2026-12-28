@@ -174,11 +174,12 @@ describe('diesel (compression ignition)', () => {
     };
     // deg of injection per kg of fuel at the same speed: by the nozzle flow, with the square root of the pressure.
     const [low, high] = [at(1500), at(3700)];
-    expect(low.railPressure / 1e5).toBeCloseTo(934.2, 6);
-    expect(high.railPressure).toBe(PRESETS.psa_dw10cted4.diesel!.railPressure);
+    const max = PRESETS.psa_dw10cted4.diesel!.railPressure;
+    expect(low.railPressure / max).toBeCloseTo(0.519, 9);
+    expect(high.railPressure).toBe(max);
     const flow = (d: typeof low, rpm: number) => (d.fuelPerStroke / (d.injectionEnd - d.injectionStart)) * 6 * rpm;
     const ratio = (flow(low, 1500) / flow(high, 3700)) ** 2;
-    // 934 against 1800 bar, less some 60-110 bar in the cylinder.
+    // 0.519 of the pressure, less some 60-110 bar in the cylinder.
     expect(ratio).toBeGreaterThan(0.47);
     expect(ratio).toBeLessThan(0.53);
   });
