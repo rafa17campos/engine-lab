@@ -65,10 +65,12 @@ describe('Rust/Wasm simulator', () => {
 
   it('takes the diesel\'s rail pressure from the speed and the fuel like the TypeScript one', () => {
     const rails = new Set<number>();
-    for (const [rpm, pedal] of [[800, 1], [1000, 0.12], [1310, 0.5], [2000, 0.25], [2000, 1], [2875, 0.7], [3499, 0.35], [3500, 1], [4200, 0.08], [4200, 1], [4700, 0.6]]) {
+    // The last one, with a maximum of 600 bar, is held at the floor of 250.
+    for (const [rpm, pedal, max = 2000e5] of [[800, 1], [1000, 0.12], [1310, 0.5], [2000, 0.25], [2000, 1], [2875, 0.7], [3499, 0.35], [3500, 1], [4200, 0.08], [4200, 1], [4700, 0.6], [2000, 0.25, 600e5]]) {
       const e = cloneConfig(PRESETS.psa_dw10cted4);
       const displaced = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke;
       e.operating = { rpm, throttle: pedal };
+      e.diesel!.railPressure = max;
       const opts = { trace: false, transient: true };
       const ts = new EngineSimulator(cloneConfig(e), opts);
       const rs = new WasmEngineSimulator(cloneConfig(e), opts);

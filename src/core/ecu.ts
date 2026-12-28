@@ -102,11 +102,18 @@ export function lookup2D(m: Map2D, x: number, y: number): number {
 }
 
 /**
+ * Lowest rail pressure held, Pa, or the maximum if that is lower. An assumption: the share of a low
+ * maximum would leave the fuel at about the cylinder's own pressure (17 % of 300 bar is 51), and the
+ * lowest the N57's bench shows is 305 bar.
+ */
+const RAIL_FLOOR = 250e5;
+
+/**
  * Rail pressure the ECU holds, Pa, from the highest one the system gives (diesel), at a speed and
  * for the fuel of one injection, kg per stroke per m³ of displacement (as the table's mg per litre).
  */
 export function railPressureAt(max: number, rpm: number, fuel: number): number {
-  return max * lookup2D(RAIL_SHARE, rpm, fuel * 1000);
+  return Math.max(max * lookup2D(RAIL_SHARE, rpm, fuel * 1000), Math.min(max, RAIL_FLOOR));
 }
 
 /**

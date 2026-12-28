@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cloneConfig, EngineConfig, RAIL_SHARE } from '../src/core/config';
+import { cloneConfig, DEFAULT_DIESEL_INJECTION, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
 import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
@@ -151,6 +151,17 @@ describe('diesel (compression ignition)', () => {
     expect(bar(2000, 5)).toBe(bar(2000, 20));
     expect(bar(2000, 200)).toBe(bar(2000, 140));
     for (const [rpm, q] of [[3500, 130], [3700, 145], [4000, 110], [6000, 110]]) expect(railPressureAt(1800e5, rpm, q / 1000)).toBe(1800e5);
+  });
+
+  it('the rail does not fall under 250 bar, or under its maximum if that is lower', () => {
+    const bar = (max: number, rpm: number, mgPerLitre: number) => railPressureAt(max * 1e5, rpm, mgPerLitre / 1000) / 1e5;
+    expect(bar(600, 1000, 20)).toBe(250); // 0.17 of 600 is 102
+    expect(bar(600, 2000, 60)).toBeCloseTo(276.6, 6); // 0.461, above it
+    expect(bar(200, 1000, 20)).toBe(200);
+    // It changes nothing for a maximum from 1471 bar up (0.17 of it is 250): the lowest of the DW10
+    // and of an engine whose rail is not given are still the table's.
+    expect(bar(2000, 1000, 20)).toBeCloseTo(340, 6);
+    expect(bar(DEFAULT_DIESEL_INJECTION.railPressure / 1e5, 1000, 20)).toBeCloseTo(272, 6);
   });
 
   it('the rail pressure is the one measured on the N57 over its whole map', () => {
