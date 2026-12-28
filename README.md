@@ -105,7 +105,8 @@ tools used in industry before 1D gas dynamics):
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
   share of its maximum that a BMW N57 holds at that speed and fuel per litre of displacement: at
   full load 39 % at 1000 rpm, 66 % at 2000 and all of it from 3500; with little fuel, 17 % at 1000
-  and 41 % at 4400. Ignition when the
+  and 41 % at 4400. It never goes under 250 bar (or the maximum, if lower): an assumption, just under the
+  305 bar that is the lowest measured there. Ignition when the
   Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T; the pressure and temperature
   terms added in the exponent, see the limitations) reaches 1. Watson's
   share of the fuel injected during the delay burns as a premixed spike; the rest burns
@@ -245,7 +246,7 @@ tools used in industry before 1D gas dynamics):
   fuel per kWh below full pedal, all the power with it floored), power (most torque at every
   pedal) and stage 1 (power with a remap's limits on the same hardware, below). A diesel's
   fuel is set by the pedal, so best torque and least fuel per kWh coincide and its economy
-  and power maps came out the same in 46 of 50 cells: diesels get power and stage 1 only.
+  and power maps came out the same in 46 of 50 cells (measured with earlier physics): diesels get power and stage 1 only.
   With a turbo, first the full-pedal boost at each speed (petrol: tried with the rich
   full-load mixture, knock control giving it its spark; diesel: with the injection up to
   6° later too, a remapper's trade, as the sequential search, boost on the stock timing and
@@ -432,8 +433,8 @@ fuel per kWh at part pedal for economy):
 | 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
 | 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
 | SkyActiv-G, power | 1.6× | none | 0.4 % |
-| DW10, power | 1.3× | 0.06 % | 1.8 % |
-| DW10, stage 1 | 1.3× | none | 0.5 % |
+| DW10, power | not timed | 0.06 % | 1.8 % |
+| DW10, stage 1 | not timed | none | 0.5 % |
 | SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
 | SR500, power | not timed | 0.02 % | 0.7 % |
 
@@ -490,7 +491,8 @@ and that a stock engine lands in the range of real naturally aspirated engines
   0.3-0.6 bar of boost, where the real one needs about twice that), so the wheel turns too
   slowly to pass that air. Nothing between the compressor and the cylinder loses pressure
   here (intercooler, pipes, air filter). The DW10 preset's wheel is the real GTB1449VZL's size on the GT1749V map (no map or
-  maximum speed of that turbo is public). A compressor's speed limit here is the
+  maximum speed of that turbo is public). On that assumed map its stock full-load line ends just past surge at
+  1250 and 1300 rpm (2 and 3 % of flow short of the line), so whether the real one does is not known. A compressor's speed limit here is the
   maximum shaft speed its maker allows, at the wheel's tip: 530 m/s for the wide map
   (206,500 rpm for the GT1749V, taken as a 49 mm wheel; the cast 52 mm GT2052 and GT2252
   give the same, 194,700 and 195,000 rpm) and 581 m/s for the racing one (185,000 rpm, forged
@@ -561,7 +563,9 @@ and that a stock engine lands in the range of real naturally aspirated engines
   five engines with a single injection, it is 27 % short on average, 35 % RMS (multiplied: 69 % short); in
   air alone 5 % short, 19 % RMS (11 of the 30). It does not know the oxygen, so with EGR (15-17 % O2) it is about
   40 % short: at part load the real spray lights later than here, with more premixed burn. In the
-  cold (below 850 K at the end of compression) it is about 45 % short, so cold starts look easier than they are.
+  cold it follows the temperature too weakly: 45 % short on average at 14 points of a constant-volume vessel
+  at 800-807 K, but only 9 % in six cases of an engine at 835-840 K at the end of compression. Cold starts
+  probably look easier than they are.
 - Live pedal: a driver's clutch that comes in over a fixed 0.25 s, no tyre slip, no driveline compliance
   (no shunt). Fuel mixed upstream (port or ideal vapour) is carried from the throttle,
   so a fuel cut is modelled as no combustion rather than as an empty intake.
@@ -596,7 +600,7 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 247 N·m @ 1500, 237-255 N·m @ 2000-3500, 109-111 kW @ 4500-6000 |
 | VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 254 N·m @ 1500, 247-264 N·m @ 2500-3500, 108-110 kW @ 4500-6000 |
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 232 N·m @ 1500, 235 N·m @ 2500-3500, 110 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 264 N·m @ 1250 (0.92 bar of boost, still spooling), 326-333 N·m @ 1500-2500, 110.6 kW @ 3750 (on 1.03 bar of boost) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 264 N·m @ 1250 (0.92 bar of boost, still spooling, just past the surge line), 326-333 N·m @ 1500-2500, 110.6 kW @ 3750 (on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−12 %), 81 kW (−8 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 258 N·m (−11 %), 510 kW (−9 %) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 586 kW (−14 %) |
@@ -616,7 +620,8 @@ real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
 The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
-1250 rpm it is still spooling (0.92 of its 1.2 bar), as the real engine is. The
+1250 rpm it is still spooling (0.92 of its 1.2 bar), as the real engine is. There and at 1300 rpm, already on
+its 1.2 bar, the compressor is just past its surge line, on a map that is an assumption (see the limitations). The
 single and the motorcycle are 7-12 % low at their rated points where their unknown pipe geometry and the
 lumped wave model matter most. The two Cosworths are well short, mostly, it appears
 (below), for want of air. Their figures depend on strong intake and exhaust wave tuning the lumped runners only partly
