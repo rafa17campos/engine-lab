@@ -1,6 +1,7 @@
 import type { EngineConfig } from '../core/config';
 import type { EcuConfig } from '../core/ecu';
-import { BoostResult, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, hasBoostPhase, isDieselConfig } from '../core/calibrate';
+import { BoostResult, CALIBRATION_RULES, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, hasBoostPhase, isDieselConfig } from '../core/calibrate';
+import { physicsVersion } from '../core/engineMap';
 
 /** A calibration under way or done: what it has found, how far it is and, saved, how to carry it on. */
 export interface CalibrationRun {
@@ -33,6 +34,9 @@ interface SavedRun extends Omit<CalibrationRun, 'startedAt' | 'lastAt' | 'quick'
   elapsed: number;
   /** Missing in the runs saved before there was a quick calibration: those are full. */
   quick?: boolean;
+  /** Versions of the model and of the calibration's rules it was made with; missing in the runs saved before they were kept. */
+  physics?: number;
+  rules?: number;
 }
 
 const STORE = 'engine-lab-calibration';
@@ -40,15 +44,24 @@ const STORE = 'engine-lab-calibration';
 export function saveRun(r: CalibrationRun) {
   if (r.shipped !== undefined) return;
   const { startedAt, lastAt: _l, ...rest } = r;
-  const saved: SavedRun = { ...rest, version: 1, elapsed: (performance.now() - startedAt) / 1000 };
+  const saved: SavedRun = { ...rest, version: 1, physics: physicsVersion(r.config), rules: CALIBRATION_RULES, elapsed: (performance.now() - startedAt) / 1000 };
   try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch { /* full or blocked: the run goes on, unsaved */ }
+}
+
+/**
+ * Whether what it found still holds for the model and the rules of now. Without versions it was saved
+ * before MAP_PHYSICS 22, which changed only the diesels.
+ */
+function isCurrent({ config, physics, rules }: SavedRun): boolean {
+  if (physics === undefined && rules === undefined) return !isDieselConfig(config);
+  return physics === physicsVersion(config) && rules === CALIBRATION_RULES;
 }
 
 export function restoreRun(): CalibrationRun | null {
   try {
     const s = JSON.parse(localStorage.getItem(STORE) ?? 'null') as SavedRun | null;
-    if (!s || s.version !== 1 || !s.config) return null;
-    const { elapsed, version: _v, ...rest } = s;
+    if (!s || s.version !== 1 || !s.config || !isCurrent(s)) return null;
+    const { elapsed, version: _v, physics: _p, rules: _r, ...rest } = s;
     const now = performance.now();
     return { ...rest, quick: !!rest.quick, checked: rest.checked ?? [], startedAt: now - elapsed * 1000, lastAt: now };
   } catch { return null; }
