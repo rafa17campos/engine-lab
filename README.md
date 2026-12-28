@@ -99,7 +99,7 @@ tools used in industry before 1D gas dynamics):
   (its boost and smoke limit), rising to twice that from 85 % to 95 % pedal, and a smoke
   limiter caps it to the measured air (λ ≥ the ECU's smoke map; air blown through to the
   exhaust, by an EGR valve held open with the intake above the exhaust, fools it, so the smoke
-  warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then): at full pedal the limiter
+  warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then, once it cannot turn the flow): at full pedal the limiter
   sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
@@ -128,10 +128,19 @@ tools used in industry before 1D gas dynamics):
 - **EGR**: exhaust plenum to intake plenum through a valve and an optional cooler; with
   the ECU on, a loop moves the valve each cycle to hold the EGR rate its map asks for, and
   shuts it when the boost sits above the exhaust pressure (the flow would go backwards).
-  A diesel's ECU then closes the intake throttle to make the pressure difference, as
-  production diesels do, but the driver comes first: it throttles only as far as the air
-  the fuel asked for leaves to spare above the smoke limit, so near full load the EGR
-  stays short of its target and the torque stays.
+  A diesel's ECU makes the pressure difference. With variable geometry it does it with the
+  vanes, as the BMW N57 below: at part load its exhaust manifold is 0.2 to 0.35 bar above the
+  intake's, the vanes 65-90 % closed and the intake throttle open. Once the valve is open the loop
+  closes them beyond what the boost needs, which may take the boost up to 0.3 bar over what
+  the pedal asks for (less for EGR targets under 8 %, none under 3 %) and never over the
+  full-pedal map; then the intake throttle spends that extra boost, and the manifold never goes
+  under the boost asked for. They let go in the reverse order. The driver comes first: the
+  loop takes only the air the fuel asked for leaves to spare above the smoke limit, so near full
+  load the EGR stays short of its target and the torque stays. After 15 cycles with
+  everything spent and less than half the EGR asked for it gives up, and the vanes and the
+  throttle go back to the boost, until the target changes by more than two points. Without
+  variable geometry there is only the intake throttle, which lets go where closing it could not
+  make the gas flow before the air runs out.
 - **Intake ports**: the head warms the charge on its way to the valve, with Zapf's
   correlation for flow into the cylinder (Nu = 0.214 Re^0.68 (1 − 0.765 lift/diameter))
   on 0.1 m of port per valve at 400 K: one to two points of volumetric efficiency.
@@ -149,8 +158,8 @@ tools used in industry before 1D gas dynamics):
   turbo as a whole (compressor × turbine × bearings) gives about 0.45-0.5 at low speed and
   full load, the range published for such engines; at those speeds the time-mean exhaust
   manifold pressure can sit below the boost, as with efficient modern VGTs, and the
-  pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
-  and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
+  pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it
+  when the vanes cannot turn that round, and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
   its tip speed (Euler work λU², so the rotor turns at its real speed). The work coefficient λ
   falls along each speed line as the flow grows, as on the measured maps (backswept blades:
   λ = σ − kφ, about 0.65-0.8 by the surge line and 0.4-0.5 at the line's high-flow end), so
@@ -182,7 +191,10 @@ tools used in industry before 1D gas dynamics):
   recovering 85 % of the throat's pressure drop), so above that flow the compressor draws
   the plenum down and spins faster instead of passing more air. The DW10's own ECU holds
   1.2 bar to 2500 rpm and tapers it to 0.78 at 4800, which is what its rated torque and power take. A PI controller drives the wastegate, or the
-  vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
+  vanes of a variable-geometry turbine, on the boost pressure (a diesel's EGR loop can hold the vanes
+  more closed than that, above). The target is the map's at full pedal; a petrol engine's pedal asks for a
+  share of it from half pedal up, in proportion, and a diesel's by a curve: 30 / 74 / 97 % at 30 / 50 / 75 % pedal, from 30 % up
+  the N57's boost against its fuel at 2000-4000 rpm. With no boost asked for
   (petrol pedal below half, or no target above ambient) it opens the bypass at the
   actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
   never reach (that PI crept to the same place over hundreds of cycles). Steady state means the
@@ -213,7 +225,8 @@ tools used in industry before 1D gas dynamics):
   measures: engine speed, pedal and the charge (the air the last cycle took in,
   relative to filling the displacement at ambient density). Spark and lambda over
   rpm × charge, boost target over rpm, and for diesel injection start over rpm ×
-  pedal and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
+  pedal (by default later at part load, against the NOx: 6° with no pedal, 5° at half and 2.5° at
+  three quarters) and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
   that takes over from the lambda map as the pedal goes from 85 % to 95 % (power
   enrichment by throttle position, as real ECUs do). With EGR fitted, an EGR map over
   rpm × pedal sets the EGR rate the ECU aims for, and an integral loop on the measured
@@ -620,7 +633,7 @@ load) to 253. The 1.4 TSI's boost taper above 4000 rpm (its ECU map) holds its p
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
-The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
+The diesel's injection start comes from its map (about 3° earlier per 1000 rpm, and later at part load); at
 1250 rpm it is still spooling (0.92 of its 1.2 bar), as the real engine is. There and at 1300 rpm, already on
 its 1.2 bar, the compressor is just past its surge line, on a map that is an assumption (see the limitations). The
 single and the motorcycle are 7-12 % low at their rated points where their unknown pipe geometry and the
@@ -771,9 +784,10 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then
 refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real engine of
 that output runs, because of the filling. With lower losses its exhaust at part load no
-longer has the pressure to push EGR against the boost from 2000 rpm up, which is why the
-ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % pedal it holds
-the 20.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
+longer has the pressure to push EGR against the boost from 2000 rpm up by itself, which is why the
+ECU closes the vanes for it and, if that is not enough, throttles the intake. With the intake throttle
+alone, as the loop worked before, at 2000 rpm and 30 % pedal it held
+the 20.5 % asked for with the throttle nine tenths closed, and the engine-out NOx fell
 from 7.4 to 2.3 g/kWh.
 
 ### Wall temperature
