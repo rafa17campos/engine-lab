@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { cloneConfig, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
-import { railPressureAt } from '../src/core/ecu';
+import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
-import { simulate } from '../src/core/backend';
+import { createSimulator, simulate } from '../src/core/backend';
 import { EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
@@ -67,7 +67,7 @@ describe('diesel (compression ignition)', () => {
     // 2000 rpm, light load: the turbo leaves the exhaust no higher than the intake, so the ECU
     // closes the intake throttle until the gas flows; the torque asked for stays.
     const base = simulate(hdi(2000, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
-    const egr = simulate(hdi(2000, 0.3), { trace: false });
+    const egr = simulate(hdi(2000, 0.3, (e) => { e.ecu!.egr = { x: [2000], y: [1], z: [[0.275]] }; }), { trace: false });
     expect(egr.converged).toBe(true);
     expect(base.ecu!.egrThrottle ?? 0).toBe(0);
     expect(egr.ecu!.egrThrottle!).toBeGreaterThan(0.3);
@@ -183,6 +183,58 @@ describe('diesel (compression ignition)', () => {
     expect(ratio).toBeGreaterThan(0.47);
     expect(ratio).toBeLessThan(0.53);
   });
+
+  const file = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../scripts/data/${name}.json`, import.meta.url))));
+  /** The N57's bench points over its whole map. */
+  const steady = () => file('n57-epa-steady').points as { rpm: number; bmepBar: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
+  const N57_LITRES = 2.993;
+
+
+  it('the default EGR rate of a diesel falls with speed, worked by hand; a petrol engine\'s does not', () => {
+    const x = [800, 1000, 1500, 2000, 2250, 2500, 3000, 3500, 4000, 4250, 4800];
+    const m = defaultEgrMap(x, true);
+    expect(m.y).toEqual([0, 0.1, 0.5, 0.8, 1]);
+    // Shares of the low-speed rate 1, 1, 0.91, 0.75, 0.55, 0.39, 0.22, 0.14, 0.03, 0, 0, in whole points.
+    expect(m.z[1]).toEqual([0.35, 0.35, 0.32, 0.26, 0.19, 0.14, 0.08, 0.05, 0.01, 0, 0]);
+    expect(m.z[2]).toEqual([0.2, 0.2, 0.18, 0.15, 0.11, 0.08, 0.04, 0.03, 0.01, 0, 0]);
+    expect(m.z[3]).toEqual([0.05, 0.05, 0.05, 0.04, 0.03, 0.02, 0.01, 0.01, 0, 0, 0]);
+    for (const row of [m.z[0], m.z[4]]) expect(row).toEqual(x.map(() => 0));
+    for (const row of m.z) row.forEach((v, i) => expect(v).toBeLessThanOrEqual(row[Math.max(i - 1, 0)]));
+    expect(defaultEgrMap(x, false).z).toEqual([0, 0.1, 0.15, 0.1, 0].map((r) => x.map(() => r)));
+  });
+
+  it('that fall is the one of the N57 at light load, by what the EGR takes from its air', () => {
+    // Air measured over what would fill the cylinders at the intake's pressure and temperature, against
+    // the same with the EGR valve shut at that speed.
+    const filling = (p: ReturnType<typeof steady>[number]) => p.airKgH / (((p.intakeBarA * 1e5 * N57_LITRES * 1e-3) / (287 * (p.intakeC + 273.15))) * p.rpm * 30);
+    const points = steady(), light = points.filter((p) => Math.abs(p.bmepBar - 2) < 0.3);
+    expect(light.length).toBe(15);
+    for (const p of light) {
+      const shut = points.filter((o) => Math.abs(o.rpm - p.rpm) < 20 && o.egrValvePct < 0.5).map(filling);
+      const rate = 1 - filling(p) / (shut.reduce((a, b) => a + b, 0) / shut.length);
+      const map = defaultEgrMap([p.rpm], true);
+      expect(Math.abs(lookup1D({ x: map.y, z: map.z.map((z) => z[0]) }, 0.1) - rate), `${p.rpm} rpm`).toBeLessThan(0.025);
+    }
+  });
+
+  it('light pedal at high speed: the stock engine lights every cycle and settles', () => {
+    // With 35 % of EGR there as at low speed, the charge got leaner in oxygen and later to light cycle
+    // after cycle until one did not, and then again: negative torque, and never a settled point.
+    for (const rpm of [3950, 4350]) {
+      const e = hdi(rpm, 0.12);
+      const r = simulate(e, { trace: false });
+      expect(r.converged, `${rpm} rpm`).toBe(true);
+      expect(r.torque).toBeGreaterThan(15);
+      expect(r.diesel!.ignitionAngle).toBeDefined();
+      expect(r.egrRate).toBeLessThan(0.1);
+      // From cold, as they come: it took some 70 cycles to miss the first one.
+      const sim = createSimulator(e, { trace: false, transient: true });
+      let missed = 0;
+      for (let i = 0; i < 150; i++) if (sim.step(i > 0).diesel?.ignitionAngle === undefined && i) missed++;
+      sim.free?.();
+      expect(missed, `${rpm} rpm`).toBe(0);
+    }
+  }, 240000);
 
   /** One cycle of `firings`: 2100 rpm, half pedal and the fuel on where it does not say otherwise. */
   type Cycle = { rpm?: number; pedal?: number; cut?: boolean };
