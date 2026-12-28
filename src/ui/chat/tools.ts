@@ -3,7 +3,7 @@ import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
 import { diagnoseGeometry, diagnoseRange, knockAtEdge, RangeFinding } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
-import { Points, repair, replay } from '../../core/repair';
+import { Points, problemsLeft, repair, replay } from '../../core/repair';
 import { CycleResult } from '../../core/simulator';
 import { CalibrationGoal, calibrationGoals, CellOutcome, isDieselConfig, limitsFor } from '../../core/calibrate';
 import { defaultEcu, EcuConfig, EGR_MAX_RATE, Map1D, Map2D } from '../../core/ecu';
@@ -165,7 +165,7 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: 'design_engine',
-    description: `Design an engine from scratch for a use and a power: sizes it with design rules, checks it on the simulator, resizes it if the power is off and fixes what would stop or break it. Returns the decisions with their reasons, the result and a design_id; it is not loaded until use_design. Uses: ${DESIGN_USES.join(', ')}.`,
+    description: `Design an engine from scratch for a use and a power: sizes it with design rules, checks it on the simulator, resizes it if the power is off and fixes what would stop or break it. Returns the decisions with their reasons, the result ("left": the problems and notes it still has, with their severity; "unsettled_rpm": speeds where a diesel did not settle, so its figures there are only those of the last cycle) and a design_id; it is not loaded until use_design. Uses: ${DESIGN_USES.join(', ')}.`,
     input_schema: {
       type: 'object',
       properties: {
@@ -447,7 +447,11 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         decisions: d.decisions.map((x) => ctx.t(`design.why.${x.id}`, fmt(x.values))),
         corrections: fixed.steps.map((s) => ctx.t(`repair.remedy.${s.remedy}.name`, fmt(s.values))),
         engine: engineSummary(final, designTemplate(use)),
-        result: { peak_power_kw: r1(fixed.final.peakPower / 1000), peak_torque_nm: r1(fixed.final.peakTorque), notes_left: fixed.final.findings.filter((f) => f.severity !== 'info').map((f) => f.id) },
+        result: {
+          peak_power_kw: r1(fixed.final.peakPower / 1000), peak_torque_nm: r1(fixed.final.peakTorque),
+          left: problemsLeft(fixed.final).map((x) => `${x.id} (${x.severity})`),
+          ...(fixed.final.unsettled.length ? { unsettled_rpm: fixed.final.unsettled.map((x) => r1(x, 0)) } : {}),
+        },
       });
     }
     case 'use_design': {
