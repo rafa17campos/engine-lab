@@ -26,6 +26,11 @@ export interface Assessment {
   /** Highest full-pedal power over the range, W. */
   peakPower: number;
   peakTorque: number;
+  /**
+   * Speeds where a diesel did not settle, rpm: what is said of it there is of its last cycle, which can be
+   * missing injections. None on petrol, where a point can settle slowly for harmless reasons.
+   */
+  unsettled: number[];
 }
 
 const WEIGHT: Record<Severity, number> = { impossible: 1000, stall: 300, damage: 100, warning: 10, info: 0 };
@@ -55,7 +60,8 @@ export function assess(e: EngineConfig, points: { rpm: number; result: CycleResu
   const peakPower = Math.max(0, ...ok.map((p) => p.result.power));
   const peakTorque = Math.max(0, ...ok.map((p) => p.result.torque));
   if (reference && reference.peakPower > 0) score += POWER_COST * Math.max(0, (100 * (reference.peakPower - peakPower)) / reference.peakPower);
-  return { geometry, findings, score, peakPower, peakTorque };
+  const unsettled = isDiesel(e) ? points.filter((p) => !p.result.converged).map((p) => p.rpm) : [];
+  return { geometry, findings, score, peakPower, peakTorque, unsettled };
 }
 
 /** Whether anything is left that the assistant should try to fix. */
@@ -63,13 +69,8 @@ export function hasProblems(a: Assessment, weights: Weights = WEIGHT): boolean {
   return a.geometry.some((d) => weights[d.severity] > 0) || problemFindings(a, weights).length > 0;
 }
 
-/**
- * Speeds where a diesel did not settle, rpm: what is said of it there is of its last cycle, which can be
- * missing injections. None on petrol, where a point can settle slowly for harmless reasons.
- */
-export function unsettledSpeeds(e: EngineConfig, a: Assessment): number[] {
-  return isDiesel(e) ? a.findings.find((f) => f.id === 'notConverged')?.rpms ?? [] : [];
-}
+/** The problems and notes left, by id: those of the engine, not of how the simulation settled. */
+export const problemsLeft = (a: Assessment): string[] => [...a.geometry, ...problemFindings(a, WEIGHT)].map((x) => x.id);
 
 // ---- remedies -------------------------------------------------------------------------------
 
@@ -355,12 +356,11 @@ export async function repair(
     if (!tries.length) return { steps, final: current, config, stuck: true };
     const results = await evaluate(tries.map((c) => c.config));
     // Power lost counts against the engine as it came, not the last step.
-    // A diesel that does not settle can be missing injections, and its last cycle shows more power than
-    // it has: those that settle at every speed go first (petrol points can settle slowly for harmless reasons),
-    // and one that does not is taken only if none of them improves the engine.
-    const settles = (points: Points) => !isDiesel(e) || points.every((p) => p.result.converged);
-    const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w), settles: settles(results[i]) }));
-    scored.sort((x, y) => Number(y.settles) - Number(x.settles) || x.a.score - y.a.score);
+    // The last cycle of a diesel that does not settle can show more power than it has: those that settle at
+    // every speed go first, and one that does not is taken only if none of them improves the engine.
+    const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w) }));
+    const settles = (a: Assessment) => Number(!a.unsettled.length);
+    scored.sort((x, y) => settles(y.a) - settles(x.a) || x.a.score - y.a.score);
     const baseline = current.score + POWER_COST * Math.max(0, (100 * (original.peakPower - current.peakPower)) / (original.peakPower || 1));
     const best = scored.find((s) => s.a.score < baseline - 1e-9);
     if (!best) return { steps, final: current, config, stuck: true };

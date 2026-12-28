@@ -2011,7 +2011,7 @@ const es: typeof en = {
     applyAll_other: 'Aplicar los {{count}} cambios',
     discard: 'Descartar',
     fixed: 'Listo: no queda ningún problema a pedal a fondo en todo el rango. Vuelve a diagnosticar tras aplicarlo para verlo en detalle.',
-    unsettled: 'A {{rpms}} rpm el motor no se asienta: ahí sus cifras son solo las del último ciclo, así que ni su potencia ni sus problemas son seguros.',
+    unsettled: 'A {{rpms}} rpm el motor no se asienta: ahí sus cifras son solo las del último ciclo, así que ni su potencia ni sus problemas son fiables.',
     left: 'Queda, sin ningún cambio que ayude sin empeorar otra cosa: {{list}}. Eso pide otro diseño de motor (o son solo avisos para saber).',
     nothing: 'Nada que arreglar: ningún problema a pedal a fondo en todo el rango.',
     noneHelps: 'Ninguno de los cambios probados deja mejor el motor: lo que falla pide otro diseño.',

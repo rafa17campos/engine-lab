@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/core/engines/presets';
 import { runPoint } from '../src/core/analysis';
 import { cloneConfig } from '../src/core/config';
-import { assess, candidates, hasProblems, Points, repair, replay, unsettledSpeeds } from '../src/core/repair';
+import { assess, candidates, hasProblems, Points, problemsLeft, repair, replay } from '../src/core/repair';
 import type { CycleResult } from '../src/core/simulator';
 
 describe('repair assistant', () => {
@@ -57,9 +57,18 @@ describe('repair assistant', () => {
     expect(await choice(diesel, [{ converged: false }])).toBe(0);
     expect(await choice(diesel, [])).toBeUndefined();
     // What it leaves is then told apart from a clean repair, on a diesel only.
-    const unsettled = ({ e, rpm, result }: ReturnType<typeof at>, converged: boolean) => unsettledSpeeds(e, assess(e, [{ rpm, result: { ...result, settling: undefined, converged } }]));
-    expect(unsettled(diesel, false)).toEqual([2000]);
-    expect(unsettled(diesel, true)).toEqual([]);
-    expect(unsettled(petrol, false)).toEqual([]);
+    const left = ({ e, rpm, result }: ReturnType<typeof at>, change: Partial<CycleResult>) => assess(e, [{ rpm, result: { ...result, settling: undefined, ...change } }]);
+    expect(left(diesel, { converged: false }).unsettled).toEqual([2000]);
+    expect(left(diesel, { converged: true }).unsettled).toEqual([]);
+    expect(left(petrol, { converged: false }).unsettled).toEqual([]);
+    // Also where the diagnosis has something worse to say, and stops there.
+    for (const [id, change] of [['noSolution', { torque: NaN }], ['noIgnition', { diesel: { ...diesel.result.diesel!, ignitionAngle: undefined } }]] as [string, Partial<CycleResult>][]) {
+      const a = left(diesel, { converged: false, ...change });
+      expect([problemsLeft(a), a.unsettled]).toEqual([[id], [2000]]);
+    }
+    // How it settled is not a problem of the engine.
+    const slow = left(petrol, { converged: false }), note = { id: 'settle.oscillates', severity: 'damage' as const, rpms: [2500], severityAt: {}, worstRpm: 2500 };
+    expect(slow.findings.map((f) => f.id)).toContain('notConverged');
+    expect(problemsLeft({ ...slow, findings: [...slow.findings, note] })).toEqual(problemsLeft(left(petrol, { converged: true })));
   }, 60000);
 });
