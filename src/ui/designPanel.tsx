@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
 import { Assessment, problemsLeft, repair, RepairStep, replay } from '../core/repair';
-import { num } from './format';
+import { num, problemName } from './format';
 import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
 import type { useSimulation } from './useSimulation';
 
@@ -113,7 +113,7 @@ export function DesignPanel({ design, onUse, onClose }: {
             {run.steps.map((s, i) => (
               <li key={i}>
                 <strong>{t(`repair.remedy.${s.remedy}.name`, fmt(s.values))}</strong>
-                {' · '}{t('repair.for', { list: s.targets.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') })}
+                {' · '}{t('repair.for', { list: s.targets.map((id) => problemName(t, id)).join(', ') })}
               </li>
             ))}
           </ol>
@@ -130,7 +130,7 @@ export function DesignPanel({ design, onUse, onClose }: {
           </p>
           {(left.length > 0 || !run.final.unsettled.length) && (
             <p className={left.length ? 'warn-text' : 'ok-text'}>
-              {left.length ? t('design.left', { list: left.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') }) : t('design.healthy')}
+              {left.length ? t('design.left', { list: left.map((x) => problemName(t, x.id, x.values)).join(', ') }) : t('design.healthy')}
             </p>
           )}
           <Unsettled of={run.final} />

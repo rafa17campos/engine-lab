@@ -440,6 +440,7 @@ const en = {
     fixed: 'Done: no problems left at full pedal across the range. Run the diagnosis again once applied to see it in detail.',
     unsettled: 'At {{rpms}} rpm the engine does not settle: its figures there are only those of the last cycle, so neither its power nor its problems are certain.',
     left: 'Left, with no change that helps without making something else worse: {{list}}. Those need a different engine design (or are only notes to know about).',
+    noRemedy: 'Left, and the assistant has no change to try for it: {{list}}.',
     nothing: 'Nothing to fix: no problems at full pedal across the range.',
     noneHelps: 'None of the changes tried leaves the engine better: what is wrong needs a different design.',
     remedy: {
@@ -2013,6 +2014,7 @@ const es: typeof en = {
     fixed: 'Listo: no queda ningún problema a pedal a fondo en todo el rango. Vuelve a diagnosticar tras aplicarlo para verlo en detalle.',
     unsettled: 'A {{rpms}} rpm el motor no se asienta: ahí sus cifras son solo las del último ciclo, así que ni su potencia ni sus problemas son fiables.',
     left: 'Queda, sin ningún cambio que ayude sin empeorar otra cosa: {{list}}. Eso pide otro diseño de motor (o son solo avisos para saber).',
+    noRemedy: 'Queda, y el asistente no tiene ningún cambio que probar para ello: {{list}}.',
     nothing: 'Nada que arreglar: ningún problema a pedal a fondo en todo el rango.',
     noneHelps: 'Ninguno de los cambios probados deja mejor el motor: lo que falla pide otro diseño.',
     remedy: {

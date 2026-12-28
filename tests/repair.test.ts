@@ -4,6 +4,8 @@ import { runPoint } from '../src/core/analysis';
 import { cloneConfig } from '../src/core/config';
 import { assess, candidates, hasProblems, Points, problemsLeft, repair, replay } from '../src/core/repair';
 import type { CycleResult } from '../src/core/simulator';
+import { problemName } from '../src/ui/format';
+import i18n from '../src/ui/i18n';
 
 describe('repair assistant', () => {
   it('offers smaller valves for valves that do not fit, and they fit after', () => {
@@ -64,11 +66,20 @@ describe('repair assistant', () => {
     // Also where the diagnosis has something worse to say, and stops there.
     for (const [id, change] of [['noSolution', { torque: NaN }], ['noIgnition', { diesel: { ...diesel.result.diesel!, ignitionAngle: undefined } }]] as [string, Partial<CycleResult>][]) {
       const a = left(diesel, { converged: false, ...change });
-      expect([problemsLeft(a), a.unsettled]).toEqual([[id], [2000]]);
+      expect([problemsLeft(a).map((x) => x.id), a.unsettled]).toEqual([[id], [2000]]);
     }
-    // How it settled is not a problem of the engine.
-    const slow = left(petrol, { converged: false }), note = { id: 'settle.oscillates', severity: 'damage' as const, rpms: [2500], severityAt: {}, worstRpm: 2500 };
+    // How it settled is not a problem of the engine, but for what would break it; the search has no change for either.
+    const slow = left(petrol, { converged: false }), before = problemsLeft(left(petrol, { converged: true }));
+    const note = (id: string, severity: 'damage' | 'warning', values = {}) => ({ id: `settle.${id}`, severity, values, rpms: [2500], severityAt: { 2500: severity }, worstRpm: 2500 });
+    const spooling = note('turboSpooling', 'warning'), bursting = note('turboWouldBurst', 'damage', { krpm: 190, rate: 3, cycles: 20, burst: 207 });
+    const and = (...more: (typeof spooling)[]) => ({ ...slow, findings: [...slow.findings, ...more] });
     expect(slow.findings.map((f) => f.id)).toContain('notConverged');
-    expect(problemsLeft({ ...slow, findings: [...slow.findings, note] })).toEqual(problemsLeft(left(petrol, { converged: true })));
+    expect(problemsLeft(and(spooling))).toEqual(before);
+    expect(problemsLeft(and(spooling, bursting))).toEqual([...before, bursting]);
+    expect(hasProblems(and(bursting))).toBe(hasProblems(slow));
+    // By its text in the diagnosis, with its figures.
+    const name = (lng: string) => problemName(i18n.getFixedT(lng), bursting.id, bursting.values);
+    expect(name('en')).toBe('The turbo was running away (190 krpm; its maker allows 207 krpm)');
+    expect(name('es')).toBe('El turbo se embalaba (190 krpm; su fabricante permite 207 krpm)');
   }, 60000);
 });

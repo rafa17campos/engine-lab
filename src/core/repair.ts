@@ -43,6 +43,7 @@ const NOT_ENGINE = new Set(['notConverged']);
 const POWER_COST = 2;
 
 const isDiesel = (e: EngineConfig) => !!FUELS[e.fuel.id]?.compressionIgnition;
+/** What the search works on: nothing about how the simulation settled, which no change here is meant for. */
 const problemFindings = (a: { findings: RangeFinding[] }, weights: Weights) => a.findings.filter((f) => weights[f.severity] > 0 && !NOT_ENGINE.has(f.id) && !f.id.startsWith('settle.'));
 
 /** How the engine stands, from the full-pedal points of the diagnosis. */
@@ -69,8 +70,13 @@ export function hasProblems(a: Assessment, weights: Weights = WEIGHT): boolean {
   return a.geometry.some((d) => weights[d.severity] > 0) || problemFindings(a, weights).length > 0;
 }
 
-/** The problems and notes left, by id: those of the engine, not of how the simulation settled. */
-export const problemsLeft = (a: Assessment): string[] => [...a.geometry, ...problemFindings(a, WEIGHT)].map((x) => x.id);
+/**
+ * Whether a finding is of the engine, not of how the simulation settled. What was still moving is of the
+ * engine when it would break it: a turbo running away.
+ */
+export const ofEngine = (f: RangeFinding): boolean => !NOT_ENGINE.has(f.id) && (!f.id.startsWith('settle.') || f.severity === 'damage');
+/** The problems and notes left. There can be some with `hasProblems` false: those the search has no change for. */
+export const problemsLeft = (a: Assessment): Diagnostic[] => [...a.geometry, ...a.findings.filter((f) => WEIGHT[f.severity] > 0 && ofEngine(f))];
 
 // ---- remedies -------------------------------------------------------------------------------
 
