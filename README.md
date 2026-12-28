@@ -102,7 +102,9 @@ tools used in industry before 1D gas dynamics):
   warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then): at full pedal the limiter
   sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
-  nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size). Ignition when the
+  nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at its
+  maximum from 3500 rpm and lower below (39 % at 1000 rpm, 52 % at 1500, 66 % at 2000), as
+  measured on a BMW N57 at full load. Ignition when the
   Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T; the pressure and temperature
   terms added in the exponent, see the limitations) reaches 1. Watson's
   share of the fuel injected during the delay burns as a premixed spike; the rest burns
@@ -539,6 +541,9 @@ and that a stock engine lands in the range of real naturally aspirated engines
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
+- Rail pressure follows engine speed only, on one engine's full-load figures (BMW N57, US EPA
+  test data) as a share of the maximum set. Load does not count: at part load real engines run
+  lower, so there the model sprays and burns faster than they do.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
