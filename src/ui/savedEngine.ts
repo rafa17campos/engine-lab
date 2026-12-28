@@ -1,5 +1,5 @@
 import { EngineConfig } from '../core/config';
-import { dropFuelMaps, EcuConfig } from '../core/ecu';
+import { defaultEgrMap, dropFuelMaps, EcuConfig, EGR_MAP_PEDALS } from '../core/ecu';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import type { OtherFuel, UiState } from './params';
@@ -26,6 +26,7 @@ export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineCo
   if (saved.fuel && saved.fuel.airShare === undefined) delete out.fuel.airShare;
   if (saved.intake && saved.intake.filterDrop === undefined) delete out.intake.filterDrop;
   if (out.ecu && saved.ecu && saved.fuel && saved.fuel.id !== preset.fuel.id) dropFuelMaps(out.ecu, saved.ecu);
+  if (out.ecu) out.ecu = todaysEgr(out.fuel.id, out.ecu);
   return out;
 }
 
@@ -50,14 +51,29 @@ function isOtherFuel(o: OtherFuel | undefined): o is OtherFuel {
     && (o.ecu === undefined || isEcu(o.ecu));
 }
 
+/** A diesel's default EGR rates by pedal before MAP_PHYSICS 22, the same at every speed. */
+const OLD_DIESEL_EGR = [0, 0.35, 0.2, 0.05, 0];
+
+/**
+ * An ECU with a diesel's old default EGR map gets today's, on its own speeds: with the old one the DW10
+ * misses injections at high speed and light pedal. A map that differs in anything is someone's own.
+ */
+function todaysEgr(fuelId: string, ecu: EcuConfig): EcuConfig {
+  const m = ecu.egr;
+  const old = !!FUELS[fuelId]?.compressionIgnition && !!m && isMap(m, true) && m.y.length === EGR_MAP_PEDALS.length
+    && m.y.every((p, j) => p === EGR_MAP_PEDALS[j] && m.z[j].every((v) => v === OLD_DIESEL_EGR[j]));
+  return old ? { ...ecu, egr: defaultEgrMap(m.x, true) } : ecu;
+}
+
 /**
  * An engine from a file or from the browser's storage; undefined if it is none. Fields added since it was
  * saved take the preset's values, and what it kept for the other fuel is left out if it is damaged.
  */
 export function openSaved(s: Partial<UiState>): UiState | undefined {
   if (!s.config || !s.presetId || !PRESETS[s.presetId]) return undefined;
+  const other = isOtherFuel(s.otherFuel) ? s.otherFuel : undefined;
   return {
     presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
-    ...(isOtherFuel(s.otherFuel) ? { otherFuel: s.otherFuel } : {}),
+    ...(other ? { otherFuel: other.ecu ? { ...other, ecu: todaysEgr(other.fuel.id, other.ecu) } : other } : {}),
   };
 }
