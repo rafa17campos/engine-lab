@@ -249,8 +249,8 @@ tools used in industry before 1D gas dynamics):
   With a turbo, first the full-pedal boost at each speed (petrol: tried with the rich
   full-load mixture, knock control giving it its spark; diesel: with the injection up to
   6° later too, a remapper's trade, as the sequential search, boost on the stock timing and
-  then timing, left the DW10 at 369 N·m at 2000 rpm where 2.1 bar with 4° less advance gives
-  426 within the same peak-pressure limit); then each cell (rpm × pedal): petrol spark for best
+  then timing, left the DW10 at 369 N·m at 2000 rpm where 2.1 bar with 4° less advance gave
+  426 within the same peak-pressure limit, both with the physics of that time); then each cell (rpm × pedal): petrol spark for best
   torque held 2° below the knock limit, lambda (power: best torque; economy: λ 1 with a
   catalyst, least fuel per kWh without), after the cams (a grid up to each phaser's range)
   and the EGR rate target (0, 10, 20, 30 %), chosen first with the rest of the ECU on since they
@@ -268,8 +268,8 @@ tools used in industry before 1D gas dynamics):
   (32 / 30), compressor tip up to the maximum speed its maker allows (damage past it), diesel smoke λ 1.15. What it would cost (turbo
   life, clutch and dual-mass flywheel, emission approval) is not modelled. On the DW10 the
   surge line holds the stage 1 boost to 1.54 bar at 1500 rpm and the tip speed tapers it
-  from 2.17 bar at 2000 to 1.12 at 4800: 408 N·m at 1500, 484 at 2000, 134 kW (182 PS) at
-  4500 (the calibration within stock limits gives 433 N·m and 126 kW, 171 PS), against
+  from 2.17 bar at 2000 to 1.12 at 4800: 401 N·m at 1500, 482 at 2000, 137 kW (186 PS) at
+  4500 (the calibration within stock limits gives 431 N·m and 128 kW, 173 PS), against
   400-420 N·m and 185-190 PS for remaps of the real engine. Those run 1.6-1.7 bar at high
   rpm, which this wheel's map needs about 570 m/s for, past the 530 m/s Garrett allows the
   GT1749V the map was measured on; the real engine's own compressor map is not public (see
@@ -394,11 +394,11 @@ off starts from cold). Against the full model, `scripts/quick-check.ts` gives:
 | Quick mode, eleven presets | Faster | Torque off: median | 9 in 10 under | Worst |
 |---|---|---|---|---|
 | A preset from cold, 66 points | 1.5–3.0× (2.1) | 0.5 % | 1.2 % | 2.2 % |
-| After a change to it, 705 points | 1.8–5.6× (3.3) | 0.3 % | 1.2 % | 3.1 % |
+| After a change to it, 705 points | 1.8–5.6× (3.3) | 0.3 % | 1.2 % | 3.3 % |
 | Dyno sweep, 294 points | 1.5–2.6× (1.9) | 0.2 % | 1.1 % | 7.2 % |
 
 Faster is the range between engines and, in brackets, all the points together; the changes include
-flooring the pedal from light load and closing the EGR. The points more than 3.1 % off are all
+flooring the pedal from light load and closing the EGR. The points more than 3.3 % off are all
 Formula 1 engines at 2500 rpm or less, far below where they run. Outside this set, the 1.5 TSI evo2
 is 4 % off at 5750 rpm just past half pedal, where the turbo barely starts to blow.
 As a point starts from the one before it, the same settings reached another way can differ within
@@ -413,7 +413,7 @@ the first sweep is 2.6 to 6.4 times faster than the full one, with peak torque w
 power within 2 %. After a change the second takes from a third less to the same time, except on the
 1.5 TSI evo2: half as long again (25 s against 17), as the changed engine settles slowly at 1250 rpm
 and below (23 s from cold); repeating that sweep takes 11 s. Features narrower than the
-step (a turbo coming in, an intake resonance) come out smoother, up to 16 % between two points on
+step (a turbo coming in, an intake resonance) come out smoother, up to 10 % between two points on
 the DW10's boost knee. A quick point or dyno sweep offers to run again with the full model, which
 never starts from an earlier run (within one dyno sweep, each speed does start from the one before).
 Live pedal, turbo response, the learned maps and the routes always run full.
@@ -498,9 +498,9 @@ and that a stock engine lands in the range of real naturally aspirated engines
   compressor wheel bursts at, so the model has none, and counts running past the maximum as
   damage. The presets' smaller wheels (40-42 mm) take the same tip speed, an assumption. The diesel's mixing rate is a calibration: against the heat release measured on a
   BMW N57 (see the calibration section) the burn ends within 8° of the measured at 1500-4400
-  rpm, later than it up to 2000 rpm, where the real engine splits its injection and the model
-  injects in one shot; with no pilot injection the pressure also rises harshly at full load
-  below 3000 rpm. The
+  rpm, earlier than it up to 2500 rpm, where the real engine splits its injection and the model
+  injects in one shot; with no pilot injection the pressure also rises harshly (over 15 bar per
+  degree, where the diagnosis warns) at full load up to 1500 rpm: 25 at 800, 15.5 at 1500. The
   turbine nozzle sizes are not from data: the wastegate petrol engines spool late (about
   170 N·m at 1500 rpm against 250). The restrictor is a choked venturi with a fixed
   discharge coefficient and pressure recovery; the ball bearings' friction factor is an
@@ -590,7 +590,7 @@ accessories (the diesel: plain Woschni and 0.65 of that friction, from a measure
 | VW 1.4 TSI (150 PS) L4 | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 247 N·m @ 1500, 237-255 N·m @ 2000-3500, 109-111 kW @ 4500-6000 |
 | VW EA211 evo 1.5 eTSI L4, Otto (figures of the Cupra León ST, 2023) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 254 N·m @ 1500, 247-264 N·m @ 2500-3500, 108-110 kW @ 4500-6000 |
 | VW EA211 evo2 1.5 TSI L4, Miller (Golf 8.5 eTSI 150, 2024) | 250 N·m @ 1500-3500, 110 kW @ 5000-6000 | 232 N·m @ 1500, 235 N·m @ 2500-3500, 110 kW @ 5500-6000 |
-| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 232 N·m @ 1250 (0.70 bar of boost, still spooling), 323-336 N·m @ 1500-2500, 109.5 kW @ 3750 (on 1.03 bar of boost) |
+| PSA DW10CTED4 2.0 HDi 150 L4 (figures of the Citroën C4, 2010-2014) | 340 N·m @ 2000, 110 kW @ 3750 | 264 N·m @ 1250 (0.92 bar of boost, still spooling), 326-333 N·m @ 1500-2500, 110.6 kW @ 3750 (on 1.03 bar of boost) |
 | Honda CBR600RR L4 | 66 N·m @ 11,250, 88 kW @ 13,500 | 58 N·m (−12 %), 81 kW (−8 %) |
 | Cosworth CA2006 V8 (Williams FW28, 2006) | 291 N·m @ 17,000, ~563 kW @ 19,250 | 258 N·m (−11 %), 510 kW (−9 %) |
 | Cosworth TJ2005 V10 (Red Bull RB1, Minardi PS05, 2005) | ~680 kW @ 18,750 | 586 kW (−14 %) |
@@ -610,7 +610,7 @@ real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
 The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
-1250 rpm it is still spooling (0.70 of its 1.2 bar), as the real engine is. The
+1250 rpm it is still spooling (0.92 of its 1.2 bar), as the real engine is. The
 single and the motorcycle are 7-12 % low at their rated points where their unknown pipe geometry and the
 lumped wave model matter most. The two Cosworths are well short, mostly, it appears
 (below), for want of air. Their figures depend on strong intake and exhaust wave tuning the lumped runners only partly
@@ -722,8 +722,8 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
 
 - **Turbine**: the bench's flow, pressures and temperature give an effective nozzle area
   of about 505 mm² with the vanes open and a turbine efficiency of 0.68-0.72; with that
-  area the model's pressure before the turbine is 0.1-0.4 bar above the measured 2.9-4.0
-  bar from 2500 rpm (its flow is higher too, below). At 1500-2000 rpm the model needs less
+  area the model's pressure before the turbine is up to 0.35 bar above the measured 2.9-4.0
+  bar from 2500 rpm (its flow is higher too, below). At 1500-2250 rpm the model needs less
   exhaust pressure than the real turbo (1.97 against 2.53 bar at 1500). The compressor's
   efficiency towards low flow was refitted to a measured map since (0.90 of the peak at two
   thirds of the best flow, 0.84 at 0.55), which changes little here: this engine's compressor
@@ -736,24 +736,24 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
   pumping, is the friction): 0.8 bar at 2000 rpm, 0.95 at 3000, 1.25 at 3750, which is
   0.65 of the presets' Chen-Flynn constants.
 - **Wall heat**: with the presets' Woschni ×1.4 the consumption was 5-12 % high; with plain
-  Woschni and the friction above it is within 5 % from 1500 to 4400 rpm (216 / 205 / 218 /
-  225 / 227 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
-  The exhaust is then 40-65 °C hotter than the bench's thermocouple (832 against 785 °C at
-  1500 rpm, 822 against 774 at 3750).
+  Woschni and the friction above it is within 5 % from 1500 to 4250 rpm and 5.5 % low at 4400 (216 / 205 / 218 /
+  224 / 224 g/kWh at 1500 / 2000 / 3000 / 3750 / 4400 against 224 / 205 / 213 / 223 / 237).
+  The exhaust is then 45-70 °C hotter than the bench's thermocouple up to 3750 rpm (834 against
+  785 °C at 1500, 821 against 774 at 3750) and within 30 °C of it above.
 - **Burn**: with the injector's measured flow (1.5 times the model's nozzle for this
-  cylinder) the 90 % burn point is within 8° of the measured (48 / 40 / 46 / 43 / 26° after
+  cylinder) the 90 % burn point is within 8° of the measured (48 / 40 / 46 / 42 / 26° after
   TDC against 49 / 48 / 41 / 40 / 23) on the mixing constants as they were.
 - **Filling, still wrong**: the model took in 7-14 % more air than the engine did, so its
   torque at the measured boost is that much higher. Heating in the intake ports (added for
   this, above) accounts for one to two points: the model now fills the cylinders to
-  0.90-0.94 of the manifold density, the engine to 0.84-0.87, 6-12 % more air. Walls at the
+  0.91-0.95 of the manifold density, the engine to 0.84-0.87, 6-12 % more air. Walls at the
   temperature of a heat balance instead of a fixed 450 K move it by less than a point. At intake
-  closing the model's cylinder is at 1.05-1.15 times the manifold pressure and 40-75 °C
+  closing the model's cylinder is at 1.05-1.18 times the manifold pressure and 35-80 °C
   above its temperature; the valve timing is BMW's. What is left has no sourced
   explanation yet (the swirl ports' flow losses and where the bench reads the manifold
   temperature are candidates), and no factor was fitted to hide it.
 - The bench's indicated channels are doubtful (its IMEP is below its BMEP), so peak
-  pressure (model 3-13 % higher to 4250 rpm, 33 % at 4400) and pumping (model 0.2-1 bar more from 3000 rpm, part of
+  pressure (model 1-14 % higher to 4250 rpm, 34 % at 4400) and pumping (model 0.4-0.9 bar more from 3000 rpm, part of
   it from the extra air) are not held against the model.
 
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then
@@ -761,8 +761,8 @@ refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real 
 that output runs, because of the filling. With lower losses its exhaust at part load no
 longer has the pressure to push EGR against the boost from 2000 rpm up, which is why the
 ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % pedal it holds
-the 27.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
-from 8.5 to 1.7 g/kWh.
+the 20.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
+from 7.4 to 2.3 g/kWh.
 
 ### Wall temperature
 
@@ -892,8 +892,8 @@ passed, so the result does not depend on the screen's frame rate.
   nothing is known of the engine beyond. The changes come at the same engine speeds as in the full model. Flat out from
   first for 12 s, the 1.4 TSI changes at 2.33 and 6.92 s, against 2.30 and 6.96, and both end at 143 km/h. The diesel, with its
   limiter at 4800 rpm and its map up to 6800, fades past the limiter as the full model does, and both change first near 5200 rpm; but it
-  gets there in 2.13 s against 3.11, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
-  is at 121 km/h after 12 s against 116
+  gets there in 2.15 s against 3.06, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
+  is at 122 km/h after 12 s against 117
   (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
   passes more torque the faster the engine turns, up to the full-pedal torque at the launch speed of the
@@ -940,23 +940,23 @@ pull. Fuel is the total of all of them, and the run it comes out worst in: `floo
 | VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
 | VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
 | VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
-| PSA DW10CTED4 (diesel) | 0.0 % | 12.1 % | 21.2 % | 101 / 103 | 5.81 / 5.57 | 1.21 / 0.95 | +2.0 % | +12.6 %, tip |
+| PSA DW10CTED4 (diesel) | 0.2 % | 12.4 % | 23.0 % | 102 / 104 | 5.82 / 5.53 | 1.14 / 1.01 | +1.6 % | -11.7 %, floor |
 | Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
 | Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
 | Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
 | Honda RA121E | 3.8 % | 20.0 % | 35.8 % | 189 / 194 | 1.70 / 1.62 | 0.06 / 0.06 | -1.3 % | -23.3 %, neutral |
 
 Full pedal through the gears comes out close, because what counts there is mostly the settled engine, and that is
-what the map holds: the speed at the end within 2 % on the road engines and 3 to 4 % higher on the Formula 1 ones; the
-time within 1 % on the engines without a turbo and the 1.4 TSI, 3 to 4 % shorter on the other three turbo ones and 4 to 7 %
+what the map holds: the speed at the end within about 2 % on the road engines and 3 to 4 % higher on the Formula 1 ones; the
+time within 1 % on the engines without a turbo and the 1.4 TSI, 3 to 5 % shorter on the other three turbo ones and 4 to 7 %
 shorter on the Formula 1 ones. In a single gear, floored, the turbo ones end 1 to 3 % slower and the CA2006 8 % faster. The torque
 differences are mostly a matter of when.
 
 Fuel is close over all the manoeuvres together (within 6 %), but not one by one: in most engines some come out high and others low, and the total hides it (the 1KR-FE and the CBR600RR burn less in all five).
 
-- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.6 %):
+- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -11.7 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
-- With half pedal in and out, the diesel burns 12.6 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- With half pedal in and out, the diesel burns 9.4 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
   which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
 - In neutral the engine picks up sooner, so it burns more at first. Those that reach their limiter in the second blip (all but
@@ -970,7 +970,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
-  the mixture (and, in the diesel, the air), so real time mostly answers sooner, by up to 0.3 s. Not always: the
+  the mixture (and, in the diesel, the air), so real time mostly answers sooner: by up to 0.15 s floored, some 0.3 s in the diesel at half pedal. Not always: the
   1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.
