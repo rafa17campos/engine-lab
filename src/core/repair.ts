@@ -63,6 +63,14 @@ export function hasProblems(a: Assessment, weights: Weights = WEIGHT): boolean {
   return a.geometry.some((d) => weights[d.severity] > 0) || problemFindings(a, weights).length > 0;
 }
 
+/**
+ * Speeds where a diesel did not settle, rpm: what is said of it there is of its last cycle, which can be
+ * missing injections. None on petrol, where a point can settle slowly for harmless reasons.
+ */
+export function unsettledSpeeds(e: EngineConfig, a: Assessment): number[] {
+  return isDiesel(e) ? a.findings.find((f) => f.id === 'notConverged')?.rpms ?? [] : [];
+}
+
 // ---- remedies -------------------------------------------------------------------------------
 
 type Remedy = {

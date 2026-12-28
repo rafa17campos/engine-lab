@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
-import { Assessment, hasProblems, Points, repair, RepairStep } from '../core/repair';
+import { Assessment, hasProblems, Points, repair, RepairStep, unsettledSpeeds } from '../core/repair';
 import { figures, num } from './format';
 import type { useSimulation } from './useSimulation';
 
@@ -90,6 +90,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
   };
+  const unsettled = run?.final ? unsettledSpeeds(run.config, run.final) : [];
   const apply = (k: number) => { onApply(run!.steps.slice(0, k).map((s) => s.remedy)); rep.discard(); };
   return (
     <section className="repair-box card">
@@ -130,13 +131,14 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
         <>
           {run.steps.length === 0 && !hasProblems(run.final) && <p className="hint">{t('repair.nothing')}</p>}
           {run.steps.length === 0 && hasProblems(run.final) && <p className="warn-text">{t('repair.noneHelps')}</p>}
-          {run.steps.length > 0 && (
+          {run.steps.length > 0 && (hasProblems(run.final) || !unsettled.length) && (
             <p className={hasProblems(run.final) ? 'warn-text' : 'ok-text'}>
               {hasProblems(run.final)
                 ? t('repair.left', { list: [...run.final.geometry.map((d) => d.id), ...run.final.findings.filter((f) => !isNote(f.severity) || f.severity === 'warning').map((f) => f.id)].filter((id) => id !== 'notConverged').map(problem).join(', ') })
                 : t('repair.fixed')}
             </p>
           )}
+          {unsettled.length > 0 && <p className="warn-text">{t('repair.unsettled', { rpms: unsettled.map((r) => num(r, 0)).join(', ') })}</p>}
           {run.steps.length > 0 && (
             <div className="calibrate-actions">
               <button className="primary" onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>

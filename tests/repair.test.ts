@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/core/engines/presets';
 import { runPoint } from '../src/core/analysis';
 import { cloneConfig } from '../src/core/config';
-import { assess, candidates, hasProblems, Points, repair, replay } from '../src/core/repair';
+import { assess, candidates, hasProblems, Points, repair, replay, unsettledSpeeds } from '../src/core/repair';
 import type { CycleResult } from '../src/core/simulator';
 
 describe('repair assistant', () => {
@@ -56,5 +56,10 @@ describe('repair assistant', () => {
     // Those that settle cure nothing: the one that does not is still a repair.
     expect(await choice(diesel, [{ converged: false }])).toBe(0);
     expect(await choice(diesel, [])).toBeUndefined();
+    // What it leaves is then told apart from a clean repair, on a diesel only.
+    const unsettled = ({ e, rpm, result }: ReturnType<typeof at>, converged: boolean) => unsettledSpeeds(e, assess(e, [{ rpm, result: { ...result, settling: undefined, converged } }]));
+    expect(unsettled(diesel, false)).toEqual([2000]);
+    expect(unsettled(diesel, true)).toEqual([]);
+    expect(unsettled(petrol, false)).toEqual([]);
   }, 60000);
 });

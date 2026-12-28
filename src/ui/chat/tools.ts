@@ -155,7 +155,7 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: 'apply_calibration',
-    description: 'Load a precalculated ECU calibration for the loaded engine (presets with their own hardware have them, whatever their maps; get_ecu says which). It switches the ECU on. Goals: power (most torque within the maker\'s margins), stage1 (a remap on the same hardware: up to just short of the damage limits), economy (petrol only: least fuel at part load). Replaces the ECU maps; returns full-pedal torque and power before and after, the boost by rpm and the limits it kept to. For an engine without one, the user can run the automatic calibration in the ECU tab (it takes minutes); you cannot start it. Only when the user asked for it or agreed.',
+    description: 'Load a precalculated ECU calibration for the loaded engine (presets with their own hardware have them, whatever their maps; get_ecu says which). It switches the ECU on. Goals: power (most torque within the maker\'s margins), stage1 (a remap on the same hardware: up to just short of the damage limits), economy (petrol only: least fuel at part load). Replaces the ECU maps; returns full-pedal torque and power before and after, the boost by rpm and the limits it kept to; "unsettled" cells did not settle in the simulation, so their figures are only those of the last cycle. For an engine without one, the user can run the automatic calibration in the ECU tab (it takes minutes); you cannot start it. Only when the user asked for it or agreed.',
     input_schema: {
       type: 'object',
       properties: { goal: { type: 'string', enum: ['power', 'stage1', 'economy'] } },
@@ -405,16 +405,19 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const kw = (torque: number, rpm: number) => r1((torque * rpm * Math.PI) / 30 / 1000);
       const limits = limitsFor(goal);
       const kind = isDieselConfig(config) ? 'diesel' : 'petrol';
+      const unsettled = c.cells.filter((x) => x.after.unsettled).length;
       return JSON.stringify({
         goal,
         full_pedal: c.cells.filter((x) => x.pedal >= 0.999).map((x) => ({
           rpm: x.rpm,
           torque_before_nm: r1(x.before.torque), torque_after_nm: r1(x.after.torque),
           power_before_kw: kw(x.before.torque, x.rpm), power_after_kw: kw(x.after.torque, x.rpm),
-          within_limits_after: x.after.ok,
+          // Not settled, the limits say nothing: its figures are those of the last cycle.
+          ...(x.after.unsettled ? { unsettled_after: true } : { within_limits_after: x.after.ok }),
         })),
         boost_bar: c.boosts.map((b) => ({ rpm: b.rpm, bar: r1(b.boost / 1e5, 2) })),
-        cells_out_of_limits_after: c.cells.filter((x) => !x.after.ok).length,
+        cells_out_of_limits_after: c.cells.filter((x) => !x.after.ok && !x.after.unsettled).length,
+        ...(unsettled ? { cells_unsettled_after: unsettled } : {}),
         limits: { bmep_bar: limits.bmep[kind], peak_pressure_bar: limits.pMax[kind], exhaust_max_c: 980, compressor_tip_m_s: config.turbo ? compressorOf(config.turbo).maxTip - limits.tipBelow : null, ...(kind === 'diesel' ? { smoke_lambda: limits.smokeLambda } : {}) },
       });
     }
