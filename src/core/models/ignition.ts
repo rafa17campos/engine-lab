@@ -19,7 +19,8 @@
  * at 850-1010 K) 2 % too long on average, 30 % RMS.
  * Known shortfalls: with EGR (15-17 % O2 in the intake) it is 40 % too short, since it does not
  * know the oxygen (the vessel's delays go about as 1/O2); and it follows the temperature too weakly,
- * about a quarter of the vessel's slope, so below 850 K (cold starts) it is 45 % too short.
+ * about a quarter of the vessel's slope: 45 % too short on average at the vessel's 14 points at 800-807 K,
+ * but 9 % in the six cases of an engine at 835-840 K at the end of compression (one of the five above).
  */
 export function ignitionDelayDegrees(cetane: number, p: number, T: number, meanPistonSpeed: number): number {
   const ea = 618840 / (cetane + 25); // apparent activation energy, J/mol
