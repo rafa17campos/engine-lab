@@ -238,6 +238,8 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
   };
   const unsettled = bad(true);
   const why = (o: CellOutcome) => (o.ok ? undefined : t(o.unsettled ? 'calibrate.notSettled' : 'calibrate.outOfLimits'));
+  /** A boost, marked like the torque if what it was chosen by is not good. */
+  const boost = (p: number, o: CellOutcome) => <span className={o.ok ? '' : 'cell-bad'} title={why(o)}>{num(p / 1e5, 2)}</span>;
   const changed = countChanges(run.config.ecu!, run.ecu!);
   return (
     <div className="calibrate-result">
@@ -273,7 +275,7 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
                 <td className={c.after.ok ? '' : 'cell-bad'} title={why(c.after)}>{num(c.after.torque, 0)} <span className="hint">({sign(pct(c.after.torque, c.before.torque))})</span></td>
                 <td>{num(c.before.bsfc, 0)}</td>
                 <td>{num(c.after.bsfc, 0)}</td>
-                {run.boosts.length > 0 && <td>{b && b0 !== undefined ? `${num(b0 / 1e5, 2)} → ${num(b.boost / 1e5, 2)}` : ''}</td>}
+                {run.boosts.length > 0 && <td>{b && b0 !== undefined && <>{boost(b0, b.before)} → {boost(b.boost, b.after)}</>}</td>}
               </tr>
             );
           })}

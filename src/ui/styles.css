@@ -601,7 +601,7 @@ button.link.small { font-size: 12.5px; }
 .calibrate-box .seg { margin: 6px 0; }
 .calibrate-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
 .calibrate-summary { margin: 8px 0; padding-left: 18px; }
-.calibrate-table td.cell-bad { background: color-mix(in srgb, var(--damage) 16%, transparent); }
+.calibrate-table .cell-bad { background: color-mix(in srgb, var(--damage) 16%, transparent); }
 .calibrate-table td { white-space: nowrap; }
 .ecu-base { font-size: 0.9em; color: var(--muted, inherit); }
 .ecu-base summary { cursor: pointer; }
