@@ -471,10 +471,12 @@ export const DIESEL_DATA = {
   mixing: 3,
   dissipation: 0.3,
   /**
-   * Thermal NO: products leave the stoichiometric flame at the adiabatic flame temperature
-   * and mix away into the cooler gas with this time constant, s (calibration).
+   * Thermal NO: products leave the stoichiometric flame at the adiabatic flame temperature and mix
+   * away into the cooler gas in this many times the spray's own mixing time (1 / the mixing rate).
+   * Calibration: engine-out NOx at 18 bench points of a BMW N57 (scripts/data), with its measured boost,
+   * rail pressure, fuel and burn phasing. A constant time, 0.12 ms, gave too little at low speed and too much above.
    */
-  flameResidence: 0.12e-3,
+  flameMixing: 0.263,
   /** Hiroyasu soot: formation and oxidation pre-factors (calibration) and activation energies, J/mol. */
   sootFormation: 14,
   sootOxidation: 2000,

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cloneConfig, DEFAULT_DIESEL_INJECTION, EngineConfig, RAIL_SHARE } from '../src/core/config';
+import { cloneConfig, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
 import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
+import { flameKeep } from '../src/core/emissions';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
@@ -77,6 +78,37 @@ describe('diesel (compression ignition)', () => {
     expect(egr.emissions.engineOut.nox).toBeLessThan(0.5 * base.emissions.engineOut.nox);
     expect(egr.emissions.engineOut.pm!).toBeGreaterThan(base.emissions.engineOut.pm!);
   }, 240000);
+
+  it('the flame\'s products stay hot for less time the faster the spray mixes', () => {
+    const residence = (mix: number) => -1e-5 / Math.log(flameKeep(1e-5, mix));
+    for (const mix of [300, 2000, 8000]) {
+      expect(residence(mix) / (DIESEL_DATA.flameMixing / mix)).toBeCloseTo(1, 9);
+      expect(residence(2 * mix) / residence(mix)).toBeCloseTo(0.5, 9);
+    }
+    expect(flameKeep(1e-5, 0)).toBe(1);
+  });
+
+  it('how long they stay hot moves the NOx, and nothing else', () => {
+    const was = DIESEL_DATA.flameMixing;
+    // The TypeScript simulator, which reads the constant here. The second cycle: the first starts from still gas.
+    const cycle = () => {
+      const s = new EngineSimulator(hdi(2000, 0.5), { trace: false, transient: true });
+      s.step(false);
+      return s.step(true);
+    };
+    const base = cycle();
+    let longer: typeof base;
+    try {
+      DIESEL_DATA.flameMixing = 2 * was;
+      longer = cycle();
+    } finally {
+      DIESEL_DATA.flameMixing = was;
+    }
+    expect(base.emissions.engineOut.nox).toBeGreaterThan(0);
+    expect(longer.emissions.engineOut.nox).toBeGreaterThan(1.2 * base.emissions.engineOut.nox);
+    const rest = (r: typeof base) => JSON.stringify(r, (k, v) => (k === 'nox' ? undefined : v));
+    expect(rest(longer)).toBe(rest(base));
+  }, 60000);
 
   it('the driver comes before the EGR: no throttling into the smoke limit', () => {
     const base = simulate(hdi(2500, 0.8, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });

@@ -2416,7 +2416,7 @@ impl EngineSimulator {
         let mut flame = d.flame.take().unwrap();
         let tf = self.flame_temperature(&mut flame, tu, p);
         self.flame_peak = m::max(self.flame_peak, tf);
-        let keep = m::exp(-dt / dd::FLAME_RESIDENCE);
+        let keep = m::exp((-dt * d.mix) / dd::FLAME_MIXING);
         d.frozen_no += d.hot_no * (1.0 - keep);
         d.hot_no *= keep;
         d.hot = d.hot * keep + dn * sum(&flame.products);

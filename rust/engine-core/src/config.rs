@@ -485,7 +485,7 @@ pub mod diesel_data {
     pub const SWIRL_RATIO: f64 = 4.0;
     pub const MIXING: f64 = 3.0;
     pub const DISSIPATION: f64 = 0.3;
-    pub const FLAME_RESIDENCE: f64 = 0.12e-3;
+    pub const FLAME_MIXING: f64 = 0.263;
     pub const SOOT_FORMATION: f64 = 14.0;
     pub const SOOT_OXIDATION: f64 = 2000.0;
     pub const SOOT_FORMATION_ENERGY: f64 = 52335.0;

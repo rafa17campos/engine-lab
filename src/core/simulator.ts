@@ -1,4 +1,4 @@
-import { catalystLaw, co2Dissociation, filterLaw, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
+import { catalystLaw, co2Dissociation, filterLaw, flameKeep, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
 import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
@@ -2000,13 +2000,13 @@ export class EngineSimulator {
     d.maxRise = Math.max(d.maxRise, (p - d.pLast) / (b - a));
     d.pLast = p;
     // Thermal NO in the flame: products of the burned fuel at the stoichiometric adiabatic
-    // flame temperature, mixing away into the cooler gas with a residence time.
+    // flame temperature, mixing away into the cooler gas as fast as the spray mixes.
     const f = d.flame!;
     const s0 = d.ignitionState!;
     const Tu = Math.min(s0.T * Math.pow(p / s0.p, 0.26), T);
     const Tf = this.flameTemperature(f, Tu, p);
     this.flamePeak = Math.max(this.flamePeak, Tf);
-    const keep = Math.exp(-dt / D.flameResidence);
+    const keep = flameKeep(dt, d.mix);
     d.frozenNO += d.hotNO * (1 - keep);
     d.hotNO *= keep;
     d.hot = d.hot * keep + dn * sum(f.products);

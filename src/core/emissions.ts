@@ -11,6 +11,7 @@
  * - Pressure drop of catalyst monoliths and wall-flow particulate filters.
  */
 
+import { DIESEL_DATA } from './config';
 import { I_CO, I_CO2, I_O2, NS } from './thermo/species';
 
 const RU = 8.314462618;
@@ -79,6 +80,14 @@ export function dissociatedTemperature(x: ArrayLike<number>, T0: number, p: numb
     if (moved < 1e-10) break;
   }
   return T0 - K * d;
+}
+
+/**
+ * Share of a diesel flame's hot products still hot after dt seconds, the spray mixing at `mix` (1/s):
+ * the same turbulence that burns the fuel takes them into the cooler gas. With no mixing they stay hot.
+ */
+export function flameKeep(dt: number, mix: number): number {
+  return Math.exp((-dt * mix) / DIESEL_DATA.flameMixing);
 }
 
 /**
