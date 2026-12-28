@@ -229,7 +229,7 @@ export interface DieselResult {
   maxPressureRise: number;
   /** Fuel injected per cylinder per cycle, kg. */
   fuelPerStroke: number;
-  /** Rail pressure at this speed, Pa. */
+  /** Rail pressure at this speed and fuel, Pa. */
   railPressure: number;
   /** Peak adiabatic temperature of the stoichiometric flame, K. */
   flameTemperature: number;
