@@ -7,7 +7,7 @@
 //! point operations, so with the `js-math` feature both give the same numbers.
 
 use crate::config::{diesel_data as dd, turbo_data as td, *};
-use crate::ecu::{ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
+use crate::ecu::{diesel_boost_demand, ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
 use crate::jsmath as m;
 use crate::models::*;
 use crate::result::*;
@@ -1093,7 +1093,7 @@ impl EngineSimulator {
     fn boost_demand(&self) -> f64 {
         let pedal = self.config.operating.throttle;
         if self.diesel {
-            return m::min(m::max(pedal, 0.0), 1.0);
+            return diesel_boost_demand(pedal);
         }
         m::min(m::max((pedal - td::PEDAL_SPLIT) / (1.0 - td::PEDAL_SPLIT), 0.0), 1.0)
     }

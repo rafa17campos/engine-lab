@@ -8,7 +8,7 @@ import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
 import { createSimulator, simulate } from '../src/core/backend';
-import { EngineSimulator } from '../src/core/simulator';
+import { boostDemand, EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
   const e = cloneConfig(PRESETS.psa_dw10cted4);
@@ -116,6 +116,17 @@ describe('diesel (compression ignition)', () => {
     expect(egr.converged).toBe(true);
     expect(egr.torque).toBeGreaterThan(0.98 * base.torque);
   }, 240000);
+
+  it('the pedal asks for the boost by the curve measured on the N57; a petrol engine\'s as it did', () => {
+    const at = (pedal: number) => boostDemand(hdi(2000, pedal));
+    expect(at(1)).toBe(1);
+    expect(at(0)).toBe(0);
+    for (const [pedal, share] of [[0.15, 0.15], [0.3, 0.3], [0.4, 0.52], [0.5, 0.74], [0.62, 0.88], [0.75, 0.97]]) expect(at(pedal)).toBeCloseTo(share, 12);
+    const all = Array.from({ length: 101 }, (_, i) => at(i / 100));
+    all.forEach((v, i) => { if (i) expect(v).toBeGreaterThan(all[i - 1]); });
+    const petrol = (throttle: number) => boostDemand({ ...PRESETS.vw_14tsi, operating: { rpm: 2000, throttle } });
+    expect([petrol(0.5), petrol(0.75), petrol(1)]).toEqual([0, 0.5, 1]);
+  });
 
   it('does not ignite with petrol-engine compression', () => {
     const e = hdi(2000, 1, (c) => {

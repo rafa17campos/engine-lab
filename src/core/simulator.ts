@@ -1,11 +1,11 @@
 import { catalystLaw, co2Dissociation, filterLaw, flameKeep, FREEZE_T, hcExtraFraction, dissociatedTemperature, lightOff, M_CO, M_HC1, M_NO2, moleFractions, PorousLaw, porousMassFlow, twcWindow, viscosity, zeldovichRate } from './emissions';
-import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
+import { cloneConfig, CATALYST_VOLUME_RATIO, COMPRESSOR_CHOKE_FALL, COMPRESSOR_LINE_END, COMPRESSOR_LOW_FLOW_FALL, compressorOf, CompressorData, DEFAULT_DIESEL_INJECTION, DIESEL_BOOST_BY_PEDAL, DIESEL_DATA, RESTRICTOR_CD, RESTRICTOR_LOSS, RESTRICTOR_VOLUME_RATIO, TURBO_DATA, WALL_DATA, DIRECT_INJECTION_ANGLE, EngineConfig, FILTER_VOLUME_RATIO, FUEL_TEMPERATURE, InjectionType, PORT_AIR_SHARE, firingOffsets } from './config';
 import { cylinderBanks, hasBanks } from './layout';
 import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
 import { burnDuration, wiebe, wiebeAngle, wiebeRate } from './models/combustion';
 import { chenFlynnFmep } from './models/friction';
-import { EcuCommand, ecuCommand, KNOCK, KnockControl, railPressureAt } from './ecu';
+import { EcuCommand, ecuCommand, KNOCK, KnockControl, lookup1D, railPressureAt } from './ecu';
 import { adiabatic, HeatTransferModel, woschni } from './models/heatTransfer';
 import { ignitionDelayDegrees } from './models/ignition';
 import { autoignitionDelay } from './models/knock';
@@ -367,10 +367,10 @@ export interface SettleLog {
   knockRetard?: number[];
 }
 
-/** Share of the target boost the pedal asks for (0 in the first half of a petrol engine's pedal). */
+/** Share of the target boost the pedal asks for (0 in the first half of a petrol engine's pedal; a diesel's, by its own curve). */
 export function boostDemand(e: EngineConfig): number {
   const pedal = e.operating.throttle;
-  if (FUELS[e.fuel.id].compressionIgnition) return Math.min(Math.max(pedal, 0), 1);
+  if (FUELS[e.fuel.id].compressionIgnition) return lookup1D(DIESEL_BOOST_BY_PEDAL, pedal);
   return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
 }
 

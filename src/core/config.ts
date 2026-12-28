@@ -397,6 +397,18 @@ export const TURBO_DATA = {
   startTipSpeed: 15,
 };
 
+/**
+ * Share of the full-pedal boost (z) a diesel's pedal (x) asks for. From 0.3 up it is the boost of a BMW
+ * N57 against its fuel per stroke at 2000-4000 rpm (US EPA test data package, 2018:
+ * scripts/data/n57-epa-steady.json), read at the fuel each pedal asks for here: three quarters of the
+ * full boost at half pedal. Below 0.3 it goes with the pedal: the N57 holds more there, but in
+ * this engine model that only cost fuel.
+ */
+export const DIESEL_BOOST_BY_PEDAL = {
+  x: [0, 0.3, 0.5, 0.62, 0.75, 0.88, 1],
+  z: [0, 0.3, 0.74, 0.88, 0.97, 0.99, 1],
+};
+
 export type InjectionType = 'vapour' | 'port' | 'direct';
 
 /** Injection settings used when a diesel config does not give them. */

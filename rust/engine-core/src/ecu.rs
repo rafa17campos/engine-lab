@@ -1,7 +1,7 @@
 //! Engine control unit, the part that runs every cycle: map lookups and knock control.
 //! The default calibration (MBT map, presets' maps) stays in src/core/ecu.ts.
 
-use crate::config::{rail_share, EcuConfig, EngineConfig, Map1D, Map2D};
+use crate::config::{diesel_boost_by_pedal, rail_share, EcuConfig, EngineConfig, Map1D, Map2D};
 use crate::jsmath as m;
 
 fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
@@ -22,6 +22,13 @@ fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
 pub fn lookup1d(map: &Map1D, x: f64) -> f64 {
     let (i, j, f) = clamp_index(&map.x, x);
     map.z[i] + (map.z[j] - map.z[i]) * f
+}
+
+/// Share of the full-pedal boost a diesel's pedal asks for.
+pub fn diesel_boost_demand(pedal: f64) -> f64 {
+    let z = &diesel_boost_by_pedal::Z;
+    let (i, j, f) = clamp_index(&diesel_boost_by_pedal::X, pedal);
+    z[i] + (z[j] - z[i]) * f
 }
 
 /// Lowest rail pressure held, Pa, or the maximum if that is lower (an assumption, see ecu.ts).

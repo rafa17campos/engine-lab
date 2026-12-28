@@ -470,6 +470,12 @@ pub mod turbo_data {
     pub const START_TIP_SPEED: f64 = 15.0;
 }
 
+/// Share of the full-pedal boost a diesel's pedal asks for (DIESEL_BOOST_BY_PEDAL in config.ts).
+pub mod diesel_boost_by_pedal {
+    pub const X: [f64; 7] = [0.0, 0.3, 0.5, 0.62, 0.75, 0.88, 1.0];
+    pub const Z: [f64; 7] = [0.0, 0.3, 0.74, 0.88, 0.97, 0.99, 1.0];
+}
+
 pub mod diesel_data {
     pub const NOZZLE_AREA_PER_VOLUME: f64 = 1.9e-4;
     pub const NOZZLE_CD: f64 = 0.75;
