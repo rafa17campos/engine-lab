@@ -1,7 +1,7 @@
 import { PRESETS } from '../../core/engines/presets';
 import { originalEngine } from '../originalEngine';
 import { type Loaded, type OtherFuel, PARAMS, type SelectDef, type UiState } from '../params';
-import { openSaved } from '../savedEngine';
+import { openSaved, toSave } from '../savedEngine';
 import { SIMPLE_ENGINES } from './engines';
 import { EXPERIMENTS, experimentAfter } from './experiments';
 
@@ -343,7 +343,7 @@ function isUnread(x: unknown): boolean {
 const parsed = (text: string | null): unknown => { try { return JSON.parse(text ?? 'null'); } catch { return null; } };
 
 /** The notes as they are saved: what could not be read goes back to the list, where a version that can will find it. */
-export const written = ({ unread, ...state }: SimpleState): string => JSON.stringify({ ...state, own: [...state.own, ...unread] });
+export const written = ({ unread, ...state }: SimpleState): string => JSON.stringify({ ...state, own: [...state.own.map((o) => ({ ...o, engine: toSave(o.engine) })), ...unread] });
 
 /** What was saved of the simple mode. Entry by entry: one that cannot be read does not take the rest with it. */
 export function parseSimple(text: string | null): SimpleState {

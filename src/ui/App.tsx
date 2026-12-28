@@ -11,7 +11,7 @@ import { deg, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
-import { openSaved } from './savedEngine';
+import { openSaved, type Saved, toSave } from './savedEngine';
 import { forget, readStored, store } from './storage';
 import { changed, designed, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
@@ -61,7 +61,7 @@ const HP_PER_W = 1 / 735.5;
 const EXPORT_FORMAT = 'engine-sim.engine';
 
 function exportState({ mine: _, ...ui }: Loaded): void {
-  const body = JSON.stringify({ format: EXPORT_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...ui }, null, 2);
+  const body = JSON.stringify({ format: EXPORT_FORMAT, version: 1, exportedAt: new Date().toISOString(), ...toSave(ui) }, null, 2);
   const url = URL.createObjectURL(new Blob([body], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url;
@@ -72,7 +72,7 @@ function exportState({ mine: _, ...ui }: Loaded): void {
 
 /** An exported engine back into the app; fields added since it was saved take the preset's values. */
 function parseImport(text: string): UiState {
-  const s = JSON.parse(text) as Partial<UiState> & { format?: string };
+  const s = JSON.parse(text) as Partial<Saved> & { format?: string };
   const ui = s.format === EXPORT_FORMAT ? openSaved(s) : undefined;
   if (!ui) throw new Error('format');
   return ui;
@@ -82,8 +82,8 @@ function loadState(): UiState {
   try {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
-      const s = JSON.parse(raw) as UiState;
-      const ui = openSaved(s);
+      const { physics, ...s } = JSON.parse(raw) as Saved<Loaded>;
+      const ui = openSaved({ ...s, physics });
       if (ui) return { ...s, otherFuel: undefined, ...ui };
     }
   } catch { /* ignore */ }
@@ -143,7 +143,7 @@ export function App() {
   // starts moves them by up to 1 %.
   const fresh = simple.on && simple.experiment !== null;
   // Persist and re-simulate (debounced) on every change.
-  useEffect(() => { store(STORAGE, JSON.stringify(ui)); }, [ui]);
+  useEffect(() => { store(STORAGE, JSON.stringify(toSave(ui))); }, [ui]);
   // At rest while the simple mode drives: the engine on its screen waits as it was.
   const atWheel = simple.on ? simple.wheel : null, resting = atWheel !== null;
   const rested = useRef(false);

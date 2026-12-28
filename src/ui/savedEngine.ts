@@ -1,5 +1,6 @@
 import { EngineConfig } from '../core/config';
 import { defaultEgrMap, dropFuelMaps, EcuConfig, EGR_MAP_PEDALS } from '../core/ecu';
+import { MAP_PHYSICS } from '../core/engineMap';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import type { OtherFuel, UiState } from './params';
@@ -26,7 +27,6 @@ export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineCo
   if (saved.fuel && saved.fuel.airShare === undefined) delete out.fuel.airShare;
   if (saved.intake && saved.intake.filterDrop === undefined) delete out.intake.filterDrop;
   if (out.ecu && saved.ecu && saved.fuel && saved.fuel.id !== preset.fuel.id) dropFuelMaps(out.ecu, saved.ecu);
-  if (out.ecu) out.ecu = todaysEgr(out.fuel.id, out.ecu);
   return out;
 }
 
@@ -51,12 +51,19 @@ function isOtherFuel(o: OtherFuel | undefined): o is OtherFuel {
     && (o.ecu === undefined || isEcu(o.ecu));
 }
 
-/** A diesel's default EGR rates by pedal before MAP_PHYSICS 22, the same at every speed. */
+/** An engine as it is saved, in the browser or in a file, with the version of the model it was saved with. */
+export type Saved<T extends UiState = UiState> = T & { /** MAP_PHYSICS then; missing in what was saved before it was kept (up to 21). */ physics?: number };
+export const toSave = <T extends UiState>(ui: T): Saved<T> => ({ ...ui, physics: MAP_PHYSICS });
+
+/** The first version with a diesel's default EGR falling with speed. */
+const EGR_BY_SPEED = 22;
+/** A diesel's default EGR rates by pedal before that, the same at every speed. */
 const OLD_DIESEL_EGR = [0, 0.35, 0.2, 0.05, 0];
 
 /**
  * An ECU with a diesel's old default EGR map gets today's, on its own speeds: with the old one the DW10
- * misses injections at high speed and light pedal. A map that differs in anything is someone's own.
+ * misses injections at high speed and light pedal. A map that differs in anything is someone's own. Only
+ * for what was saved with a version before: since then, those values are there because someone put them.
  */
 function todaysEgr(fuelId: string, ecu: EcuConfig): EcuConfig {
   const m = ecu.egr;
@@ -69,11 +76,11 @@ function todaysEgr(fuelId: string, ecu: EcuConfig): EcuConfig {
  * An engine from a file or from the browser's storage; undefined if it is none. Fields added since it was
  * saved take the preset's values, and what it kept for the other fuel is left out if it is damaged.
  */
-export function openSaved(s: Partial<UiState>): UiState | undefined {
+export function openSaved(s: Partial<Saved>): UiState | undefined {
   if (!s.config || !s.presetId || !PRESETS[s.presetId]) return undefined;
-  const other = isOtherFuel(s.otherFuel) ? s.otherFuel : undefined;
+  const today = <T extends OtherFuel>(x: T): T => (x.ecu && !(s.physics! >= EGR_BY_SPEED) ? { ...x, ecu: todaysEgr(x.fuel.id, x.ecu) } : x);
   return {
-    presetId: s.presetId, config: mergeConfig(PRESETS[s.presetId], s.config), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
-    ...(other ? { otherFuel: other.ecu ? { ...other, ecu: todaysEgr(other.fuel.id, other.ecu) } : other } : {}),
+    presetId: s.presetId, config: today(mergeConfig(PRESETS[s.presetId], s.config)), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
+    ...(isOtherFuel(s.otherFuel) ? { otherFuel: today(s.otherFuel) } : {}),
   };
 }
