@@ -338,7 +338,7 @@ const en = {
     draft: 'Simulated: {{power}} kW and {{torque}} N·m at full pedal (asked for {{target}} kW).',
     result: 'The engine: {{count}} cylinders, {{litres}} L, {{power}} kW ({{hp}} CV) and {{torque}} N·m, revs to {{limit}} rpm (asked for {{target}} kW).',
     healthy: 'No problems at full pedal across the range.',
-    left: 'Notes it keeps, with no change that helps without making something else worse: {{list}}.',
+    left: 'Left: {{list}}. The design only tries changes for what would stop or break the engine.',
     use_: 'Use this engine',
     next: 'It loads in the app as a modified version of the preset its other settings come from (heat transfer, friction, knock model). The ECU maps are a starting calibration: the ECU tab can calibrate them for a goal.',
     why: {
@@ -1912,7 +1912,7 @@ const es: typeof en = {
     draft: 'Simulado: {{power}} kW y {{torque}} N·m a pedal a fondo (pediste {{target}} kW).',
     result: 'El motor: {{count}} cilindros, {{litres}} L, {{power}} kW ({{hp}} CV) y {{torque}} N·m, corta a {{limit}} rpm (pediste {{target}} kW).',
     healthy: 'Ningún problema a pedal a fondo en todo el rango.',
-    left: 'Avisos que mantiene, sin ningún cambio que ayude sin empeorar otra cosa: {{list}}.',
+    left: 'Queda: {{list}}. El diseño solo prueba cambios para lo que pararía o rompería el motor.',
     use_: 'Usar este motor',
     next: 'Se carga en la app como versión modificada del motor del que vienen el resto de ajustes (transmisión de calor, rozamiento, modelo de picado). Los mapas de la centralita son una calibración de partida: en la pestaña Centralita se pueden calibrar para un objetivo.',
     why: {

@@ -32,6 +32,23 @@ describe('repair assistant', () => {
     expect(hasProblems(assess(PRESETS.mazda_skyactiv_20, []))).toBe(false);
   });
 
+  it('counts the power lost once: after a step that costs some, one that only costs more is no repair', async () => {
+    const e = cloneConfig(PRESETS.vw_14tsi);
+    e.operating = { rpm: 2500, throttle: 0.5 };
+    const { result } = runPoint(e, { trace: false });
+    const point = (bar: number, power: number): Points => [{ rpm: 2500, result: { ...result, settling: undefined, converged: true, pMax: bar * 1e5, power: power * result.power } }];
+    // Peak pressure that breaks it, 100 points; then a warning, 10, and what the power costs, 2 a percent.
+    const start = point(300, 1), steps = [point(130, 0.9), point(130, 0.85)];
+    const scores = [start, ...steps].map((p) => assess(e, p, assess(e, start)).score);
+    [100, 10 + 20, 10 + 30].forEach((x, i) => expect(scores[i]).toBeCloseTo(x, 6));
+    let step = 0;
+    const out = await repair(e, async (configs) => { const p = steps[step++]; return configs.map(() => p); }, () => {}, 2, start);
+    // The second was tried, and is 10 points worse than what it had.
+    expect(step).toBe(2);
+    expect(out.steps.map((s) => s.after.score)).toEqual([scores[1]]);
+    expect([out.stuck, out.final.peakPower]).toEqual([true, 0.9 * result.power]);
+  }, 60000);
+
   it('prefers on a diesel a change that settles at every speed to one that seems to give more, if it helps at all', async () => {
     const at = (id: string, rpm: number, throttle: number) => {
       const e = cloneConfig(PRESETS[id]);
