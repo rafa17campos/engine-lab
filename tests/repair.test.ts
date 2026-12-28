@@ -46,6 +46,6 @@ describe('repair assistant', () => {
     };
     expect(await choice('psa_dw10cted4', 2000, 0.5)).toBe(1);
     // Petrol points can settle slowly for harmless reasons: only what they give counts.
-    expect(await choice('yamaha_sr500', 4000, 0.35)).toBe(0);
+    expect(await choice('vw_14tsi', 2500, 0.5)).toBe(0);
   }, 60000);
 });
