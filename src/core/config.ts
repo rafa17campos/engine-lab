@@ -405,7 +405,7 @@ export const DEFAULT_DIESEL_INJECTION = { injectionStart: 6, railPressure: 1600e
 /**
  * Rail pressure by engine speed (x) and fuel per stroke, mg per litre of displacement (y), as a share
  * of its maximum (diesel.railPressure): the two axes real ECUs index it on. What a BMW N57 holds over
- * its whole map, 207 steady points from 1000 to 4400 rpm and 1 to 22 bar of BMEP, 305 to 1800 bar (US
+ * its whole map, 207 steady points from 1000 to 4400 rpm and 1.1 to 24 bar of BMEP, 305 to 1800 bar (US
  * EPA test data package, 2018: scripts/data/n57-epa-steady.json, railBar over 1800). Its points of
  * each speed interpolated every 10 mg/L; readings within 5 bar of 1800 count as 1800, and the few
  * places that fell with speed or with fuel are levelled out (by 0.003 at most). Linear between, flat

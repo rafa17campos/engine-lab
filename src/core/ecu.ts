@@ -164,12 +164,12 @@ export function scavengingCams(e: EngineConfig, x: number[]): { intake: number[]
 }
 
 /**
- * How a diesel's EGR rate falls with speed, as a share of the low-speed one: a BMW N57 at 2 bar of
+ * How a diesel's EGR rate falls with speed, as a share of the low-speed one: a BMW N57 at 2.3 bar of
  * BMEP, from 35 % at 1000 rpm to 26 at 2000, 13 at 2500, 8 at 3000, 5 at 3500 and none from 4250 (US
  * EPA test data package, 2018, scripts/data/n57-epa-steady.json). The rate was not measured: it is
  * estimated from the air flow, as what the air falls short of filling the cylinders as it does with
  * the EGR valve shut at that speed, good to a few points of EGR. Above 2000 rpm it falls much alike
- * from 2 to 10 bar; below, the rate at 8-10 bar rises with speed instead of falling. One engine, for
+ * from 2.3 to 11 bar; below, the rate at 9-11 bar rises with speed instead of falling. One engine, for
  * the US market of 2015 (it has a NOx trap and SCR as well).
  */
 const DIESEL_EGR_SPEED: Map1D = {

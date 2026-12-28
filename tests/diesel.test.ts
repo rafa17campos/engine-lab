@@ -131,11 +131,20 @@ describe('diesel (compression ignition)', () => {
 
   const file = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../scripts/data/${name}.json`, import.meta.url))));
   /** The N57's bench points: at full load, and over the whole map. */
-  const bench = () => file('n57-epa-fullload').points as { rpm: number; railBar: number; fuelKgH: number }[];
-  const steady = () => file('n57-epa-steady').points as { rpm: number; bmepBar: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
+  const bench = () => file('n57-epa-fullload').points as { rpm: number; torque: number; railBar: number; fuelKgH: number }[];
+  const steady = () => file('n57-epa-steady').points as { rpm: number; torque: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
   const N57_LITRES = 2.993;
   /** Its fuel per stroke, kg per m³ of displacement (the same number as g per litre). */
   const fuelOf = (p: { rpm: number; fuelKgH: number }) => (p.fuelKgH * 1000) / ((p.rpm / 2) * 60) / N57_LITRES;
+
+  it('the two files of the N57 agree on the torque where they hold the same points', () => {
+    const points = steady();
+    for (const p of bench()) {
+      const same = points.filter((q) => Math.abs(q.rpm - p.rpm) <= 2 && q.fuelKgH === p.fuelKgH);
+      expect(same.length, `${p.rpm} rpm`).toBe(1);
+      expect(Math.abs(same[0].torque - p.torque), `${p.rpm} rpm`).toBeLessThan(0.051);
+    }
+  });
 
   it('the rail pressure follows engine speed and fuel, worked by hand', () => {
     const bar = (rpm: number, mgPerLitre: number) => railPressureAt(1800e5, rpm, mgPerLitre / 1000) / 1e5;
@@ -170,7 +179,7 @@ describe('diesel (compression ignition)', () => {
     expect(points.length).toBe(207);
     // From 20 mg/L up, what the table covers. Under it (near idle load) the real one falls and rises
     // again within 45 bar.
-    for (const p of points) expect(Math.abs(at(p) - p.railBar), `${p.rpm} rpm, ${p.bmepBar} bar`).toBeLessThan(fuelOf(p) >= 0.02 ? Math.max(0.055 * p.railBar, 20) : 45);
+    for (const p of points) expect(Math.abs(at(p) - p.railBar), `${p.rpm} rpm, ${p.torque} N·m`).toBeLessThan(fuelOf(p) >= 0.02 ? Math.max(0.055 * p.railBar, 20) : 45);
     const off = points.map((p) => at(p) / p.railBar - 1);
     expect(Math.sqrt(off.reduce((a, b) => a + b * b, 0) / off.length)).toBeLessThan(0.02);
     const full = bench();
@@ -239,7 +248,7 @@ describe('diesel (compression ignition)', () => {
     // Air measured over what would fill the cylinders at the intake's pressure and temperature, against
     // the same with the EGR valve shut at that speed.
     const filling = (p: ReturnType<typeof steady>[number]) => p.airKgH / (((p.intakeBarA * 1e5 * N57_LITRES * 1e-3) / (287 * (p.intakeC + 273.15))) * p.rpm * 30);
-    const points = steady(), light = points.filter((p) => Math.abs(p.bmepBar - 2) < 0.3);
+    const points = steady(), light = points.filter((p) => Math.abs(p.torque - 55) < 5); // 2.3 bar of BMEP
     expect(light.length).toBe(15);
     for (const p of light) {
       const shut = points.filter((o) => Math.abs(o.rpm - p.rpm) < 20 && o.egrValvePct < 0.5).map(filling);
