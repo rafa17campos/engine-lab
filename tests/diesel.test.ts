@@ -67,7 +67,7 @@ describe('diesel (compression ignition)', () => {
     // 2000 rpm, light load: the turbo leaves the exhaust no higher than the intake, so the ECU
     // closes the intake throttle until the gas flows; the torque asked for stays.
     const base = simulate(hdi(2000, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
-    const egr = simulate(hdi(2000, 0.3, (e) => { e.ecu!.egr = { x: [2000], y: [1], z: [[0.275]] }; }), { trace: false });
+    const egr = simulate(hdi(2000, 0.3), { trace: false });
     expect(egr.converged).toBe(true);
     expect(base.ecu!.egrThrottle ?? 0).toBe(0);
     expect(egr.ecu!.egrThrottle!).toBeGreaterThan(0.3);
