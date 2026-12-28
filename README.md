@@ -102,9 +102,10 @@ tools used in industry before 1D gas dynamics):
   warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then): at full pedal the limiter
   sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
-  nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at its
-  maximum from 3500 rpm and lower below (39 % at 1000 rpm, 52 % at 1500, 66 % at 2000), as
-  measured on a BMW N57 at full load. Ignition when the
+  nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
+  share of its maximum that a BMW N57 holds at that speed and fuel per litre of displacement: at
+  full load 39 % at 1000 rpm, 66 % at 2000 and all of it from 3500; with little fuel, 17 % at 1000
+  and 41 % at 4400. Ignition when the
   Livengood-Wu integral of the Hardenberg-Hase delay (cetane, p, T; the pressure and temperature
   terms added in the exponent, see the limitations) reaches 1. Watson's
   share of the fuel injected during the delay burns as a premixed spike; the rest burns
@@ -219,7 +220,8 @@ tools used in industry before 1D gas dynamics):
   with the valve on a map alone, the rate swung with the pressure across it, from 10 to
   32 % at the same opening when the turbine changed. The default asks for none at idle and
   at full pedal (a target of none shuts the valve), 35 / 20 / 5 % at 10 / 50 / 80 % pedal on
-  a diesel and 10-15 % at part load on a petrol engine. With cam phasers (`vvt`: how
+  a diesel at low speed, falling with it as on the N57 below (three quarters of that at 2000 rpm, a
+  fifth at 3000, none from 4250), and 10-15 % at part load on a petrol engine. With cam phasers (`vvt`: how
   far the intake cam can advance and the exhaust cam retard from the cam card), two cam
   maps over rpm × pedal set where they sit; each cylinder takes a new position
   mid-expansion (90° after firing TDC, both valves shut), so no valve event is skipped.
@@ -541,9 +543,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
   spray model for every chamber, no wall wetting. The NO residence time and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
-- Rail pressure follows engine speed only, on one engine's full-load figures (BMW N57, US EPA
-  test data) as a share of the maximum set. Load does not count: at part load real engines run
-  lower, so there the model sprays and burns faster than they do.
+- Rail pressure over speed and fuel, and how the default EGR rate of a diesel falls with speed, are
+  those of one engine (BMW N57 for the US market, 2015, US EPA test data). The rail is a share of the maximum set,
+  by fuel per litre, so an engine that makes less torque per litre than that one does not reach the
+  maximum at full load at some speeds. Its EGR rate was not measured: it is estimated from the air
+  the engine takes, good to a few points; the rates at low speed are typical ones, not that engine's.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
@@ -709,6 +713,7 @@ Where the fuel energy goes at full load at the published power peak (99 kPa, 25 
 The US EPA published a full bench test of a BMW N57 (3.0 L six, 190 kW, single
 variable-geometry turbo; the same cylinder size as the DW10): torque, fuel and air flow,
 pressures and temperatures around the turbo and the exhaust line, and the heat release.
+Its full-load line and its 207 steady points over speed and load are in `scripts/data`.
 `npx tsx scripts/compare-n57.ts [rpm,…]` builds that engine (bore, stroke, compression
 ratio, valves and timing as BMW publishes them), imposes the measured boost, λ, rail
 pressure and charge temperature at each full-load speed, times the injection for the
