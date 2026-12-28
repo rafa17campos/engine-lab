@@ -361,14 +361,13 @@ export async function repair(
     const tries = candidates(config, current, w);
     if (!tries.length) return { steps, final: current, config, stuck: true };
     const results = await evaluate(tries.map((c) => c.config));
-    // Power lost counts against the engine as it came, not the last step.
+    // Power lost counts against the engine as it came, not the last step: every score has it in, the current one too.
     // The last cycle of a diesel that does not settle can show more power than it has: those that settle at
     // every speed go first, and one that does not is taken only if none of them improves the engine.
     const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w) }));
     const settles = (a: Assessment) => Number(!a.unsettled.length);
     scored.sort((x, y) => settles(y.a) - settles(x.a) || x.a.score - y.a.score);
-    const baseline = current.score + POWER_COST * Math.max(0, (100 * (original.peakPower - current.peakPower)) / (original.peakPower || 1));
-    const best = scored.find((s) => s.a.score < baseline - 1e-9);
+    const best = scored.find((s) => s.a.score < current.score - 1e-9);
     if (!best) return { steps, final: current, config, stuck: true };
     const step: RepairStep = {
       remedy: best.c.remedy, values: best.c.values, targets: remedyTargets(best.c.remedy, current),
