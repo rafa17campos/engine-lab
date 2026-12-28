@@ -278,7 +278,8 @@ tools used in industry before 1D gas dynamics):
   new value keeps a margin from those limits (exhaust 15 °C, tip 10 m/s, peak pressure,
   BMEP and the diesel smoke lambda 2 %), since blending the cells into maps moves each a little; the value the map
   already has needs only the limits themselves, except the boost. A value changes only
-  if it gains more than 0.3 %. The petrol part-pedal cells' charges set the lambda and
+  if it gains more than 0.3 %. A diesel's value whose run does not settle is left out: it can be missing
+  injections and burning their fuel a cycle later, which passes for torque. The petrol part-pedal cells' charges set the lambda and
   spark map rows (interpolated, held flat beyond; on a turbo the full-pedal cell's later spark
   already holds in the rows between the next cell's charge and its own, which is what lets it
   spool); the full-pedal cells' mixture goes to

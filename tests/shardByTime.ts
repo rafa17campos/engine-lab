@@ -21,6 +21,7 @@ const SECONDS: Record<string, number> = {
   'emissions.test.ts': 60,
   'cycle.test.ts': 50,
   'calibrationHolds.test.ts': 40,
+  'calibrationSettles.test.ts': 40,
   'runnerWaves.test.ts': 40,
   'waveLab.test.ts': 40,
   'balance.test.ts': 30,

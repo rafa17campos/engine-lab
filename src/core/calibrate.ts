@@ -39,6 +39,8 @@ import type { CycleResult, WarmStart } from './simulator';
  * The engine's maps do not depend on them (those go by MAP_PHYSICS).
  * 2: stage 1 takes the compressor up to its maker's maximum speed (was 5 m/s under); a diesel's
  *    full-pedal cell starts from the injection start its boost was chosen with.
+ * Leaving out the diesel candidates that do not settle (`settles`) needed no bump: it cannot change
+ * a petrol calibration, and it came with the diesel's MAP_PHYSICS 22, which is in the name too.
  */
 export const CALIBRATION_RULES = 2;
 
@@ -219,14 +221,23 @@ function runner(from?: WarmStart) {
  */
 export const holds = (now: number, best: number) => Number.isFinite(now) && best - now <= CALIBRATION.worthIt * Math.abs(now);
 
+/**
+ * Whether a candidate can be chosen by what it gave. A diesel that does not settle can be missing
+ * injections: one cycle does not light and the next burns the fuel of both, and the last one counted
+ * for more torque than any that runs well (the DW10 at 4500 rpm and no pedal, with 30 % EGR: 37 N·m
+ * against 26). Petrol engines are not held to it: some points settle slowly without anything wrong
+ * (the Formula 1 ones at low speed).
+ */
+const settles = (e: EngineConfig, r: CycleResult) => r.converged || !isDieselConfig(e);
+
 /** What a search keeps to. `onLimit`: called when a limit rules out a better candidate. */
-interface Search {
+export interface Search {
   limits: Limits;
   onLimit?: () => void;
 }
 
 /** Pick the candidate the goal wants among those within the limits; else the one closest to them (the safest). */
-type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
+export type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
 /**
  * `current`: the candidate with the value the map has now. It stays unless another beats it
  * by more than `CALIBRATION.worthIt` (a change has to pay for itself, not be noise). A new
@@ -234,8 +245,12 @@ type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
  * an earlier step (the boost) already went up to the margin, and a run that lands a hair past
  * it must not hand the cell to a much worse value that clears it. The boost itself, which
  * sets how hard the cells work, keeps the margin for every value (`strict`).
+ * What does not settle is left out first, the current value too, unless nothing settles. That is
+ * no limit holding back a better value, so it does not call `onLimit`.
  */
-function pick<T>({ limits, onLimit }: Search, cands: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
+export function pick<T>({ limits, onLimit }: Search, all: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
+  const settled = all.filter((c) => settles(c.e, c.r));
+  const cands = settled.length ? settled : all;
   const ok = cands.filter((c) => withinLimits(c.e, c.r, strict || c !== current, limits));
   if (!ok.length) {
     onLimit?.();
@@ -297,13 +312,14 @@ function searchBoost(e: EngineConfig, rpm: number, goal: CalibrationGoal): Boost
   };
   const cands = values.map(tryBoost);
   let best = pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, current), true);
-  // Held back by a limit one step up: halve the gap to it, keeping what stays within.
+  // Held back one step up, by a limit or because it does not settle: halve the gap to it, keeping what fits.
+  const fits = (c: Cand<number>) => settles(c.e, c.r) && withinLimits(c.e, c.r, true, limits);
   const up = cands.filter((c) => c.value > best.value).sort((a, b) => a.value - b.value)[0];
-  if (up && withinLimits(best.e, best.r, true, limits) && !withinLimits(up.e, up.r, true, limits)) {
+  if (up && fits(best) && !fits(up)) {
     let lo = best, hi = up.value;
     for (let k = 0; k < CALIBRATION.boostRefine; k++) {
       const mid = tryBoost(Math.round((lo.value + hi) / 2 / 1000) * 1000);
-      if (withinLimits(mid.e, mid.r, true, limits)) lo = mid;
+      if (fits(mid)) lo = mid;
       else hi = mid.value;
     }
     if (lo !== best && lo.r.torque > best.r.torque) best = lo;
@@ -581,6 +597,8 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   // With the EGR chosen (it moves the charge), the timing once more around the one found.
   best = timing(breathing.base, best.value);
   const after = inFull(best.e);
+  // Settled in quick but not in full: the cell is searched again in full.
+  if (runsQuick() && !settles(best.e, after)) search.onLimit?.();
   return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
 }
 
