@@ -107,11 +107,12 @@ describe('quick mode', () => {
   it('without its EGR an engine keeps nothing of what the EGR loop held', () => {
     const e = at('psa_dw10cted4', 2500, (c) => {
       c.operating.throttle = 0.35;
-      c.ecu!.egr = { x: [2500], y: [1], z: [[0.25]] };
+      c.ecu!.egr = { x: [2500], y: [1], z: [[0.15]] };
     });
     const before = quick(e);
-    // The loop had the intake throttle almost shut to draw the gas in.
+    // The loop had the vanes held closed and the intake throttle well shut to draw the gas in.
     expect(before.state.ecu!.egrThrottle).toBeGreaterThan(1);
+    expect(before.state.ecu!.egrVanes!.cap).toBeLessThan(1);
     const from = handOn(before.result, before.state);
     const shut = cloneConfig(e), noMap = cloneConfig(e);
     shut.egr!.opening = 0;
@@ -119,6 +120,7 @@ describe('quick mode', () => {
     for (const c of [shut, noMap]) {
       const r = quick(c, from);
       expect(r.state.ecu!.egrThrottle).toBe(0);
+      expect(r.state.ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0 });
       expect(r.state.ecu!.egrValve).toBe(1);
       expect(Math.abs(r.result.torque / full(c).torque - 1)).toBeLessThan(0.03);
     }

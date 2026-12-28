@@ -319,6 +319,19 @@ pub struct WarmEcu {
     pub egr_valve: Option<f64>,
     #[serde(default, deserialize_with = "de_opt_f64")]
     pub egr_throttle: Option<f64>,
+    #[serde(default)]
+    pub egr_vanes: Option<WarmEgrVanes>,
+}
+
+/// What the EGR loop of a diesel with variable geometry holds (EgrVanes in simulator.rs).
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct WarmEgrVanes {
+    #[serde(deserialize_with = "de_f64")]
+    pub cap: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub hope: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub asked: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

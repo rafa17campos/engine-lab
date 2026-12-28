@@ -296,9 +296,86 @@ const LOOSE_TOLERANCE = 5;
  * valve shut for want of pressure, it closes, its area falling as e^-u with u up by
  * `throttle` per unit of rate missing each cycle (less while it hunts), to `throttleMax` at
  * most (3 % of the area);
- * with the rate over the target it opens again before the valve closes.
+ * with the rate over the target it opens again before the valve closes. With the valve shut it
+ * is only worth it if the intake can come down enough to open it before the air runs out at the
+ * smoke limit; if not, the throttle lets go, and starts again only with `start` of the target
+ * to spare. That is a diesel without variable geometry; one with it has EGR_VANES.
  */
-const EGR_CONTROL = { share: 0.5, minSlope: 0.1, reopen: 1.03, throttle: 4, throttleMax: 3.5 };
+const EGR_CONTROL = { share: 0.5, minSlope: 0.1, reopen: 1.03, throttle: 4, throttleMax: 3.5, start: 0.25 };
+
+/** The turbine actuator's position fully open, vanes and then wastegate: a cap there caps nothing. */
+const VGT_FULLY_OPEN = 2;
+
+/**
+ * The EGR loop of a diesel with variable geometry: the valve, then the vanes, then the intake
+ * throttle, let go in the reverse order. The vanes are what holds the exhaust above the intake in
+ * such engines: over the part load of a BMW N57 (US EPA test data package, 2018, 207 steady points)
+ * the exhaust manifold is 0.2 to 0.35 bar above the intake's, with EGR up to 20 bar of BMEP, the
+ * vanes 65 to 90 % closed and the intake throttle open. Closing them raises the boost too, so the
+ * loop may take it over what the pedal asks for, up to `margin`, and never over the full-pedal
+ * map; the throttle comes in when that is spent, and only to spend the extra boost.
+ *
+ * The numbers are the loop's own, no engine's (the margin is about that pressure difference): from
+ * trying it on the DW10 at 1500 to 3050 rpm and 0.35 to 0.85 pedal, for the EGR it gets and for it to settle.
+ */
+const EGR_VANES = {
+  /** Boost over the pedal's, Pa: none for a target of `marginFrom` or less, all of it `marginOver` above that. */
+  margin: 0.3e5,
+  marginFrom: 0.03,
+  marginOver: 0.05,
+  /** With less than this to gain, Pa, the vanes and the throttle are left to the boost. */
+  worthwhile: 1e3,
+  /**
+   * Share of the error the valve takes out each cycle (EGR_CONTROL.share is the other engines'): the
+   * boost control moves the vanes meanwhile, and at 0.25 and 0.5 the two chased each other (1750 rpm,
+   * 0.56 pedal), the slower the more. Under 1, since the spare air answers the valve more than the rate does.
+   */
+  valve: 0.75,
+  /** The valve is kept this far open while the loop tries, so that there is a flow to measure. */
+  crack: 0.02,
+  /** Valve opening from which the vanes help, and under which they and the throttle let go. */
+  wide: 0.95,
+  ample: 0.8,
+  /** EGR rate missing from which they help, and the target under which it is counted against this one. */
+  short: 0.01,
+  leastTarget: 0.1,
+  /** Spare air at the smoke limit (relative) under which the vanes close more slowly. */
+  spare: 0.1,
+  /** Pressure over which the vanes slow down before the ceiling and the throttle before the boost target, Pa. */
+  band: 1e4,
+  /** Vanes, per cycle: the most they close; what they open when let go; and what they open per Pa of boost over the ceiling, up to `close`. */
+  close: 0.1,
+  open: 0.03,
+  openPerPa: 1e-5,
+  /** The cap is taken away once the boost control holds the vanes this much under it. */
+  clear: 0.1,
+  /** Vanes with nothing left to close. */
+  shut: 0.02,
+  /** Throttle (the u of EGR_CONTROL): most it moves in a cycle after the extra boost, and what it opens in one. */
+  throttle: 0.5,
+  throttleOpen: 0.1,
+  /** Extra boost with which there is none left to spend in the throttle, Pa. */
+  level: 3e3,
+  /** Cycles in a row with everything spent and less than this share of the target before it gives up. */
+  patience: 15,
+  little: 0.5,
+  /** Share of the margin it gives back each cycle then, and how far the target has to move for it to try again. */
+  giveUp: 0.1,
+  retry: 0.02,
+};
+
+/** What the EGR loop of a diesel with variable geometry holds between cycles (see EGR_VANES). */
+interface EgrVanes {
+  /** The most the boost control may open the vanes (0 closed, 1 open, up to 2 the wastegate too). */
+  cap: number;
+  /** Share of the boost margin it still uses: 1 trying, 0 given up. */
+  hope: number;
+  /** The EGR target it is trying, or gave up, at. */
+  asked: number;
+  /** Cycles in a row with everything spent and little EGR for it. */
+  spent: number;
+}
+const idleEgrVanes = (): EgrVanes => ({ cap: VGT_FULLY_OPEN, hope: 1, asked: 0, spent: 0 });
 
 /** Cycles `run` allows by default before giving up on a steady state (as the Rust core). */
 /** A run still settling steadily may go on past its cycle limit, up to this many times it. */
@@ -381,8 +458,8 @@ export interface WarmStart {
   temperatures: number[];
   /** Turbocharger state: compressor pressure ratio and wastegate opening. */
   turbo?: { omega: number; actuator: number; integral: number; flow: number };
-  /** ECU: knock retard, measured charge and EGR valve position, so a nearby point starts from them. */
-  ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number };
+  /** ECU: knock retard, measured charge and what the EGR loop holds, so a nearby point starts from them. */
+  ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number; egrVanes?: { cap: number; hope: number; asked: number } };
   /** Wall temperature, K (where the heat balance sets it). */
   wallT?: number;
 }
@@ -967,6 +1044,15 @@ export class EngineSimulator {
       // would depend on the one before it.
       if (ws?.ecu?.egrValve !== undefined && (ws.ecu.egrValve > 0 || options.transient)) this.egrShare = ws.ecu.egrValve;
       if (ws?.ecu?.egrThrottle !== undefined) this.egrThrottle = ws.ecu.egrThrottle;
+      if (this.diesel && this.turboState?.vgt) {
+        this.egrVanes = idleEgrVanes();
+        const held = ws?.ecu?.egrVanes;
+        if (held) {
+          this.egrVanes.cap = held.cap;
+          // As with the shut valve: a steady run tries again where the one before it gave up.
+          if (options.transient) { this.egrVanes.hope = held.hope; this.egrVanes.asked = held.asked; }
+        }
+      }
       // The first cycle already runs on the ECU's settings (boost target and cams included).
       this.applyEcu();
       this.camIn.fill(this.camInCmd);
@@ -1097,7 +1183,8 @@ export class EngineSimulator {
    * Turbocharger shaft after each integration step: the turbine work of the step speeds it
    * up, the compressor work and the bearing friction slow it down (kinetic energy balance
    * of the rotor). Then the
-   * boost controller moves the wastegate or the vanes, and the new speed sets the boost.
+   * boost controller moves the wastegate or the vanes, and the new speed sets the boost. A diesel's
+   * EGR loop may hold the vanes more closed than the boost needs: the more closed of the two wins.
    */
   private turboStep(dt: number) {
     const ts = this.turboState!;
@@ -1121,6 +1208,12 @@ export class EngineSimulator {
       const err = (f.p - ts.targetP) / ts.targetP;
       ts.integral = Math.min(Math.max(ts.integral + (err * dt) / TURBO_DATA.controlTime, 0), top);
       ts.actuator = Math.min(Math.max(ts.integral + TURBO_DATA.controlGain * err, 0), top);
+    }
+    const cap = this.egrVanes?.cap;
+    if (cap !== undefined && ts.actuator > cap) {
+      ts.actuator = cap;
+      // The integral stays with it, not to wind up against the boost it cannot take off.
+      ts.integral = Math.min(ts.integral, cap);
     }
     this.applyBoost();
   }
@@ -1193,7 +1286,10 @@ export class EngineSimulator {
       gas: Array.from(this.y.subarray(0, this.accBase)),
       temperatures: Array.from(this.T),
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
-      ecu: this.ecu ? { retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare, egrThrottle: this.egrThrottle } : undefined,
+      ecu: this.ecu ? {
+        retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare, egrThrottle: this.egrThrottle,
+        egrVanes: this.egrVanes && { cap: this.egrVanes.cap, hope: this.egrVanes.hope, asked: this.egrVanes.asked },
+      } : undefined,
       wallT: this.config.heatTransfer.conductance ? this.wallT : undefined,
     };
   }
@@ -1290,6 +1386,7 @@ export class EngineSimulator {
     // no map there is no loop: what a warm start's loop held is let go.
     if (cmd.egr === undefined) { this.egrShare = 1; this.egrThrottle = 0; }
     else if (cmd.egr <= 0) { this.egrShare = 0; this.egrThrottle = 0; }
+    if (this.egrVanes && !(cmd.egr! > 0)) this.egrVanes = idleEgrVanes();
     if (cmd.camIntake !== undefined) this.camInCmd = cmd.camIntake;
     if (cmd.camExhaust !== undefined) this.camExCmd = cmd.camExhaust;
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };
@@ -1308,6 +1405,8 @@ export class EngineSimulator {
   private egrThrottle = 0;
   private egrThrottleGain = EGR_CONTROL.throttle;
   private egrThrottleLast = 0;
+  /** A diesel with variable geometry and the ECU on: what its EGR loop does with the vanes. */
+  private egrVanes?: EgrVanes;
   /** Cam phasers (deg of crank): intake advance and exhaust retard from the cam card, per cylinder, and as the ECU asks. */
   private camIn: number[] = [];
   private camEx: number[] = [];
@@ -1328,41 +1427,122 @@ export class EngineSimulator {
       const rate = egrMass / Math.max(air + Math.max(egrMass, 0), 1e-12);
       // A diesel's driver comes first: EGR takes no more air than the fuel asked for leaves
       // spare at the smoke limit (as production ECUs do with an air-mass target), so the error
-      // the loop works on is the smaller of the rate missing and that spare air (negative
+      // the valve works on is the smaller of the rate missing and that spare air (negative
       // when the limiter is already cutting fuel).
       const spare = this.diesel ? (air * this.fuelPerAir) / Math.max(this.dieselRequest, 1e-12) - 1 : Infinity;
-      const err = Math.min(target - rate, spare);
-      const throttle = (x: number) => {
-        if (!this.diesel) return;
-        // Each change of direction halves the step, each step the same way grows it back: near
-        // shut the air goes with the throttle's area, and a fixed step hunted around the target.
-        this.egrThrottleGain = x * this.egrThrottleLast < 0 ? Math.max(this.egrThrottleGain / 2, EGR_CONTROL.throttle / 32) : Math.min(this.egrThrottleGain * 1.25, EGR_CONTROL.throttle);
-        this.egrThrottleLast = x;
-        this.egrThrottle = Math.min(Math.max(this.egrThrottle + this.egrThrottleGain * x, 0), EGR_CONTROL.throttleMax);
-      };
-      if (this.egrShare > 0 && rate <= 0) {
-        // The boost blows back through the valve: shut, and throttle the intake.
-        this.egrShare = 0;
-        throttle(Math.min(target, spare));
-      } else if (this.egrShare > 0 || this.meanSum.exhaustP >= EGR_CONTROL.reopen * this.meanSum.intakeP) {
-        if (this.egrThrottle > 0 && err < 0) {
-          // Too much with the intake throttled: the throttle lets go first.
-          throttle(err);
-        } else {
-          if (this.egrShare >= 1 && err > 0) throttle(err);
-          const slope = Math.max(this.egrShare > 0 ? rate / this.egrShare : 0, EGR_CONTROL.minSlope);
-          this.egrShare = Math.min(Math.max(this.egrShare + (EGR_CONTROL.share * err) / slope, 0), 1);
-        }
-      } else {
-        // Valve shut and nothing to push the gas: throttle until there is.
-        throttle(Math.min(target, spare));
-      }
+      if (this.egrVanes) this.egrByVanes(this.egrVanes, target, rate, spare);
+      else this.egrByThrottle(target, rate, spare);
     }
     const e = this.config;
     const rhoAir = e.ambient.pressure / ((R_UNIVERSAL * this.gas.moles(this.gas.freshCharge(0))) * e.ambient.temperature);
     this.ecu.charge = air / (rhoAir * this.geom.displaced * e.cylinders.count);
     if (!listenForKnock || this.diesel || !e.ecu?.knockControl) return;
     this.ecu.knock.update(this.knockedLastCycle());
+  }
+
+  /** The EGR loop of every engine but the diesels with variable geometry (see EGR_CONTROL): the valve, and a diesel's intake throttle. */
+  private egrByThrottle(target: number, rate: number, spare: number) {
+    const err = Math.min(target - rate, spare);
+    if (this.egrShare > 0 && rate <= 0) {
+      // The boost blows back through the valve: shut, and throttle the intake.
+      this.egrShare = 0;
+      this.throttleToOpenEgr(target, spare);
+    } else if (this.egrShare > 0 || this.exhaustPushesEgr()) {
+      if (this.egrThrottle > 0 && err < 0) {
+        // Too much with the intake throttled: the throttle lets go first.
+        this.moveEgrThrottle(err);
+      } else {
+        if (this.egrShare >= 1 && err > 0) this.moveEgrThrottle(err);
+        this.moveEgrValve(err, rate, EGR_CONTROL.share, 0);
+      }
+    } else {
+      // Valve shut and nothing to push the gas: throttle until there is.
+      this.throttleToOpenEgr(target, spare);
+    }
+  }
+
+  /** Whether the exhaust sits far enough above the intake to open a shut EGR valve. */
+  private exhaustPushesEgr(): boolean {
+    return this.meanSum.exhaustP >= EGR_CONTROL.reopen * this.meanSum.intakeP;
+  }
+
+  /** Moves the EGR valve to take out `gain` of the error, through its own response (see EGR_CONTROL). */
+  private moveEgrValve(err: number, rate: number, gain: number, least: number) {
+    const slope = Math.max(this.egrShare > 0 ? rate / this.egrShare : 0, EGR_CONTROL.minSlope);
+    this.egrShare = Math.min(Math.max(this.egrShare + (gain * err) / slope, least), 1);
+  }
+
+  /** Closes a diesel's intake throttle by the rate missing `x` (opens it if negative). */
+  private moveEgrThrottle(x: number) {
+    if (!this.diesel) return;
+    // Each change of direction halves the step, each step the same way grows it back: near
+    // shut the air goes with the throttle's area, and a fixed step hunted around the target.
+    this.egrThrottleGain = x * this.egrThrottleLast < 0 ? Math.max(this.egrThrottleGain / 2, EGR_CONTROL.throttle / 32) : Math.min(this.egrThrottleGain * 1.25, EGR_CONTROL.throttle);
+    this.egrThrottleLast = x;
+    this.egrThrottle = Math.min(Math.max(this.egrThrottle + this.egrThrottleGain * x, 0), EGR_CONTROL.throttleMax);
+  }
+
+  /**
+   * With the valve shut, throttles the intake until the exhaust can push the gas, if it ever can: the
+   * intake pressure comes down with the air, which may fall by the spare share at most. Where that is
+   * not enough the throttle lets go, or it would strangle the engine at its smoke limit for no EGR.
+   */
+  private throttleToOpenEgr(target: number, spare: number) {
+    const room = ((1 + spare) * this.meanSum.exhaustP) / (EGR_CONTROL.reopen * this.meanSum.intakeP) - 1;
+    const enough = this.egrThrottle > 0 ? 0 : EGR_CONTROL.start * target;
+    this.moveEgrThrottle(room > enough ? Math.min(target, room) : -1);
+  }
+
+  /** The EGR loop of a diesel with variable geometry, once a cycle (see EGR_VANES). */
+  private egrByVanes(v: EgrVanes, target: number, rate: number, spare: number) {
+    const ts = this.turboState!, K = EGR_VANES;
+    if (Math.abs(target - v.asked) > K.retry) { v.hope = 1; v.spent = 0; v.asked = target; }
+    const margin = K.margin * Math.min(Math.max((target - K.marginFrom) / K.marginOver, 0), 1) * v.hope;
+    // The turbo's boost is the full-pedal map's at this speed (see applyEcu).
+    const ceiling = Math.min(ts.targetP + margin, this.config.ambient.pressure + this.config.turbo!.boost);
+    const trying = ceiling - ts.targetP > K.worthwhile;
+    const boost = this.nodes[this.inletNode].fixed!.p;
+    const extra = this.meanSum.intakeP / 720 - ts.targetP;
+    const room = Math.min(Math.max((ceiling - boost) / K.band, 0), 1);
+    const missing = target - rate;
+    const effort = missing / Math.max(target, K.leastTarget);
+    const wide = this.egrShare >= K.wide;
+
+    let opens = boost > ceiling ? Math.min((boost - ceiling) * K.openPerPa, K.close) : 0;
+    let throttle = this.egrThrottle;
+    if (trying && wide && missing > K.short && spare > 0) {
+      if (boost < ceiling) v.cap = Math.max(Math.min(v.cap, ts.actuator, 1) - K.close * Math.min(effort, spare / K.spare, 1) * room, 0);
+      if (this.vanesSpent(v, room)) throttle = Math.min(throttle + K.throttle * Math.min(effort, Math.max(extra / K.band, 0), 1), EGR_CONTROL.throttleMax);
+    } else if (!trying || this.egrShare < K.ample || spare < 0) {
+      // The throttle lets go first; with nothing to try for, both at once.
+      if (!trying || throttle <= 0) opens += K.open;
+      throttle = Math.max(throttle - K.throttleOpen, 0);
+    }
+    // The manifold never goes under the boost the pedal asks for.
+    if (extra < 0) throttle = Math.max(throttle - K.throttle * Math.min(-extra / K.band, 1), 0);
+    this.egrThrottle = throttle;
+    if (opens > 0) v.cap = v.cap > ts.actuator + K.clear ? VGT_FULLY_OPEN : Math.min(v.cap + opens, VGT_FULLY_OPEN);
+
+    // Everything spent for little: the air, or the valve, the vanes and the extra boost.
+    const nothingLeft = this.vanesSpent(v, room) && (spare <= 0 || (wide && extra < K.level));
+    v.spent = trying && nothingLeft && rate < K.little * target ? v.spent + 1 : 0;
+    if (v.hope < 1 || v.spent >= K.patience) { v.hope = Math.max(v.hope - K.giveUp, 0); v.spent = 0; }
+
+    if (!trying && this.egrShare > 0 && rate <= 0) this.egrShare = 0; // the boost blows back through the valve
+    else if (trying || this.egrShare > 0 || this.exhaustPushesEgr()) this.moveEgrValve(Math.min(missing, spare), rate, K.valve, trying ? K.crack : 0);
+  }
+
+  /** Whether the vanes have no more to give the EGR: shut, or the boost most of the way to its ceiling (`room`, 0..1, left). */
+  private vanesSpent(v: EgrVanes, room: number): boolean {
+    return room < 0.5 || v.cap < EGR_VANES.shut;
+  }
+
+  /** How far the vanes' part of the EGR loop is from rest, as a settling error: its cap moving, or it making up its mind to give up. */
+  private egrVanesError(capBefore: number): number {
+    const v = this.egrVanes;
+    if (!v) return 0;
+    const deciding = v.spent > 0 || (v.hope > 0 && v.hope < 1);
+    return Math.max(Math.abs(v.cap - capBefore), deciding ? 1 : 0) * 0.1;
   }
 
   /** The knock sensor: did any cylinder knock in the cycle just run? */
@@ -2286,7 +2466,7 @@ export class EngineSimulator {
     for (let k = 0; k < cycles && !st.done; k++) {
       if (st.n > st.maxCycles && !this.stillSettling(st)) { st.done = true; break; }
       const n = st.n;
-      const omegaBefore = this.turboState?.omega ?? 0, actBefore = this.turboState?.actuator ?? 0, egrBefore = this.egrShare, throttleBefore = this.egrThrottle;
+      const omegaBefore = this.turboState?.omega ?? 0, actBefore = this.turboState?.actuator ?? 0, egrBefore = this.egrShare, throttleBefore = this.egrThrottle, capBefore = this.egrVanes?.cap ?? 0;
       this.applyEcu();
       const last = this.runCycle(false);
       const summary = this.summarize(last.snapshot);
@@ -2304,8 +2484,8 @@ export class EngineSimulator {
       opt.onCycle?.(log);
       // With a turbo, steady state also needs the rotor to stop speeding up or slowing down.
       const ts = this.turboState;
-      // And the EGR loop to stop moving the valve.
-      const turboError = Math.max(ts ? Math.max(Math.abs(ts.omega - omegaBefore) / ts.omega / 0.3, Math.abs(ts.actuator - actBefore) * 0.1) : 0, Math.abs(this.egrShare - egrBefore) * 0.1, Math.abs(this.egrThrottle - throttleBefore) * 0.1);
+      // And the EGR loop to stop moving the valve, the throttle and the vanes.
+      const turboError = Math.max(ts ? Math.max(Math.abs(ts.omega - omegaBefore) / ts.omega / 0.3, Math.abs(ts.actuator - actBefore) * 0.1) : 0, Math.abs(this.egrShare - egrBefore) * 0.1, Math.abs(this.egrThrottle - throttleBefore) * 0.1, this.egrVanesError(capBefore));
       // Knock control acts on the settled engine, like a calibration engineer homing in on
       // the knock limit: listen, move the spark, let it settle again, listen again. While
       // searching, "settled" is looser, as on the quick step; the final point is held to the full tolerance.

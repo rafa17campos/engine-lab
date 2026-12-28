@@ -280,6 +280,7 @@ describe('Rust/Wasm simulator', () => {
     const warmStart = ts.stateSnapshot();
     warmStart.ecu!.egrThrottle = 2;
     warmStart.ecu!.egrValve = 0.4;
+    warmStart.ecu!.egrVanes = { cap: 0.3, hope: 0.5, asked: 0.1 };
     const noMap = cloneConfig(e), shut = cloneConfig(e);
     noMap.ecu!.egr = undefined;
     shut.egr!.opening = 0;
@@ -289,8 +290,52 @@ describe('Rust/Wasm simulator', () => {
       expect(b.run()).toEqual(a.run());
       expect(b.stateSnapshot()).toEqual(a.stateSnapshot());
       expect(a.stateSnapshot().ecu!.egrThrottle).toBe(0);
+      expect(a.stateSnapshot().ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0 });
       b.free();
     }
+  }, 120000);
+
+  it('moves the vanes and the throttle for the EGR of a diesel, and gives up, like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.psa_dw10cted4);
+    e.operating = { rpm: 2200, throttle: 0.5 };
+    const opts = { trace: false, transient: true };
+    const ts = new EngineSimulator(cloneConfig(e), opts);
+    const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+    let capped = false;
+    // Half pedal, where the EGR flows; then 3/4, where it does not and the loop gives up.
+    for (const [pedal, cycles] of [[0.5, 30], [0.75, 45]]) {
+      for (const s of [ts, rs]) s.setOperating(2200, pedal);
+      for (let i = 0; i < cycles; i++) {
+        expect(rs.step()).toEqual(ts.step());
+        capped ||= ts.stateSnapshot().ecu!.egrVanes!.cap < 1;
+      }
+      expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+    }
+    expect(capped).toBe(true);
+    // What the loop holds goes on in a transient, and a steady run tries again.
+    const held = ts.stateSnapshot();
+    held.ecu!.egrVanes = { cap: 0.4, hope: 0.3, asked: 0.05 };
+    for (const transient of [true, false]) {
+      const a = new EngineSimulator(cloneConfig(e), { ...opts, transient, warmStart: held });
+      const b = new WasmEngineSimulator(cloneConfig(e), { ...opts, transient, warmStart: held });
+      expect(a.stateSnapshot().ecu!.egrVanes).toEqual(transient ? held.ecu!.egrVanes : { cap: 0.4, hope: 1, asked: 0 });
+      expect(b.stateSnapshot().ecu).toEqual(a.stateSnapshot().ecu);
+      expect(b.step()).toEqual(a.step());
+      b.free();
+    }
+    rs.free();
+  }, 240000);
+
+  it('moves the EGR of a diesel without variable geometry like the TypeScript one', () => {
+    const e = cloneConfig(PRESETS.psa_dw10cted4);
+    e.operating = { rpm: 2000, throttle: 0.6 };
+    e.turbo!.variableGeometry = false;
+    const ts = new EngineSimulator(cloneConfig(e), { trace: false, transient: true });
+    const rs = new WasmEngineSimulator(cloneConfig(e), { trace: false, transient: true });
+    for (let i = 0; i < 25; i++) expect(rs.step()).toEqual(ts.step());
+    expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+    expect(ts.stateSnapshot().ecu!.egrVanes).toBeUndefined();
+    rs.free();
   }, 120000);
 
   it('runs a turbo engine on the quick options like the TypeScript one', () => {
