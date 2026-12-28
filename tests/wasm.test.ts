@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cloneConfig, EngineConfig, setCylinderCount } from '../src/core/config';
+import { railPressureAt } from '../src/core/ecu';
 import { Layout, setLayout } from '../src/core/layout';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
 import { EngineSimulator, SimulationOptions, WarmStart } from '../src/core/simulator';
@@ -60,6 +61,22 @@ describe('Rust/Wasm simulator', () => {
     const rs = new WasmEngineSimulator(cloneConfig(e), opts);
     for (let i = 0; i < 2; i++) expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
     rs.free();
+  });
+
+  it('takes the diesel\'s rail pressure from the speed like the TypeScript one', () => {
+    for (const rpm of [800, 1000, 1310, 2000, 2875, 3499, 3500, 4200]) {
+      const e = cloneConfig(PRESETS.psa_dw10cted4);
+      e.operating = { rpm, throttle: 1 };
+      const opts = { trace: false, transient: true };
+      const ts = new EngineSimulator(cloneConfig(e), opts);
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      for (let i = 0; i < 2; i++) {
+        const r = ts.step(i > 0);
+        expect(rs.step(i > 0)).toEqual(r);
+        if (i) expect(r.diesel!.railPressure).toBe(railPressureAt(e.diesel!.railPressure, rpm));
+      }
+      rs.free();
+    }
   });
 
   it('moves the cam phasers like the TypeScript one', () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cloneConfig, EngineConfig } from '../src/core/config';
+import { readFileSync } from 'node:fs';
+import { cloneConfig, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
+import { railPressureAt } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
@@ -125,6 +127,60 @@ describe('diesel (compression ignition)', () => {
     }
     const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
     expect(Math.abs(mean - 1)).toBeLessThan(0.1);
+  });
+
+  /** The N57's bench points at full load. */
+  const bench = () => JSON.parse(new TextDecoder().decode(readFileSync(new URL('../scripts/data/n57-epa-fullload.json', import.meta.url)))).points as { rpm: number; railBar: number }[];
+
+  it('the rail pressure follows engine speed as measured on the N57, worked by hand', () => {
+    const bar = (rpm: number) => railPressureAt(1800e5, rpm) / 1e5;
+    expect(bar(1000)).toBeCloseTo(693, 6); // 0.385 of 1800
+    expect(bar(2000)).toBeCloseTo(1182.6, 6); // 0.657
+    expect(bar(1600)).toBeCloseTo(975.24, 6); // 0.519 + 0.4 (0.576 - 0.519) = 0.5418
+    expect(railPressureAt(2000e5, 1600) / 1e5).toBeCloseTo(1083.6, 6);
+    // Flat beyond the ends, and exactly the maximum from 3500 rpm.
+    expect(bar(600)).toBe(bar(1000));
+    for (const rpm of [3500, 3700, 6000]) expect(railPressureAt(1800e5, rpm)).toBe(1800e5);
+    const points = bench();
+    expect(points.length).toBeGreaterThan(10);
+    for (const p of points) expect(Math.abs(bar(p.rpm) - p.railBar), `${p.rpm} rpm`).toBeLessThan(2.1);
+  });
+
+  it('the rail pressure never falls as speed rises, nor passes its maximum', () => {
+    let last = 0;
+    for (let rpm = 0; rpm <= 7000; rpm += 10) {
+      const p = railPressureAt(1800e5, rpm);
+      expect(p).toBeGreaterThanOrEqual(last);
+      expect(p).toBeLessThanOrEqual(1800e5);
+      last = p;
+    }
+  });
+
+  it('with the share flattened, as the bench comparison does, the rail is the measured one to the last bit', () => {
+    const share = [...RAIL_SHARE.z];
+    try {
+      RAIL_SHARE.z.fill(1);
+      for (const p of bench()) expect(railPressureAt(p.railBar * 1e5, p.rpm)).toBe(p.railBar * 1e5);
+    } finally {
+      share.forEach((z, i) => (RAIL_SHARE.z[i] = z));
+    }
+  });
+
+  it('injects at the pressure of its speed, and says which it was', () => {
+    const at = (rpm: number) => {
+      const sim = new EngineSimulator(hdi(rpm), { trace: false, transient: true });
+      sim.step();
+      return sim.step().diesel!;
+    };
+    // deg of injection per kg of fuel at the same speed: by the nozzle flow, with the square root of the pressure.
+    const [low, high] = [at(1500), at(3700)];
+    expect(low.railPressure / 1e5).toBeCloseTo(934.2, 6);
+    expect(high.railPressure).toBe(PRESETS.psa_dw10cted4.diesel!.railPressure);
+    const flow = (d: typeof low, rpm: number) => (d.fuelPerStroke / (d.injectionEnd - d.injectionStart)) * 6 * rpm;
+    const ratio = (flow(low, 1500) / flow(high, 3700)) ** 2;
+    // 934 against 1800 bar, less some 60-110 bar in the cylinder.
+    expect(ratio).toBeGreaterThan(0.47);
+    expect(ratio).toBeLessThan(0.53);
   });
 
   /** One cycle of `firings`: 2100 rpm, half pedal and the fuel on where it does not say otherwise. */
