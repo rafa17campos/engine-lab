@@ -61,3 +61,43 @@ describe('a saved diesel with the EGR map that used to be the default', () => {
     expect(parseSimple(JSON.stringify({ own: [entry] })).own[0].engine.config.ecu!.egr).toEqual(hdi.ecu!.egr);
   });
 });
+
+describe('a saved diesel with the start of injection that used to be the default', () => {
+  /** A diesel's default injection map as it was, from this start at 2000 rpm and full pedal: hardly later with little pedal. */
+  const oldInjection = (x: number[], start: number): Map2D => {
+    const y = [0, 0.25, 0.5, 0.75, 1];
+    return { x: [...x], y, z: y.map((p) => x.map((r) => Math.round((start + 3 * ((r - 2000) / 1000) - 2 * (1 - p)) * 2) / 2)) };
+  };
+  const rpms = hdi.ecu!.injection!.x, stock = hdi.diesel!.injectionStart;
+  const saved = (injection: Map2D, change: (s: UiState) => void = () => {}): UiState => {
+    const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+    s.config.ecu!.injection = injection;
+    change(s);
+    return s;
+  };
+  const text = (s: UiState, physics: number) => JSON.stringify({ ...toSave(s), physics });
+
+  it('opens with the one of now, on its own speeds and from its own start', () => {
+    expect(oldInjection([2000], 6).z).toEqual([[4], [4.5], [5], [5.5], [6]]);
+    for (const old of [reload(saved(oldInjection(rpms, stock))), openSaved(JSON.parse(text(saved(oldInjection(rpms, stock)), 22)))!]) expect(JSON.stringify(old.config)).toBe(JSON.stringify(hdi));
+    const other = reload(saved(oldInjection([1000, 2000], 8), (s) => { s.config.diesel!.injectionStart = 8; }));
+    expect(other.config.ecu!.injection).toEqual({ x: [1000, 2000], y: [0, 0.25, 0.5, 0.75, 1], z: [[-1, 2], [-0.5, 2.5], [0, 3], [2.5, 5.5], [5, 8]] });
+    // With the ECU off the start can be moved without the map: it is still the preset's old one.
+    const moved = reload(saved(oldInjection(rpms, stock), (s) => { s.config.diesel!.injectionStart = 9; }));
+    expect(moved.config.ecu!.injection).toEqual(hdi.ecu!.injection);
+  });
+
+  it('changes with the old EGR map, and in the engine kept for the other fuel', () => {
+    expect(JSON.stringify(reload(saved(oldInjection(rpms, stock), (s) => { s.config.ecu!.egr = old(axis); })).config)).toBe(JSON.stringify(hdi));
+    const petrol = reload(saved(oldInjection(rpms, stock), (s) => fuel.set(s, 'gasoline')));
+    expect((petrol.otherFuel!.ecu as EcuConfig).injection).toEqual(hdi.ecu!.injection);
+  });
+
+  it('keeps any other map: a cell changed, all of it moved a degree, or typed since', () => {
+    const cell = oldInjection(rpms, stock), all = oldInjection(rpms, stock + 1);
+    cell.z[2][1] += 0.5;
+    for (const m of [cell, all]) expect(reload(saved(m)).config.ecu!.injection).toEqual(m);
+    const typed = oldInjection(rpms, stock);
+    expect(openSaved(JSON.parse(text(saved(typed), 23)))!.config.ecu!.injection).toEqual(typed);
+  });
+});

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { cloneConfig, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
-import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
+import { defaultEcu, defaultEgrMap, defaultInjectionMap, lookup1D, railPressureAt } from '../src/core/ecu';
 import { flameKeep } from '../src/core/emissions';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
@@ -188,6 +188,15 @@ describe('diesel (compression ignition)', () => {
     all.forEach((v, i) => { if (i) expect(v).toBeGreaterThan(all[i - 1]); });
     const petrol = (throttle: number) => boostDemand({ ...PRESETS.vw_14tsi, operating: { rpm: 2000, throttle } });
     expect([petrol(0.5), petrol(0.75), petrol(1)]).toEqual([0, 0.5, 1]);
+  });
+
+  it('the default injection is later at part load, worked by hand, and as it was at full pedal', () => {
+    // From 6 deg at 2000 rpm and full pedal: 3 more per 1000 rpm, up to 2 less with little pedal, in half
+    // degrees; and 4, 4, 4, 2 and 0 later at each pedal.
+    expect(defaultInjectionMap([1000, 2000, 3000], 6)).toEqual({ x: [1000, 2000, 3000], y: [0, 0.25, 0.5, 0.75, 1], z: [[-3, 0, 3], [-2.5, 0.5, 3.5], [-2, 1, 4], [0.5, 3.5, 6.5], [3, 6, 9]] });
+    const e = hdi(2000), ecu = defaultEcu(e, { revLimit: 4800 });
+    expect(ecu.injection).toEqual(defaultInjectionMap(ecu.injection!.x, e.diesel!.injectionStart));
+    expect(PRESETS.psa_dw10cted4.ecu!.injection).toEqual(ecu.injection);
   });
 
   it('does not ignite with petrol-engine compression', () => {

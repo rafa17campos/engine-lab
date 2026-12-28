@@ -1,5 +1,5 @@
-import { EngineConfig } from '../core/config';
-import { defaultEgrMap, dropFuelMaps, EcuConfig, EGR_MAP_PEDALS } from '../core/ecu';
+import { DEFAULT_DIESEL_INJECTION, EngineConfig } from '../core/config';
+import { defaultEgrMap, defaultInjectionMap, dropFuelMaps, EcuConfig, EGR_MAP_PEDALS, INJECTION_MAP_PEDALS, Map2D } from '../core/ecu';
 import { MAP_PHYSICS } from '../core/engineMap';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
@@ -72,13 +72,36 @@ function todaysEgr(fuelId: string, ecu: EcuConfig): EcuConfig {
   return old ? { ...ecu, egr: defaultEgrMap(m.x, true) } : ecu;
 }
 
+/** The first version with a diesel's default injection later at part load. */
+const INJECTION_LATER = 23;
+
+/**
+ * The same for the start of injection: a map that is the old default of an engine with one of these starts
+ * (the setting it is made from: the engine's own and its preset's) gets today's default for that start.
+ */
+function todaysInjection(fuelId: string, ecu: EcuConfig, starts: number[]): EcuConfig {
+  const m = ecu.injection;
+  if (!FUELS[fuelId]?.compressionIgnition || !m || !isMap(m, true)) return ecu;
+  const never = INJECTION_MAP_PEDALS.map(() => 0);
+  const same = (o: Map2D) => o.y.length === m.y.length && o.y.every((p, j) => p === m.y[j] && o.z[j].every((v, i) => v === m.z[j][i]));
+  const start = starts.find((s) => same(defaultInjectionMap(m.x, s, never)));
+  return start === undefined ? ecu : { ...ecu, injection: defaultInjectionMap(m.x, start) };
+}
+
 /**
  * An engine from a file or from the browser's storage; undefined if it is none. Fields added since it was
  * saved take the preset's values, and what it kept for the other fuel is left out if it is damaged.
  */
 export function openSaved(s: Partial<Saved>): UiState | undefined {
   if (!s.config || !s.presetId || !PRESETS[s.presetId]) return undefined;
-  const today = <T extends OtherFuel>(x: T): T => (x.ecu && !(s.physics! >= EGR_BY_SPEED) ? { ...x, ecu: todaysEgr(x.fuel.id, x.ecu) } : x);
+  const before = (version: number) => !(s.physics! >= version);
+  const preset = PRESETS[s.presetId].diesel;
+  const today = <T extends OtherFuel>(x: T): T => {
+    let ecu = x.ecu;
+    if (ecu && before(EGR_BY_SPEED)) ecu = todaysEgr(x.fuel.id, ecu);
+    if (ecu && before(INJECTION_LATER)) ecu = todaysInjection(x.fuel.id, ecu, [x.diesel, preset].map((d) => (d ?? DEFAULT_DIESEL_INJECTION).injectionStart));
+    return ecu === x.ecu ? x : { ...x, ecu };
+  };
   return {
     presetId: s.presetId, config: today(mergeConfig(PRESETS[s.presetId], s.config)), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
     ...(isOtherFuel(s.otherFuel) ? { otherFuel: today(s.otherFuel) } : {}),
