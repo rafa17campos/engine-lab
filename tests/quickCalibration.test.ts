@@ -136,6 +136,29 @@ describe('calibration of points that do not settle', () => {
     expect(b.after).toEqual({ torque: 126, bsfc: diesel.bsfc, ok: true });
   });
 
+  it('a diesel search where nothing settles leaves what the maps have, on or off what it tries', () => {
+    // The more boost, EGR and advance, the more torque it seems to give.
+    const e = cloneConfig(hdi), ecu = e.ecu!, one = (v: number) => ({ x: [2000], y: [0, 1], z: [[v], [v]] });
+    ecu.boost = { x: [2000], z: [0.93e5] };
+    ecu.injection = one(7.3);
+    ecu.egr = one(0.13);
+    ecu.smoke = { x: [2000], z: [1.33] };
+    sims.gives = (c) => {
+      const { boost, egr, injection } = c.ecu!;
+      const start = injection ? lookup2D(injection, 2000, 1) : c.diesel!.injectionStart;
+      return { ...diesel, converged: false, torque: lookup1D(boost!, 2000) / 1000 + 100 * lookup2D(egr!, 2000, 1) + start };
+    };
+    const b = calibrateBoost(e, 2000, 'power');
+    expect(b).toMatchObject({ boost: 0.93e5, injection: 7.3, after: { ok: false, unsettled: true } });
+    expect(b.after).toEqual(b.before);
+    for (const pedal of [0.5, 1]) {
+      const c = calibrateCell(e, 2000, pedal, 'power');
+      expect(c).toMatchObject({ egr: 0.13, injection: 7.3, after: { ok: false, unsettled: true } });
+      expect(c.smoke).toBe(pedal === 1 ? 1.33 : undefined);
+      expect(c.after).toEqual(c.before);
+    }
+  });
+
   it('a diesel cell that does not settle is not good, and says why; on a petrol engine it counts', () => {
     for (const converged of [true, false]) {
       sims.gives = (e) => ({ ...(e.fuel.id === 'diesel' ? diesel : petrol), converged });

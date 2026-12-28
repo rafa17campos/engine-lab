@@ -235,6 +235,9 @@ export const holds = (now: number, best: number) => Number.isFinite(now) && best
  */
 const settles = (e: EngineConfig, r: CycleResult) => r.converged || !isDieselConfig(e);
 
+/** Nothing tried says what it would really give: where the tries can miss the map's own value, that one is kept. */
+const noneSettles = (cands: Cand<unknown>[]) => !cands.some((c) => settles(c.e, c.r));
+
 /** What a search keeps to. `onLimit`: called when a limit rules out a better candidate. */
 export interface Search {
   limits: Limits;
@@ -250,12 +253,13 @@ export type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmS
  * an earlier step (the boost) already went up to the margin, and a run that lands a hair past
  * it must not hand the cell to a much worse value that clears it. The boost itself, which
  * sets how hard the cells work, keeps the margin for every value (`strict`).
- * What does not settle is left out first, the current value too, unless nothing settles. That is
- * no limit holding back a better value, so it does not call `onLimit`.
+ * What does not settle is left out first, the current value too. If nothing settles there is nothing to
+ * choose by: the current value stays, or the safest is taken without one. Neither is a limit holding
+ * back a better value, so they do not call `onLimit`.
  */
 export function pick<T>({ limits, onLimit }: Search, all: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
-  const settled = all.filter((c) => settles(c.e, c.r));
-  const cands = settled.length ? settled : all;
+  const cands = all.filter((c) => settles(c.e, c.r));
+  if (!cands.length) return current ?? all.reduce((a, b) => (safest(b.value, a.value) ? b : a));
   const ok = cands.filter((c) => withinLimits(c.e, c.r, strict || c !== current, limits));
   if (!ok.length) {
     onLimit?.();
@@ -316,6 +320,8 @@ function searchBoost(e: EngineConfig, rpm: number, goal: CalibrationGoal): Boost
     return { value: b, e: best.e, r: best.r };
   };
   const cands = values.map(tryBoost);
+  // The map's own boost and injection start, not the nearest tried.
+  if (noneSettles(cands)) return { rpm, boost: current, ...(diesel ? { injection: soi0 } : {}), before: outcome(base, before, limits), after: outcome(base, before, limits) };
   let best = pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, current), true);
   // Held back one step up, by a limit or because it does not settle: halve the gap to it, keeping what fits.
   const fits = (c: Cand<number>) => settles(c.e, c.r) && withinLimits(c.e, c.r, true, limits);
@@ -446,11 +452,14 @@ function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleR
       const c = withBreathing(base, rpm, pedal, { egr: v });
       return { value: v, e: c, ...run(c) };
     });
-    const best = pick(search, cands, score, (a, b) => a < b, nearest(cands, now.egr));
-    chosen.egr = best.value;
-    base = best.e;
-    result = best.r;
-    state = best.state;
+    if (noneSettles(cands)) chosen.egr = now.egr; // the map's own, which the base runs with
+    else {
+      const best = pick(search, cands, score, (a, b) => a < b, nearest(cands, now.egr));
+      chosen.egr = best.value;
+      base = best.e;
+      result = best.r;
+      state = best.state;
+    }
   }
   return { chosen, base, result, state };
 }
@@ -564,13 +573,14 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   const power = forPower(goal, pedal);
   const soiAt = (d: number, from = soi0) => Math.round((from + d) * 2) / 2;
   // With the fuel set by the pedal, the injection timing of best torque is also the one of least fuel per kWh.
-  const timing = (base: EngineConfig, from: number): Cand<number> => {
+  // `r`: what the engine gives with the start it has, which stays if none of those tried settles.
+  const timing = (base: EngineConfig, from: number, r: CycleResult): Cand<number> => {
     const run = runner();
     const cands = CALIBRATION.injectionOffsets.map((d) => {
       const c = withSoi(base, soiAt(d, from));
       return { value: soiAt(d, from), e: c, ...run(c) };
     });
-    return pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
+    return noneSettles(cands) ? { value: from, e: withSoi(base, from), r } : pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
   };
   // Fuel and timing first, then the EGR with them (unlike petrol, the diesel maps go by pedal,
   // not by the charge the EGR moves). Taken the other way, the EGR was chosen on the map's
@@ -592,16 +602,21 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
     }));
     const dist = (v: { l: number; soi: number }) => Math.abs(v.l - smoke0) + Math.abs(v.soi - soi0) / 100;
     const current = cands.reduce((a, b) => (dist(b.value) < dist(a.value) ? b : a));
-    // Safest: the leanest limit, then the latest start.
-    const chosen = pick(search, cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
-    smoke = chosen.value.l;
-    best = { value: chosen.value.soi, e: chosen.e, r: chosen.r };
+    if (noneSettles(cands)) {
+      smoke = smoke0;
+      best = { value: soi0, e: withSoi(start, soi0), r: before };
+    } else {
+      // Safest: the leanest limit, then the latest start.
+      const chosen = pick(search, cands, (c) => (power ? c.r.torque : -c.r.bsfc), (a, b) => a.l > b.l || (a.l === b.l && a.soi < b.soi), current);
+      smoke = chosen.value.l;
+      best = { value: chosen.value.soi, e: chosen.e, r: chosen.r };
+    }
   } else {
-    best = timing(start, soi0);
+    best = timing(start, soi0, before);
   }
   const breathing = calibrateBreathing(e, best.e, best.r, rpm, pedal, power, search);
   // With the EGR chosen (it moves the charge), the timing once more around the one found.
-  best = timing(breathing.base, best.value);
+  best = timing(breathing.base, best.value, breathing.result);
   const after = inFull(best.e);
   return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
 }

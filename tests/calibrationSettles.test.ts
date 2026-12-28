@@ -49,12 +49,12 @@ describe('calibration candidates that do not settle', () => {
     expect(choose(petrol, tries).chosen).toBe(2);
   });
 
-  it('count as before if none settles', () => {
-    const tries = [{ torque: 100, converged: false }, { torque: 140, converged: false }];
-    for (const engine of [diesel, petrol]) {
-      expect(choose(engine, tries)).toEqual({ chosen: 1, limited: false });
-      expect(choose(engine, [tries[0], { torque: 100.1, converged: false }], 0).chosen).toBe(0);
-    }
+  it('leave a diesel with the value it has if none settles, or the safest without one; a petrol engine as before', () => {
+    const tries = [{ torque: 100, converged: false }, { torque: 140, converged: false }, { torque: 120, converged: false }];
+    for (const current of [0, 1, 2]) expect(choose(diesel, tries, current)).toEqual({ chosen: current, limited: false });
+    expect(choose(diesel, tries)).toEqual({ chosen: 0, limited: false });
+    for (const current of [undefined, 0]) expect(choose(petrol, tries, current)).toEqual({ chosen: 1, limited: false });
+    expect(choose(petrol, [tries[0], { torque: 100.1, converged: false }], 0).chosen).toBe(0);
   });
 
   it('leave the DW10 at no pedal and 4500 rpm with a cell that lights every cycle and settles', () => {
