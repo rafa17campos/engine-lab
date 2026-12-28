@@ -336,7 +336,7 @@ export interface EcuDefaults {
 
 /** The pedals of the default injection map, and how much later than its full-pedal rule it injects at each, crank deg. */
 export const INJECTION_MAP_PEDALS = [0, 0.25, 0.5, 0.75, 1];
-const PART_LOAD_LATER = [4, 4, 4, 2, 0];
+const PART_LOAD_LATER = [0, 4, 4, 2, 0];
 
 /**
  * The default start of injection of a diesel (deg BTDC) on an rpm axis, `start` being the one at 2000 rpm
@@ -344,7 +344,8 @@ const PART_LOAD_LATER = [4, 4, 4, 2, 0];
  * rpm: the injection moves earlier with speed (about 3 deg per 1000 rpm), and a little later at low
  * pedal, where there is less fuel to burn. At part load it is `later` still, against the NOx, as road
  * diesels do: the N57 has half its fuel burned 13 to 24 deg after TDC between 5 and 15 bar of BMEP from
- * 1750 to 2750 rpm (US EPA test data package, 2018); with these 4 deg the DW10 has it at 11 to 13.
+ * 1750 to 2750 rpm (US EPA test data package, 2018); with these 4 deg the DW10 has it at 10 to 13.
+ * Not with the pedal up: a burn that late there gave half as much soot again, and nothing measured asks for it.
  */
 export function defaultInjectionMap(x: number[], start: number, later: number[] = PART_LOAD_LATER): Map2D {
   const rule = (p: number, rpm: number) => Math.round((start + 3 * ((rpm - 2000) / 1000) - 2 * (1 - p)) * 2) / 2;

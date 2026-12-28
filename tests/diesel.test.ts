@@ -192,8 +192,8 @@ describe('diesel (compression ignition)', () => {
 
   it('the default injection is later at part load, worked by hand, and as it was at full pedal', () => {
     // From 6 deg at 2000 rpm and full pedal: 3 more per 1000 rpm, up to 2 less with little pedal, in half
-    // degrees; and 4, 4, 4, 2 and 0 later at each pedal.
-    expect(defaultInjectionMap([1000, 2000, 3000], 6)).toEqual({ x: [1000, 2000, 3000], y: [0, 0.25, 0.5, 0.75, 1], z: [[-3, 0, 3], [-2.5, 0.5, 3.5], [-2, 1, 4], [0.5, 3.5, 6.5], [3, 6, 9]] });
+    // degrees; and 0, 4, 4, 2 and 0 later at each pedal.
+    expect(defaultInjectionMap([1000, 2000, 3000], 6)).toEqual({ x: [1000, 2000, 3000], y: [0, 0.25, 0.5, 0.75, 1], z: [[1, 4, 7], [-2.5, 0.5, 3.5], [-2, 1, 4], [0.5, 3.5, 6.5], [3, 6, 9]] });
     const e = hdi(2000), ecu = defaultEcu(e, { revLimit: 4800 });
     expect(ecu.injection).toEqual(defaultInjectionMap(ecu.injection!.x, e.diesel!.injectionStart));
     expect(PRESETS.psa_dw10cted4.ecu!.injection).toEqual(ecu.injection);

@@ -81,7 +81,7 @@ describe('a saved diesel with the start of injection that used to be the default
     expect(oldInjection([2000], 6).z).toEqual([[4], [4.5], [5], [5.5], [6]]);
     for (const old of [reload(saved(oldInjection(rpms, stock))), openSaved(JSON.parse(text(saved(oldInjection(rpms, stock)), 22)))!]) expect(JSON.stringify(old.config)).toBe(JSON.stringify(hdi));
     const other = reload(saved(oldInjection([1000, 2000], 8), (s) => { s.config.diesel!.injectionStart = 8; }));
-    expect(other.config.ecu!.injection).toEqual({ x: [1000, 2000], y: [0, 0.25, 0.5, 0.75, 1], z: [[-1, 2], [-0.5, 2.5], [0, 3], [2.5, 5.5], [5, 8]] });
+    expect(other.config.ecu!.injection).toEqual({ x: [1000, 2000], y: [0, 0.25, 0.5, 0.75, 1], z: [[3, 6], [-0.5, 2.5], [0, 3], [2.5, 5.5], [5, 8]] });
     // With the ECU off the start can be moved without the map: it is still the preset's old one.
     const moved = reload(saved(oldInjection(rpms, stock), (s) => { s.config.diesel!.injectionStart = 9; }));
     expect(moved.config.ecu!.injection).toEqual(hdi.ecu!.injection);

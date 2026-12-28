@@ -225,8 +225,8 @@ tools used in industry before 1D gas dynamics):
   measures: engine speed, pedal and the charge (the air the last cycle took in,
   relative to filling the displacement at ambient density). Spark and lambda over
   rpm × charge, boost target over rpm, and for diesel injection start over rpm ×
-  pedal (by default later at part load, against the NOx: 6° with no pedal, 5° at half and 2.5° at
-  three quarters) and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
+  pedal (by default later at part load, against the NOx: 2° with no pedal, 5.5° at a quarter, 5° at half and
+  2.5° at three quarters) and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
   that takes over from the lambda map as the pedal goes from 85 % to 95 % (power
   enrichment by throttle position, as real ECUs do). With EGR fitted, an EGR map over
   rpm × pedal sets the EGR rate the ECU aims for, and an integral loop on the measured
