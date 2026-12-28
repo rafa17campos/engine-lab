@@ -75,11 +75,10 @@ describe('quick ECU calibration', () => {
   }, 300000);
 
   it('searches a cell where a limit rules out a better value again in full', () => {
-    // Stage 1 boost at 3/4 pedal, against the peak pressure: in quick, the EGR valve shut looked out of bounds
-    // and it opened it, for 290 N·m.
+    // Stage 1's boost at 3/4 pedal, within the stock limits: in quick, one of them rules out the EGR rate that gives most.
     const hdi = cloneConfig(PRESETS.psa_dw10cted4);
     hdi.ecu!.boost = { x: [2000], z: [2.17e5] };
-    const c = inQuick(() => calibrateCell(hdi, 2000, 0.75, 'stage1'));
+    const c = inQuick(() => calibrateCell(hdi, 2000, 0.75, 'power'));
     expect(quickRuns()).toBeGreaterThan(0);
     // It ends in full: from the first full run on, there is no more quick.
     const first = sims.made.findIndex((s) => !s.quick);
