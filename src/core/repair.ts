@@ -348,17 +348,18 @@ export async function repair(
     const results = await evaluate(tries.map((c) => c.config));
     // Power lost counts against the engine as it came, not the last step.
     // A diesel that does not settle can be missing injections, and its last cycle shows more power than
-    // it has: those that settle at every speed go first (petrol points can settle slowly for harmless reasons).
+    // it has: those that settle at every speed go first (petrol points can settle slowly for harmless reasons),
+    // and one that does not is taken only if none of them improves the engine.
     const settles = (points: Points) => !isDiesel(e) || points.every((p) => p.result.converged);
     const scored = tries.map((c, i) => ({ c, a: assess(c.config, results[i], original, w), settles: settles(results[i]) }));
     scored.sort((x, y) => Number(y.settles) - Number(x.settles) || x.a.score - y.a.score);
-    const best = scored[0];
     const baseline = current.score + POWER_COST * Math.max(0, (100 * (original.peakPower - current.peakPower)) / (original.peakPower || 1));
-    if (best.a.score >= baseline - 1e-9) return { steps, final: current, config, stuck: true };
+    const best = scored.find((s) => s.a.score < baseline - 1e-9);
+    if (!best) return { steps, final: current, config, stuck: true };
     const step: RepairStep = {
       remedy: best.c.remedy, values: best.c.values, targets: remedyTargets(best.c.remedy, current),
       before: current, after: best.a, config: best.c.config,
-      tried: scored.map((s) => ({ remedy: s.c.remedy, score: s.a.score })),
+      tried: [best, ...scored.filter((s) => s !== best)].map((s) => ({ remedy: s.c.remedy, score: s.a.score })),
     };
     steps.push(step);
     onStep(step);

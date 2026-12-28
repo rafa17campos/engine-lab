@@ -30,22 +30,31 @@ describe('repair assistant', () => {
     expect(hasProblems(assess(PRESETS.mazda_skyactiv_20, []))).toBe(false);
   });
 
-  it('prefers on a diesel a change that settles at every speed to one that seems to give more', async () => {
-    // Too much peak pressure: the first change cures it and does not settle, the second costs 1 % of power.
-    const choice = async (id: string, rpm: number, throttle: number) => {
+  it('prefers on a diesel a change that settles at every speed to one that seems to give more, if it helps at all', async () => {
+    const at = (id: string, rpm: number, throttle: number) => {
       const e = cloneConfig(PRESETS[id]);
       e.operating = { rpm, throttle };
-      const { result } = runPoint(e, { trace: false });
+      return { e, rpm, result: runPoint(e, { trace: false }).result };
+    };
+    /** Which change it takes with too much peak pressure, when they leave these results (the rest cure nothing). */
+    const choice = async ({ e, rpm, result }: ReturnType<typeof at>, changes: Partial<CycleResult>[]) => {
       const point = (change: Partial<CycleResult>): Points => [{ rpm, result: { ...result, settling: undefined, ...change } }];
       const start = point({ pMax: 300e5 });
       const tried = candidates(e, assess(e, start)).map((c) => c.remedy);
       expect(tried.length).toBeGreaterThan(1);
-      const changed = (i: number) => point(i === 0 ? { converged: false } : i === 1 ? { power: 0.99 * result.power } : { pMax: 300e5 });
-      const { steps } = await repair(e, async (configs) => configs.map((_, i) => changed(i)), () => {}, 1, start);
-      return tried.indexOf(steps[0].remedy);
+      const { steps, stuck } = await repair(e, async (configs) => configs.map((_, i) => point(changes[i] ?? { pMax: 300e5 })), () => {}, 1, start);
+      expect(steps.length).toBe(stuck ? 0 : 1);
+      expect(steps[0]?.tried[0].remedy).toBe(steps[0]?.remedy);
+      return steps.length ? tried.indexOf(steps[0].remedy) : undefined;
     };
-    expect(await choice('psa_dw10cted4', 2000, 0.5)).toBe(1);
+    const diesel = at('psa_dw10cted4', 2000, 0.5), petrol = at('vw_14tsi', 2500, 0.5);
+    // The first change cures it and does not settle, the second costs 1 % of power.
+    const two = (r: CycleResult) => [{ converged: false }, { power: 0.99 * r.power }];
+    expect(await choice(diesel, two(diesel.result))).toBe(1);
     // Petrol points can settle slowly for harmless reasons: only what they give counts.
-    expect(await choice('vw_14tsi', 2500, 0.5)).toBe(0);
+    expect(await choice(petrol, two(petrol.result))).toBe(0);
+    // Those that settle cure nothing: the one that does not is still a repair.
+    expect(await choice(diesel, [{ converged: false }])).toBe(0);
+    expect(await choice(diesel, [])).toBeUndefined();
   }, 60000);
 });
