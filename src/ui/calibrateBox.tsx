@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { EcuConfig } from '../core/ecu';
+import { EcuConfig, lookup1D } from '../core/ecu';
 import { assembleEcu, calibrationGoals, calibrationPedals, calibrationRpms, CalibrationGoal, CellOutcome, hasBoostPhase, isDieselConfig } from '../core/calibrate';
 import { num } from './format';
 import { clock, LearnProgress, timeLeft } from './progress';
@@ -267,7 +267,7 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
           {full.map((c) => {
             const b = run.boosts.find((x) => x.rpm === c.rpm);
             const before = run.config.ecu?.boost;
-            const b0 = before ? before.z[before.x.indexOf(c.rpm)] : undefined;
+            const b0 = before ? lookup1D(before, c.rpm) : undefined;
             return (
               <tr key={c.rpm}>
                 <td>{num(c.rpm)}</td>

@@ -19,10 +19,10 @@ beforeAll(() => {
 }, 60000);
 
 /** What the search makes of candidates that gave these torques, and whether it says a limit decided. */
-function choose({ e, r }: ReturnType<typeof at>, tries: { torque: number; converged: boolean; pMax?: number }[], current?: number) {
+function choose({ e, r }: ReturnType<typeof at>, tries: { torque: number; converged: boolean; pMax?: number }[], current?: number, safest = (a: number, b: number) => a < b) {
   let limited = false;
   const cands: Cand<number>[] = tries.map((t, value) => ({ value, e, r: { ...r, settling: undefined, ...t } }));
-  const chosen = pick({ limits: STOCK_LIMITS, onLimit: () => { limited = true; } }, cands, (c) => c.r.torque, (a, b) => a < b, current === undefined ? undefined : cands[current]).value;
+  const chosen = pick({ limits: STOCK_LIMITS, onLimit: () => { limited = true; } }, cands, (c) => c.r.torque, safest, current === undefined ? undefined : cands[current]).value;
   return { chosen, limited };
 }
 
@@ -53,6 +53,7 @@ describe('calibration candidates that do not settle', () => {
     const tries = [{ torque: 100, converged: false }, { torque: 140, converged: false }, { torque: 120, converged: false }];
     for (const current of [0, 1, 2]) expect(choose(diesel, tries, current)).toEqual({ chosen: current, limited: false });
     expect(choose(diesel, tries)).toEqual({ chosen: 0, limited: false });
+    expect(choose(diesel, tries, undefined, (a, b) => a > b)).toEqual({ chosen: 2, limited: false });
     for (const current of [undefined, 0]) expect(choose(petrol, tries, current)).toEqual({ chosen: 1, limited: false });
     expect(choose(petrol, [tries[0], { torque: 100.1, converged: false }], 0).chosen).toBe(0);
   });

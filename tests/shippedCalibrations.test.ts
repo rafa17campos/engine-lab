@@ -32,14 +32,14 @@ it('the chat is told what does not settle, apart from what is out of the limits'
   expect(JSON.stringify(stock)).not.toContain('unsettled');
   expect(stock.cells_out_of_limits_after).toBe(0);
   const bad: ShippedCalibration = JSON.parse(JSON.stringify(c));
-  const cell = (rpm: number, pedal: number) => bad.cells.find((x) => x.rpm === rpm && x.pedal === pedal)!, boost = bad.boosts.find((x) => x.rpm === 1000)!;
-  for (const o of [cell(1000, 1).after, cell(2000, 1).before, cell(4500, 0).after, cell(800, 0.25).before, boost.after]) Object.assign(o, { ok: false, unsettled: true });
+  const cell = (rpm: number, pedal: number) => bad.cells.find((x) => x.rpm === rpm && x.pedal === pedal)!, boost = (rpm: number) => bad.boosts.find((x) => x.rpm === rpm)!;
+  for (const o of [cell(1000, 1).after, cell(2000, 1).before, cell(4500, 0).after, cell(800, 0.25).before, boost(1000).after, boost(4800).before]) Object.assign(o, { ok: false, unsettled: true });
   cell(3000, 1).after.ok = false;
   const told = calibrationFigures(bad), full = (rpm: number) => told.full_pedal.find((x) => x.rpm === rpm);
   expect(full(1000)).toMatchObject({ unsettled_after: true });
   expect(full(1000)).not.toHaveProperty('within_limits_after');
   expect(full(2000)).toMatchObject({ unsettled_before: true, within_limits_after: true });
-  expect(told.boost_bar.filter((x) => 'unsettled_after' in x || 'unsettled_before' in x)).toEqual([{ rpm: 1000, bar: 1.12, unsettled_after: true }]);
+  expect(told.boost_bar.filter((x) => 'unsettled_after' in x || 'unsettled_before' in x)).toEqual([{ rpm: 1000, bar: 1.12, unsettled_after: true }, { rpm: 4800, bar: 1.05, unsettled_before: true }]);
   expect(told).toMatchObject({ cells_out_of_limits_after: 1, part_pedal_unsettled_before: ['800 rpm, 25 %'], part_pedal_unsettled_after: ['4500 rpm, 0 %'] });
 });
 
