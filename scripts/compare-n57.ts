@@ -57,7 +57,7 @@ const NOZZLE = 1.5;
 (TURBO_DATA as { intercoolerEffectiveness: number }).intercoolerEffectiveness = 0.91;
 (DIESEL_DATA as { nozzleAreaPerVolume: number }).nozzleAreaPerVolume *= NOZZLE;
 // The rail pressure is the measured one at each speed, not the model's share of a maximum.
-RAIL_SHARE.z.fill(1);
+for (const row of RAIL_SHARE.z) row.fill(1);
 
 // The car's exhaust line (NOx trap, filter, SCR) holds 1.6-1.85 bar after the turbine at speed:
 // the outlet is narrowed to this share of its area, where the model does too.

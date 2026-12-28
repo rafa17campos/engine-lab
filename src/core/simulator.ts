@@ -177,9 +177,10 @@ interface CylinderCycle {
 
 /** Diesel injection and combustion state of one cylinder for the current cycle. */
 interface DieselCycle {
-  /** Injection window (local crank angles), fuel flow (kg/s), spray velocity (m/s), fuel to inject and injected so far (kg). */
+  /** Injection window (local crank angles), rail pressure (Pa), fuel flow (kg/s), spray velocity (m/s), fuel to inject and injected so far (kg). */
   soi: number;
   eoi: number;
+  rail: number;
   rate: number;
   velocity: number;
   mFuel: number;
@@ -1924,11 +1925,12 @@ export class EngineSimulator {
       const soi = late ? wrapCycle(la) : start;
       const mFuel = this.directFuelFor(c, o);
       const rhoF = g.fuel.liquidDensity ?? 830;
-      const dp = Math.max(railPressureAt(inj.railPressure, e.operating.rpm) - this.p[i], 1e5);
+      const rail = railPressureAt(inj.railPressure, e.operating.rpm, mFuel / this.geom.displaced);
+      const dp = Math.max(rail - this.p[i], 1e5);
       const velocity = Math.sqrt((2 * dp) / rhoF);
       const rate = D.nozzleCd * D.nozzleAreaPerVolume * this.geom.displaced * rhoF * velocity;
       cyc.diesel = {
-        soi, eoi: soi + (mFuel / rate) * this.omega, rate, velocity, mFuel, injected: 0, delayIntegral: 0, nPremixed: 0,
+        soi, eoi: soi + (mFuel / rate) * this.omega, rail, rate, velocity, mFuel, injected: 0, delayIntegral: 0, nPremixed: 0,
         premixedDuration: D.premixedDuration * this.omega, energy: 0, mix: 0, burned: 0, accLast: this.y[this.cylAccBase + c * CYL_ACC + ACC_BURN],
         hot: 0, hotNO: 0, frozenNO: 0, soot: 0, maxRise: 0, pLast: this.p[i], done: false,
         profile: c === 0 ? { angle: [], burned: [] } : undefined,
@@ -2538,7 +2540,6 @@ export class EngineSimulator {
   private dieselResult(): DieselResult | undefined {
     if (!this.diesel) return undefined;
     const d = this.dieselLast;
-    const inj = this.config.diesel ?? DEFAULT_DIESEL_INJECTION;
     if (!d) return undefined;
     const delay = d.ignition !== undefined ? d.ignition - d.soi : NaN;
     return {
@@ -2550,7 +2551,7 @@ export class EngineSimulator {
       premixedFraction: d.injected > 0 ? (d.nPremixed * this.gas.molarMass[I_FUEL]) / d.injected : 0,
       maxPressureRise: d.maxRise,
       fuelPerStroke: d.injected,
-      railPressure: railPressureAt(inj.railPressure, this.config.operating.rpm),
+      railPressure: d.rail,
       flameTemperature: this.flamePeak,
       trappedLambda: this.trappedLambda(d.injected),
     };

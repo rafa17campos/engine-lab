@@ -93,17 +93,20 @@ export function lookup1D(m: Map1D, x: number): number {
   return m.z[i] + (m.z[j] - m.z[i]) * f;
 }
 
-/** Rail pressure the ECU holds at a speed, Pa, from the highest one the system gives (diesel). */
-export function railPressureAt(max: number, rpm: number): number {
-  return max * lookup1D(RAIL_SHARE, rpm);
-}
-
 export function lookup2D(m: Map2D, x: number, y: number): number {
   const [i0, i1, fx] = clampIndex(m.x, x);
   const [j0, j1, fy] = clampIndex(m.y, y);
   const a = m.z[j0][i0] + (m.z[j0][i1] - m.z[j0][i0]) * fx;
   const b = m.z[j1][i0] + (m.z[j1][i1] - m.z[j1][i0]) * fx;
   return a + (b - a) * fy;
+}
+
+/**
+ * Rail pressure the ECU holds, Pa, from the highest one the system gives (diesel), at a speed and
+ * for the fuel of one injection, kg per stroke per m³ of displacement (as the table's mg per litre).
+ */
+export function railPressureAt(max: number, rpm: number, fuel: number): number {
+  return max * lookup2D(RAIL_SHARE, rpm, fuel * 1000);
 }
 
 /**

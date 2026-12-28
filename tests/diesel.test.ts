@@ -129,66 +129,87 @@ describe('diesel (compression ignition)', () => {
     expect(Math.abs(mean - 1)).toBeLessThan(0.1);
   });
 
-  /** The N57's bench points at full load. */
-  const bench = () => JSON.parse(new TextDecoder().decode(readFileSync(new URL('../scripts/data/n57-epa-fullload.json', import.meta.url)))).points as { rpm: number; railBar: number }[];
+  const file = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../scripts/data/${name}.json`, import.meta.url))));
+  /** The N57's bench points: at full load, and over the whole map. */
+  const bench = () => file('n57-epa-fullload').points as { rpm: number; railBar: number; fuelKgH: number }[];
+  const steady = () => file('n57-epa-steady').points as { rpm: number; bmepBar: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
+  const N57_LITRES = 2.993;
+  /** Its fuel per stroke, kg per m³ of displacement (the same number as g per litre). */
+  const fuelOf = (p: { rpm: number; fuelKgH: number }) => (p.fuelKgH * 1000) / ((p.rpm / 2) * 60) / N57_LITRES;
 
-  it('the rail pressure follows engine speed as measured on the N57, worked by hand', () => {
-    const bar = (rpm: number) => railPressureAt(1800e5, rpm) / 1e5;
-    expect(bar(1000)).toBeCloseTo(693, 6); // 0.385 of 1800
-    expect(bar(2000)).toBeCloseTo(1182.6, 6); // 0.657
-    expect(bar(1600)).toBeCloseTo(975.24, 6); // 0.519 + 0.4 (0.576 - 0.519) = 0.5418
-    expect(railPressureAt(2000e5, 1600) / 1e5).toBeCloseTo(1083.6, 6);
-    // Flat beyond the ends, and exactly the maximum from 3500 rpm.
-    expect(bar(600)).toBe(bar(1000));
-    for (const rpm of [3500, 3700, 6000]) expect(railPressureAt(1800e5, rpm)).toBe(1800e5);
-    const points = bench();
-    expect(points.length).toBeGreaterThan(10);
-    for (const p of points) expect(Math.abs(bar(p.rpm) - p.railBar), `${p.rpm} rpm`).toBeLessThan(2.1);
+  it('the rail pressure follows engine speed and fuel, worked by hand', () => {
+    const bar = (rpm: number, mgPerLitre: number) => railPressureAt(1800e5, rpm, mgPerLitre / 1000) / 1e5;
+    expect(bar(1000, 140)).toBeCloseTo(693, 6); // 0.385 of 1800
+    expect(bar(2000, 60)).toBeCloseTo(829.8, 6); // 0.461
+    // 1600 rpm, 0.4 of the way from 1500 to 1750: 0.374 + 0.4 x 0.061 = 0.3984 at 60 mg/L and
+    // 0.418 + 0.4 x 0.058 = 0.4412 at 70; at 65, 0.4198 of the maximum.
+    expect(bar(1600, 65)).toBeCloseTo(755.64, 6);
+    expect(railPressureAt(2000e5, 1600, 0.065) / 1e5).toBeCloseTo(839.6, 6);
+    // Flat beyond the ends, and exactly the maximum at speed with much fuel.
+    expect(bar(600, 65)).toBe(bar(1000, 65));
+    expect(bar(6000, 65)).toBe(bar(4400, 65));
+    expect(bar(2000, 5)).toBe(bar(2000, 20));
+    expect(bar(2000, 200)).toBe(bar(2000, 140));
+    for (const [rpm, q] of [[3500, 130], [3700, 145], [4000, 110], [6000, 110]]) expect(railPressureAt(1800e5, rpm, q / 1000)).toBe(1800e5);
   });
 
-  it('the rail pressure never falls as speed rises, nor passes its maximum', () => {
-    let last = 0;
-    for (let rpm = 0; rpm <= 7000; rpm += 10) {
-      const p = railPressureAt(1800e5, rpm);
-      expect(p).toBeGreaterThanOrEqual(last);
-      expect(p).toBeLessThanOrEqual(1800e5);
-      last = p;
-    }
+  it('the rail pressure is the one measured on the N57 over its whole map', () => {
+    const at = (p: { rpm: number; fuelKgH: number }) => railPressureAt(1800e5, p.rpm, fuelOf(p)) / 1e5;
+    const points = steady();
+    expect(points.length).toBe(207);
+    // From 20 mg/L up, what the table covers. Under it (near idle load) the real one falls and rises
+    // again within 45 bar.
+    for (const p of points) expect(Math.abs(at(p) - p.railBar), `${p.rpm} rpm, ${p.bmepBar} bar`).toBeLessThan(fuelOf(p) >= 0.02 ? Math.max(0.055 * p.railBar, 20) : 45);
+    const off = points.map((p) => at(p) / p.railBar - 1);
+    expect(Math.sqrt(off.reduce((a, b) => a + b * b, 0) / off.length)).toBeLessThan(0.02);
+    const full = bench();
+    expect(full.length).toBeGreaterThan(10);
+    for (const p of full) expect(Math.abs(at(p) / p.railBar - 1), `${p.rpm} rpm, full load`).toBeLessThan(0.012);
+  });
+
+  it('the rail pressure never falls as speed or fuel rises, nor passes its maximum', () => {
+    const rpms = Array.from({ length: 141 }, (_, i) => 50 * i), fuels = Array.from({ length: 81 }, (_, i) => 0.002 * i);
+    const p = rpms.map((rpm) => fuels.map((q) => railPressureAt(1800e5, rpm, q)));
+    let fell = 0, over = 0;
+    p.forEach((row, i) => row.forEach((v, j) => {
+      // A rounding error of the interpolation between two equal values is not a fall.
+      if ((i && v < p[i - 1][j] - 1e-3) || (j && v < row[j - 1] - 1e-3)) fell++;
+      if (v > 1800e5) over++;
+    }));
+    expect([fell, over]).toEqual([0, 0]);
   });
 
   it('with the share flattened, as the bench comparison does, the rail is the measured one to the last bit', () => {
-    const share = [...RAIL_SHARE.z];
+    const share = RAIL_SHARE.z.map((row) => [...row]);
     try {
-      RAIL_SHARE.z.fill(1);
-      for (const p of bench()) expect(railPressureAt(p.railBar * 1e5, p.rpm)).toBe(p.railBar * 1e5);
+      for (const row of RAIL_SHARE.z) row.fill(1);
+      for (const p of [...bench(), ...steady()]) expect(railPressureAt(p.railBar * 1e5, p.rpm, fuelOf(p))).toBe(p.railBar * 1e5);
     } finally {
-      share.forEach((z, i) => (RAIL_SHARE.z[i] = z));
+      share.forEach((row, i) => (RAIL_SHARE.z[i] = row));
     }
   });
 
-  it('injects at the pressure of its speed, and says which it was', () => {
-    const at = (rpm: number) => {
-      const sim = new EngineSimulator(hdi(rpm), { trace: false, transient: true });
+  it('injects at the pressure of its speed and fuel, and says which it was', () => {
+    const e = hdi(2000);
+    const max = e.diesel!.railPressure;
+    const displaced = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke;
+    const at = (rpm: number, pedal: number) => {
+      const sim = new EngineSimulator(hdi(rpm, pedal), { trace: false, transient: true });
       sim.step();
-      return sim.step().diesel!;
+      const d = sim.step().diesel!;
+      expect(d.railPressure / railPressureAt(max, rpm, d.fuelPerStroke / displaced)).toBeCloseTo(1, 9);
+      // deg of injection per kg of fuel: by the nozzle flow, with the square root of the pressure.
+      return { rail: d.railPressure, flow: (d.fuelPerStroke / (d.injectionEnd - d.injectionStart)) * 6 * rpm };
     };
-    // deg of injection per kg of fuel at the same speed: by the nozzle flow, with the square root of the pressure.
-    const [low, high] = [at(1500), at(3700)];
-    const max = PRESETS.psa_dw10cted4.diesel!.railPressure;
-    expect(low.railPressure / max).toBeCloseTo(0.519, 9);
-    expect(high.railPressure).toBe(max);
-    const flow = (d: typeof low, rpm: number) => (d.fuelPerStroke / (d.injectionEnd - d.injectionStart)) * 6 * rpm;
-    const ratio = (flow(low, 1500) / flow(high, 3700)) ** 2;
-    // 0.519 of the pressure, less some 60-110 bar in the cylinder.
-    expect(ratio).toBeGreaterThan(0.47);
-    expect(ratio).toBeLessThan(0.53);
+    const light = at(1500, 0.3), full = at(1500, 1), fast = at(3700, 1);
+    expect(light.rail).toBeLessThan(0.8 * full.rail);
+    expect(full.rail).toBeLessThan(0.6 * fast.rail);
+    // The flow goes with the rail pressure less some 40-110 bar in the cylinder.
+    for (const [a, b] of [[light, full], [full, fast]]) {
+      const ratio = (a.flow / b.flow) ** 2;
+      expect(Math.abs(ratio / (a.rail / b.rail) - 1)).toBeLessThan(0.1);
+    }
   });
-
-  const file = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../scripts/data/${name}.json`, import.meta.url))));
-  /** The N57's bench points over its whole map. */
-  const steady = () => file('n57-epa-steady').points as { rpm: number; bmepBar: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
-  const N57_LITRES = 2.993;
-
 
   it('the default EGR rate of a diesel falls with speed, worked by hand; a petrol engine\'s does not', () => {
     const x = [800, 1000, 1500, 2000, 2250, 2500, 3000, 3500, 4000, 4250, 4800];

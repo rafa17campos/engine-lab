@@ -63,20 +63,25 @@ describe('Rust/Wasm simulator', () => {
     rs.free();
   });
 
-  it('takes the diesel\'s rail pressure from the speed like the TypeScript one', () => {
-    for (const rpm of [800, 1000, 1310, 2000, 2875, 3499, 3500, 4200]) {
+  it('takes the diesel\'s rail pressure from the speed and the fuel like the TypeScript one', () => {
+    const rails = new Set<number>();
+    for (const [rpm, pedal] of [[800, 1], [1000, 0.12], [1310, 0.5], [2000, 0.25], [2000, 1], [2875, 0.7], [3499, 0.35], [3500, 1], [4200, 0.08], [4200, 1], [4700, 0.6]]) {
       const e = cloneConfig(PRESETS.psa_dw10cted4);
-      e.operating = { rpm, throttle: 1 };
+      const displaced = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke;
+      e.operating = { rpm, throttle: pedal };
       const opts = { trace: false, transient: true };
       const ts = new EngineSimulator(cloneConfig(e), opts);
       const rs = new WasmEngineSimulator(cloneConfig(e), opts);
       for (let i = 0; i < 2; i++) {
         const r = ts.step(i > 0);
         expect(rs.step(i > 0)).toEqual(r);
-        if (i) expect(r.diesel!.railPressure).toBe(railPressureAt(e.diesel!.railPressure, rpm));
+        if (!i) continue;
+        expect(r.diesel!.railPressure / railPressureAt(e.diesel!.railPressure, rpm, r.diesel!.fuelPerStroke / displaced)).toBeCloseTo(1, 9);
+        rails.add(r.diesel!.railPressure);
       }
       rs.free();
     }
+    expect(rails.size).toBeGreaterThan(8);
   });
 
   it('moves the cam phasers like the TypeScript one', () => {

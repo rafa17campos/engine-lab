@@ -24,10 +24,15 @@ pub fn lookup1d(map: &Map1D, x: f64) -> f64 {
     map.z[i] + (map.z[j] - map.z[i]) * f
 }
 
-/// Rail pressure the ECU holds at a speed, Pa, from the highest one the system gives (diesel).
-pub fn rail_pressure_at(max: f64, rpm: f64) -> f64 {
-    let (i, j, f) = clamp_index(&rail_share::X, rpm);
-    max * (rail_share::Z[i] + (rail_share::Z[j] - rail_share::Z[i]) * f)
+/// Rail pressure the ECU holds, Pa, from the highest one the system gives (diesel), at a speed and for
+/// the fuel of one injection, kg per stroke per m3 of displacement.
+pub fn rail_pressure_at(max: f64, rpm: f64, fuel: f64) -> f64 {
+    let z = &rail_share::Z;
+    let (i0, i1, fx) = clamp_index(&rail_share::X, rpm);
+    let (j0, j1, fy) = clamp_index(&rail_share::Y, fuel * 1000.0);
+    let a = z[j0][i0] + (z[j0][i1] - z[j0][i0]) * fx;
+    let b = z[j1][i0] + (z[j1][i1] - z[j1][i0]) * fx;
+    max * (a + (b - a) * fy)
 }
 
 pub fn lookup2d(map: &Map2D, x: f64, y: f64) -> f64 {
