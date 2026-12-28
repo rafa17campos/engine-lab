@@ -1,5 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { sharingRuns } from '../src/core/analysis';
+import { checkCell } from '../src/core/calibrate';
+import { PRESETS } from '../src/core/engines/presets';
 import type { ShippedCalibration } from '../src/ui/calibrationCache';
 
 const read = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../public/calibrations/${name}.json`, import.meta.url))));
@@ -22,3 +25,18 @@ describe.each(shipped.map((c) => [`${c.presetId}, ${c.goal}`, c] as const))('shi
     expect(full.filter((x) => x.after.torque < 0.98 * best(x.rpm)).map((x) => x.rpm)).toEqual([]);
   });
 });
+
+it('the DW10\'s cells at 800 rpm and part pedal settle, before and after, and give what the files say', () => {
+  // The files were made before a diesel cell that does not settle counted as a bad one. The rest of
+  // their points were seen to settle then; these were not looked at.
+  const hdi = PRESETS.psa_dw10cted4;
+  sharingRuns(() => {
+    for (const c of shipped.filter((x) => x.presetId === 'psa_dw10cted4')) for (const cell of c.cells.filter((x) => x.rpm === 800 && x.pedal > 0 && x.pedal < 1)) {
+      for (const [when, ecu] of [['before', hdi.ecu!], ['after', c.ecu]] as ['before' | 'after', typeof c.ecu][]) {
+        const now = checkCell({ ...hdi, ecu }, cell.rpm, cell.pedal, c.goal), at = `${c.goal}, ${cell.pedal}, ${when}`;
+        expect(now.ok, at).toBe(true);
+        expect(now.torque / cell[when].torque, at).toBeCloseTo(1, 3);
+      }
+    }
+  });
+}, 300000);

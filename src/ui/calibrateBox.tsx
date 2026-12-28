@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { EcuConfig } from '../core/ecu';
-import { assembleEcu, calibrationGoals, calibrationPedals, calibrationRpms, CalibrationGoal, hasBoostPhase, isDieselConfig } from '../core/calibrate';
+import { assembleEcu, calibrationGoals, calibrationPedals, calibrationRpms, CalibrationGoal, CellOutcome, hasBoostPhase, isDieselConfig } from '../core/calibrate';
 import { num } from './format';
 import { clock, LearnProgress, timeLeft } from './progress';
 import { mapKey } from '../core/engineMap';
@@ -231,8 +231,13 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
   // Part load: change in fuel per kWh, weighted equally per cell.
   const partFuel = part.length ? part.reduce((s, c) => s + pct(c.after.bsfc, c.before.bsfc), 0) / part.length : 0;
   const peak = (k: 'before' | 'after') => Math.max(...full.map((c) => c[k].torque));
-  const outBefore = run.cells.filter((c) => !c.before.ok).length + run.boosts.filter((b) => !b.before.ok).length;
-  const outAfter = run.cells.filter((c) => !c.after.ok).length + run.boosts.filter((b) => !b.after.ok).length;
+  /** Cells and boosts, before and after, that do not settle, or that do and are out of the limits. */
+  const bad = (unsettled: boolean) => {
+    const count = (k: 'before' | 'after') => [...run.cells, ...run.boosts].filter((c) => !c[k].ok && !!c[k].unsettled === unsettled).length;
+    return { before: count('before'), after: count('after'), total: run.cells.length + run.boosts.length };
+  };
+  const unsettled = bad(true);
+  const why = (o: CellOutcome) => (o.ok ? undefined : t(o.unsettled ? 'calibrate.notSettled' : 'calibrate.outOfLimits'));
   const changed = countChanges(run.config.ecu!, run.ecu!);
   return (
     <div className="calibrate-result">
@@ -240,7 +245,8 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
       <ul className="calibrate-summary">
         <li>{t('calibrate.summary.peak', { before: num(peak('before'), 0), after: num(peak('after'), 0), change: sign(pct(peak('after'), peak('before'))) })}</li>
         {part.length > 0 && <li>{t('calibrate.summary.partFuel', { change: sign(partFuel) })}</li>}
-        <li>{t('calibrate.summary.limits', { before: outBefore, after: outAfter, total: run.cells.length + run.boosts.length })}</li>
+        <li>{t('calibrate.summary.limits', bad(false))}</li>
+        {unsettled.before + unsettled.after > 0 && <li>{t('calibrate.summary.unsettled', unsettled)}</li>}
         <li>{t('calibrate.summary.changed', { list: changed.map(([k, n]) => t('calibrate.summary.mapChanged', { map: t(`ecu.maps.${k}.name`), count: n })).join(', ') || t('calibrate.summary.none') })}</li>
       </ul>
       <table className="energy-table calibrate-table">
@@ -263,8 +269,8 @@ function CalibrationResult({ run, stale, onApply, onDiscard }: { run: Calibratio
             return (
               <tr key={c.rpm}>
                 <td>{num(c.rpm)}</td>
-                <td className={c.before.ok ? '' : 'cell-bad'} title={c.before.ok ? undefined : t('calibrate.outOfLimits')}>{num(c.before.torque, 0)}</td>
-                <td className={c.after.ok ? '' : 'cell-bad'} title={c.after.ok ? undefined : t('calibrate.outOfLimits')}>{num(c.after.torque, 0)} <span className="hint">({sign(pct(c.after.torque, c.before.torque))})</span></td>
+                <td className={c.before.ok ? '' : 'cell-bad'} title={why(c.before)}>{num(c.before.torque, 0)}</td>
+                <td className={c.after.ok ? '' : 'cell-bad'} title={why(c.after)}>{num(c.after.torque, 0)} <span className="hint">({sign(pct(c.after.torque, c.before.torque))})</span></td>
                 <td>{num(c.before.bsfc, 0)}</td>
                 <td>{num(c.after.bsfc, 0)}</td>
                 {run.boosts.length > 0 && <td>{b && b0 !== undefined ? `${num(b0 / 1e5, 2)} → ${num(b.boost / 1e5, 2)}` : ''}</td>}

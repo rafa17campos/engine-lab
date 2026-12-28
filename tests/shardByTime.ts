@@ -20,6 +20,7 @@ const SECONDS: Record<string, number> = {
   'calibrate.test.ts': 70,
   'drive.test.ts': 70,
   'emissions.test.ts': 60,
+  'shippedCalibrations.test.ts': 60,
   'cycle.test.ts': 50,
   'calibrationHolds.test.ts': 40,
   'runnerWaves.test.ts': 40,

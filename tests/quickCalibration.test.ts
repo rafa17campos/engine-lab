@@ -1,14 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SimulationOptions } from '../src/core/simulator';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CycleResult, SimulationOptions } from '../src/core/simulator';
 
-/** Every simulator the calibration creates: whether on the quick options, and the pedal. */
-const sims = vi.hoisted(() => ({ made: [] as { quick: boolean; pedal: number }[], cycles: undefined as number | undefined }));
+/** Every simulator the calibration creates: whether on the quick options, and the pedal. `gives`: what they give, without running. */
+const sims = vi.hoisted(() => ({
+  made: [] as { quick: boolean; pedal: number }[],
+  cycles: undefined as number | undefined,
+  gives: undefined as ((e: Parameters<typeof import('../src/core/backend').createSimulator>[0], quick: boolean) => CycleResult) | undefined,
+}));
 vi.mock('../src/core/backend', async (original) => {
   const real = await original<typeof import('../src/core/backend')>();
   return {
     ...real,
     createSimulator: (e: Parameters<typeof real.createSimulator>[0], options?: SimulationOptions) => {
       sims.made.push({ quick: real.runsQuick(), pedal: e.operating.throttle });
+      const { gives } = sims, quick = real.runsQuick();
+      if (gives) return { run: () => gives(e, quick), stateSnapshot: () => ({ gas: [] }) };
       return real.createSimulator(e, sims.cycles ? { ...options, maxCycles: sims.cycles } : options);
     },
   };
@@ -17,6 +23,7 @@ vi.mock('../src/core/backend', async (original) => {
 import { withQuick } from '../src/core/backend';
 import { calibrateBoost, calibrateCell, checkCell, CellResult } from '../src/core/calibrate';
 import { cloneConfig, EngineConfig } from '../src/core/config';
+import { lookup1D, lookup2D } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { runPoint } from '../src/core/analysis';
 
@@ -88,4 +95,55 @@ describe('quick ECU calibration', () => {
     expect(c.after.ok).toBe(true);
     expect(c.after.torque).toBeGreaterThan(310);
   }, 600000);
+});
+
+describe('calibration of points that do not settle', () => {
+  const hdi = PRESETS.psa_dw10cted4;
+  /** A point of each engine within the limits: what the simulators give here, but for the torque and whether they settle. */
+  let diesel: CycleResult, petrol: CycleResult;
+  beforeAll(() => {
+    const point = (e: EngineConfig, rpm: number, throttle: number) => ({ ...runPoint({ ...e, operating: { rpm, throttle } }, { trace: false }).result, settling: undefined });
+    sims.gives = undefined;
+    sims.cycles = undefined;
+    diesel = point(hdi, 2000, 0.5);
+    petrol = point(sr500, 4000, 0.35);
+  }, 60000);
+  beforeEach(() => { sims.made = []; sims.cycles = undefined; });
+  afterEach(() => { sims.gives = undefined; });
+
+  it('a cell that settles in quick and not in full is searched again in full', () => {
+    // 10 % of EGR gives the most, but in full it does not settle; then, 20 %.
+    sims.gives = (e, quick) => {
+      const egr = lookup2D(e.ecu!.egr!, 2000, 0.5);
+      return { ...diesel, torque: egr === 0.1 ? 210 : egr === 0.2 ? 205 : 200, converged: quick || egr !== 0.1 };
+    };
+    const c = inQuick(() => calibrateCell(hdi, 2000, 0.5, 'power'));
+    expect(c.egr).toBe(0.2);
+    expect(c.after).toEqual({ torque: 205, bsfc: diesel.bsfc, ok: true });
+    // A search is the point as it is, five starts, four EGR rates and five starts more; what it chooses
+    // runs in full. First in quick, then in full.
+    expect([quickRuns(), fullRuns()]).toEqual([15, 1 + 15 + 1]);
+  });
+
+  it('a boost that does not settle holds back like a limit: the gap up to it is halved', () => {
+    // It tries 1.12 bar and 1.40, which does not settle; between them 1.26, which does, and 1.33, which does not.
+    sims.gives = (e) => {
+      const boost = lookup1D(e.ecu!.boost!, 2000);
+      return { ...diesel, torque: boost / 1000, converged: boost <= 1.3e5 };
+    };
+    const b = calibrateBoost(hdi, 2000, 'power');
+    expect(b.boost).toBe(126000);
+    expect(b.after).toEqual({ torque: 126, bsfc: diesel.bsfc, ok: true });
+  });
+
+  it('a diesel cell that does not settle is not good, and says why; on a petrol engine it counts', () => {
+    for (const converged of [true, false]) {
+      sims.gives = (e) => ({ ...(e.fuel.id === 'diesel' ? diesel : petrol), converged });
+      const of = (r: CycleResult) => ({ torque: r.torque, bsfc: r.bsfc });
+      const bad = converged ? { ok: true } : { ok: false, unsettled: true };
+      expect(checkCell(hdi, 2000, 0.5, 'power')).toEqual({ ...of(diesel), ...bad });
+      expect(calibrateCell(hdi, 2000, 0.5, 'power').after).toEqual({ ...of(diesel), ...bad });
+      expect(checkCell(sr500, 4000, 0.35, 'power')).toEqual({ ...of(petrol), ok: true });
+    }
+  });
 });

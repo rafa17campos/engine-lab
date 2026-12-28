@@ -188,10 +188,15 @@ const forPower = (goal: CalibrationGoal, pedal: number) => goal !== 'economy' ||
 export interface CellOutcome {
   torque: number;
   bsfc: number;
+  /** Within the limits, and settled if it has to (`settles`). */
   ok: boolean;
+  /** It does not settle and had to: these are the figures of its last cycle, so the limits say nothing. */
+  unsettled?: true;
 }
 
-const outcome = (e: EngineConfig, r: CycleResult, limits: Limits): CellOutcome => ({ torque: r.torque, bsfc: r.bsfc, ok: withinLimits(e, r, false, limits) });
+const outcome = (e: EngineConfig, r: CycleResult, limits: Limits): CellOutcome => ({
+  torque: r.torque, bsfc: r.bsfc, ...(settles(e, r) ? { ok: withinLimits(e, r, false, limits) } : { ok: false, unsettled: true }),
+});
 
 /** A run with the full model from cold, whatever the search runs on: what the values chosen really give. */
 const inFull = (e: EngineConfig): CycleResult => withQuick(false, () => runPoint(e, { trace: false }).result);
@@ -362,6 +367,7 @@ export function calibrateCell(e: EngineConfig, rpm: number, pedal: number, goal:
   if (runsQuick() && pedal < 0.999) {
     try {
       const found = cell(e, rpm, pedal, goal, { limits, onLimit: () => { throw LIMIT_DECIDED; } });
+      // In full, what it chose can pass a limit or, on a diesel, not settle.
       if (found.after.ok) return found;
     } catch (err) {
       if (err !== LIMIT_DECIDED) throw err;
@@ -597,8 +603,6 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
   // With the EGR chosen (it moves the charge), the timing once more around the one found.
   best = timing(breathing.base, best.value);
   const after = inFull(best.e);
-  // Settled in quick but not in full: the cell is searched again in full.
-  if (runsQuick() && !settles(best.e, after)) search.onLimit?.();
   return { rpm, pedal, charge: after.ecu?.charge ?? 0, injection: best.value, smoke, ...breathing.chosen, before: outcomeBefore(e, start, before, limits), after: outcome(best.e, after, limits) };
 }
 
