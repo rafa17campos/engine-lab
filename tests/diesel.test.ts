@@ -272,8 +272,9 @@ describe('diesel (compression ignition)', () => {
         // Through three it runs down, and at full pedal about half of the air was its boost.
         expect(share).toBeGreaterThan(cut === 1 ? 0.85 : 0.4);
         expect(share).toBeLessThan(1.1);
-        // Half pedal: never more than it asks for, which the engine left alone ends up getting.
-        if (pedal === 0.5) expect(fired[first].fuel).toBeLessThanOrEqual(uncut[uncut.length - 1].fuel * (1 + 1e-9));
+        // Half pedal: never more than it asks for, which the engine left alone ends up getting, but for
+        // the few parts per million that the metering adds for the fuel blown back out of the intake.
+        if (pedal === 0.5) expect(fired[first].fuel).toBeLessThanOrEqual(uncut[uncut.length - 1].fuel * (1 + 1e-5));
         // Full pedal asks for more than the smoke limit gives: as much fuel for its air as without the cut.
         else expect(fired[first].fuel / fired.air[3 + cut] / (uncut[first].fuel / uncut.air[3 + cut])).toBeCloseTo(1, 9);
       }
