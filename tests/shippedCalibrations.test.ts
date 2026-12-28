@@ -30,8 +30,11 @@ it('the DW10\'s cells at 800 rpm and part pedal settle, before and after, and gi
   // The files were made before a diesel cell that does not settle counted as a bad one. The rest of
   // their points were seen to settle then; these were not looked at.
   const hdi = PRESETS.psa_dw10cted4;
+  const files = shipped.filter((x) => x.presetId === 'psa_dw10cted4'), low = (c: ShippedCalibration) => c.cells.filter((x) => x.rpm === 800 && x.pedal > 0 && x.pedal < 1);
+  expect(files.map((c) => c.goal).sort()).toEqual(['power', 'stage1']);
+  for (const c of files) expect(low(c).map((x) => x.pedal).sort(), c.goal).toEqual([0.25, 0.5, 0.75]);
   sharingRuns(() => {
-    for (const c of shipped.filter((x) => x.presetId === 'psa_dw10cted4')) for (const cell of c.cells.filter((x) => x.rpm === 800 && x.pedal > 0 && x.pedal < 1)) {
+    for (const c of files) for (const cell of low(c)) {
       for (const [when, ecu] of [['before', hdi.ecu!], ['after', c.ecu]] as ['before' | 'after', typeof c.ecu][]) {
         const now = checkCell({ ...hdi, ecu }, cell.rpm, cell.pedal, c.goal), at = `${c.goal}, ${cell.pedal}, ${when}`;
         expect(now.ok, at).toBe(true);
