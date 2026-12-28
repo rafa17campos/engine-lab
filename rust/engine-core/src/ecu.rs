@@ -1,7 +1,7 @@
 //! Engine control unit, the part that runs every cycle: map lookups and knock control.
 //! The default calibration (MBT map, presets' maps) stays in src/core/ecu.ts.
 
-use crate::config::{EcuConfig, EngineConfig, Map1D, Map2D};
+use crate::config::{rail_share, EcuConfig, EngineConfig, Map1D, Map2D};
 use crate::jsmath as m;
 
 fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
@@ -22,6 +22,12 @@ fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
 pub fn lookup1d(map: &Map1D, x: f64) -> f64 {
     let (i, j, f) = clamp_index(&map.x, x);
     map.z[i] + (map.z[j] - map.z[i]) * f
+}
+
+/// Rail pressure the ECU holds at a speed, Pa, from the highest one the system gives (diesel).
+pub fn rail_pressure_at(max: f64, rpm: f64) -> f64 {
+    let (i, j, f) = clamp_index(&rail_share::X, rpm);
+    max * (rail_share::Z[i] + (rail_share::Z[j] - rail_share::Z[i]) * f)
 }
 
 pub fn lookup2d(map: &Map2D, x: f64, y: f64) -> f64 {

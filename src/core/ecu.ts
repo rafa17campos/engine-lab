@@ -19,7 +19,7 @@
  * up to 2 or more with boost. It is the load signal a real ECU computes from its
  * air-flow meter or manifold pressure sensor.
  */
-import { EngineConfig } from './config';
+import { EngineConfig, RAIL_SHARE } from './config';
 import { burnDuration, wiebeAngle } from './models/combustion';
 import { FUELS } from './thermo/fuels';
 import { Valve } from './valves';
@@ -91,6 +91,11 @@ function clampIndex(axis: number[], v: number): [number, number, number] {
 export function lookup1D(m: Map1D, x: number): number {
   const [i, j, f] = clampIndex(m.x, x);
   return m.z[i] + (m.z[j] - m.z[i]) * f;
+}
+
+/** Rail pressure the ECU holds at a speed, Pa, from the highest one the system gives (diesel). */
+export function railPressureAt(max: number, rpm: number): number {
+  return max * lookup1D(RAIL_SHARE, rpm);
 }
 
 export function lookup2D(m: Map2D, x: number, y: number): number {

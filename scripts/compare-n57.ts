@@ -15,7 +15,7 @@
  * and PMEP are doubtful; CA50 and CA90 come from the shape of the heat release and hold.
  */
 import { readFileSync } from 'node:fs';
-import { cloneConfig, DIESEL_DATA, EngineConfig, setCylinderCount, TURBO_DATA } from '../src/core/config';
+import { cloneConfig, DIESEL_DATA, EngineConfig, RAIL_SHARE, setCylinderCount, TURBO_DATA } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { EngineSimulator } from '../src/core/simulator';
 
@@ -56,6 +56,8 @@ const NOZZLE = 1.5;
 // compressor: 0.91 of the way to the 25 degC cell air (a car's air-to-air cooler does about 0.75).
 (TURBO_DATA as { intercoolerEffectiveness: number }).intercoolerEffectiveness = 0.91;
 (DIESEL_DATA as { nozzleAreaPerVolume: number }).nozzleAreaPerVolume *= NOZZLE;
+// The rail pressure is the measured one at each speed, not the model's share of a maximum.
+RAIL_SHARE.z.fill(1);
 
 // The car's exhaust line (NOx trap, filter, SCR) holds 1.6-1.85 bar after the turbine at speed:
 // the outlet is narrowed to this share of its area, where the model does too.
@@ -106,6 +108,7 @@ for (const p of data.points) {
     soi += r.ca50 - p.ca50;
     r = run();
   }
+  if (r.diesel!.railPressure !== p.railBar * 1e5) throw new Error(`rail at ${p.rpm} rpm: ${r.diesel!.railPressure / 1e5} bar, measured ${p.railBar}`);
   const tb = r.turbo!;
   if (process.env.FILL) {
     // Filling: the charge trapped at intake closing against a cylinder of manifold gas.

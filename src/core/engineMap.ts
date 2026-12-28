@@ -108,7 +108,9 @@ export interface EngineMap {
  * 22 (diesel engines only): in the ignition delay the pressure term adds to the temperature term
  *    again (19 had made them multiply): the independent sources print it so, and it is what measured
  *    delays bear out (see ignitionDelayDegrees). The delay is about twice as long, so the fuel
- *    lights later and more of it burns at once. Petrol engines keep 21.
+ *    lights later and more of it burns at once. The rail pressure follows engine speed (RAIL_SHARE):
+ *    it was its maximum at any speed, so below 3500 rpm the fuel now goes in and mixes more
+ *    slowly. Petrol engines keep 21.
  * Not counted: a diesel cylinder no longer misses its injection when the start moves from after to
  *    before TDC between cycles. Of what a map holds, only a turbo step whose injection map crosses
  *    TDC from one pedal to the other saw it, in its first cycle: in the DW10 with its stage 1

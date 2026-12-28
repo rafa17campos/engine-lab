@@ -103,7 +103,8 @@ export interface EngineConfig {
   };
   /**
    * Common-rail injection of a compression-ignition (diesel) engine. injectionStart: start
-   * of the main injection, deg BTDC. railPressure: fuel pressure at the nozzle, Pa.
+   * of the main injection, deg BTDC. railPressure: the highest fuel pressure at the nozzle, Pa,
+   * reached at high speed; the one used at each speed is a share of it (RAIL_SHARE).
    * With diesel, equivalenceRatio is the richest mixture the pedal can ask for (the smoke
    * limit) and the pedal meters fuel: there is no throttle.
    */
@@ -400,6 +401,17 @@ export type InjectionType = 'vapour' | 'port' | 'direct';
 
 /** Injection settings used when a diesel config does not give them. */
 export const DEFAULT_DIESEL_INJECTION = { injectionStart: 6, railPressure: 1600e5 };
+
+/**
+ * Rail pressure over engine speed, as a share of its maximum (diesel.railPressure): what a BMW N57
+ * holds at full load, 693 bar at 1000 rpm to 1800 from 3500 (US EPA test data package, 2018: the
+ * railBar of scripts/data/n57-epa-fullload.json over 1800). Linear between speeds, flat beyond them.
+ * That data is full load only, so load does not count here: real engines run lower at part load.
+ */
+export const RAIL_SHARE = {
+  x: [1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 3000, 3250, 3500],
+  z: [0.385, 0.457, 0.519, 0.576, 0.657, 0.737, 0.817, 0.889, 0.938, 0.969, 1],
+};
 
 /**
  * Diesel combustion constants. Spray: total nozzle hole area per unit of cylinder

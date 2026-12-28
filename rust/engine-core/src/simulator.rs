@@ -7,7 +7,7 @@
 //! point operations, so with the `js-math` feature both give the same numbers.
 
 use crate::config::{diesel_data as dd, turbo_data as td, *};
-use crate::ecu::{ecu_command, EcuCommand, KnockControl, MAX_RETARD};
+use crate::ecu::{ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
 use crate::jsmath as m;
 use crate::models::*;
 use crate::result::*;
@@ -2306,7 +2306,7 @@ impl EngineSimulator {
             let soi = if late { wrap_cycle(la) } else { start };
             let m_fuel = self.direct_fuel_for(c, o);
             let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
-            let dp = m::max(rail - self.p[i], 1e5);
+            let dp = m::max(rail_pressure_at(rail, self.config.operating.rpm) - self.p[i], 1e5);
             let velocity = m::sqrt((2.0 * dp) / rho_f);
             let rate = dd::NOZZLE_CD * dd::NOZZLE_AREA_PER_VOLUME * self.geom.displaced * rho_f * velocity;
             self.cyc[c].diesel = Some(DieselCycle {
@@ -3019,7 +3019,7 @@ impl EngineSimulator {
             premixed_fraction: Num(if d.injected > 0.0 { (d.n_premixed * self.gas.molar_mass[I_FUEL]) / d.injected } else { 0.0 }),
             max_pressure_rise: Num(d.max_rise),
             fuel_per_stroke: Num(d.injected),
-            rail_pressure: Num(rail),
+            rail_pressure: Num(rail_pressure_at(rail, self.config.operating.rpm)),
             flame_temperature: Num(self.flame_peak),
             trapped_lambda: Num(self.trapped_lambda(d.injected)),
         })

@@ -1001,6 +1001,7 @@ function MoreData({ r, config }: { r: CycleResult; config: EngineConfig }) {
         ...(r.diesel ? [
           [t('results.injection'), `${deg(r.diesel.injectionStart, 1)} → ${deg(r.diesel.injectionEnd, 1)}`],
           [t('results.fuelPerStroke'), `${num(r.diesel.fuelPerStroke * 1e6, 1)} mg`],
+          [t('results.railPressure'), `${num(r.diesel.railPressure / 1e5, 0)} bar`],
           [t('results.pressureRise'), `${num(r.diesel.maxPressureRise / 1e5, 1)} bar/°`],
           [t('results.flameTemperature'), `${num(r.diesel.flameTemperature - 273.15, 0)} °C`],
           [t('results.lambdaNow'), num(r.emissions.lambda, 2)],

@@ -369,6 +369,12 @@ pub const DIRECT_INJECTION_ANGLE: f64 = 420.0;
 pub const FUEL_TEMPERATURE: f64 = 320.0;
 pub const DEFAULT_DIESEL_INJECTION: (f64, f64) = (6.0, 1600e5);
 
+/// Rail pressure over engine speed, as a share of its maximum (source in the TypeScript twin).
+pub mod rail_share {
+    pub const X: [f64; 11] = [1000.0, 1250.0, 1500.0, 1750.0, 2000.0, 2250.0, 2500.0, 2750.0, 3000.0, 3250.0, 3500.0];
+    pub const Z: [f64; 11] = [0.385, 0.457, 0.519, 0.576, 0.657, 0.737, 0.817, 0.889, 0.938, 0.969, 1.0];
+}
+
 /// A kind of compressor from a measured map (see COMPRESSOR_DATA in src/core/config.ts), flows
 /// scaled to the wheel's trim. The surge line is only read by the diagnosis (TypeScript).
 #[derive(Clone, Copy, Debug)]

@@ -5,7 +5,7 @@ import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
 import { burnDuration, wiebe, wiebeAngle, wiebeRate } from './models/combustion';
 import { chenFlynnFmep } from './models/friction';
-import { EcuCommand, ecuCommand, KNOCK, KnockControl } from './ecu';
+import { EcuCommand, ecuCommand, KNOCK, KnockControl, railPressureAt } from './ecu';
 import { adiabatic, HeatTransferModel, woschni } from './models/heatTransfer';
 import { ignitionDelayDegrees } from './models/ignition';
 import { autoignitionDelay } from './models/knock';
@@ -228,6 +228,7 @@ export interface DieselResult {
   maxPressureRise: number;
   /** Fuel injected per cylinder per cycle, kg. */
   fuelPerStroke: number;
+  /** Rail pressure at this speed, Pa. */
   railPressure: number;
   /** Peak adiabatic temperature of the stoichiometric flame, K. */
   flameTemperature: number;
@@ -1923,7 +1924,7 @@ export class EngineSimulator {
       const soi = late ? wrapCycle(la) : start;
       const mFuel = this.directFuelFor(c, o);
       const rhoF = g.fuel.liquidDensity ?? 830;
-      const dp = Math.max(inj.railPressure - this.p[i], 1e5);
+      const dp = Math.max(railPressureAt(inj.railPressure, e.operating.rpm) - this.p[i], 1e5);
       const velocity = Math.sqrt((2 * dp) / rhoF);
       const rate = D.nozzleCd * D.nozzleAreaPerVolume * this.geom.displaced * rhoF * velocity;
       cyc.diesel = {
@@ -2549,7 +2550,7 @@ export class EngineSimulator {
       premixedFraction: d.injected > 0 ? (d.nPremixed * this.gas.molarMass[I_FUEL]) / d.injected : 0,
       maxPressureRise: d.maxRise,
       fuelPerStroke: d.injected,
-      railPressure: inj.railPressure,
+      railPressure: railPressureAt(inj.railPressure, this.config.operating.rpm),
       flameTemperature: this.flamePeak,
       trappedLambda: this.trappedLambda(d.injected),
     };
