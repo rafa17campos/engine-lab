@@ -49,11 +49,10 @@ export function saveRun(r: CalibrationRun) {
 }
 
 /**
- * Whether what it found still holds for the model and the rules of now. Without versions it was saved
- * before MAP_PHYSICS 22, which changed only the diesels.
+ * Whether what it found still holds for the model and the rules of now. The runs saved before the
+ * versions were kept are of physics 21 (petrol and diesel alike) and rules 2.
  */
-function isCurrent({ config, physics, rules }: SavedRun): boolean {
-  if (physics === undefined && rules === undefined) return !isDieselConfig(config);
+function isCurrent({ config, physics = 21, rules = 2 }: SavedRun): boolean {
   return physics === physicsVersion(config) && rules === CALIBRATION_RULES;
 }
 
