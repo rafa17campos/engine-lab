@@ -1,7 +1,7 @@
 //! Engine control unit, the part that runs every cycle: map lookups and knock control.
 //! The default calibration (MBT map, presets' maps) stays in src/core/ecu.ts.
 
-use crate::config::{EcuConfig, EngineConfig, Map1D, Map2D};
+use crate::config::{rail_share, EcuConfig, EngineConfig, Map1D, Map2D};
 use crate::jsmath as m;
 
 fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
@@ -22,6 +22,20 @@ fn clamp_index(axis: &[f64], v: f64) -> (usize, usize, f64) {
 pub fn lookup1d(map: &Map1D, x: f64) -> f64 {
     let (i, j, f) = clamp_index(&map.x, x);
     map.z[i] + (map.z[j] - map.z[i]) * f
+}
+
+/// Lowest rail pressure held, Pa, or the maximum if that is lower (an assumption, see ecu.ts).
+const RAIL_FLOOR: f64 = 250e5;
+
+/// Rail pressure the ECU holds, Pa, from the highest one the system gives (diesel), at a speed and for
+/// the fuel of one injection, kg per stroke per m3 of displacement.
+pub fn rail_pressure_at(max: f64, rpm: f64, fuel: f64) -> f64 {
+    let z = &rail_share::Z;
+    let (i0, i1, fx) = clamp_index(&rail_share::X, rpm);
+    let (j0, j1, fy) = clamp_index(&rail_share::Y, fuel * 1000.0);
+    let a = z[j0][i0] + (z[j0][i1] - z[j0][i0]) * fx;
+    let b = z[j1][i0] + (z[j1][i1] - z[j1][i0]) * fx;
+    m::max(max * (a + (b - a) * fy), m::min(max, RAIL_FLOOR))
 }
 
 pub fn lookup2d(map: &Map2D, x: f64, y: f64) -> f64 {

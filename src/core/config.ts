@@ -103,7 +103,8 @@ export interface EngineConfig {
   };
   /**
    * Common-rail injection of a compression-ignition (diesel) engine. injectionStart: start
-   * of the main injection, deg BTDC. railPressure: fuel pressure at the nozzle, Pa.
+   * of the main injection, deg BTDC. railPressure: the highest fuel pressure at the nozzle, Pa,
+   * reached at high speed and load; the one used is a share of it, by speed and fuel (RAIL_SHARE).
    * With diesel, equivalenceRatio is the richest mixture the pedal can ask for (the smoke
    * limit) and the pedal meters fuel: there is no throttle.
    */
@@ -400,6 +401,35 @@ export type InjectionType = 'vapour' | 'port' | 'direct';
 
 /** Injection settings used when a diesel config does not give them. */
 export const DEFAULT_DIESEL_INJECTION = { injectionStart: 6, railPressure: 1600e5 };
+
+/**
+ * Rail pressure by engine speed (x) and fuel per stroke, mg per litre of displacement (y), as a share
+ * of its maximum (diesel.railPressure): the two axes real ECUs index it on. What a BMW N57 holds over
+ * its whole map, 207 steady points from 1000 to 4400 rpm and 1.1 to 24 bar of BMEP, 305 to 1800 bar (US
+ * EPA test data package, 2018: scripts/data/n57-epa-steady.json, railBar over 1800). Its points of
+ * each speed interpolated every 10 mg/L; readings within 5 bar of 1800 count as 1800, and the few
+ * places that fell with speed or with fuel are levelled out (by 0.003 at most). Linear between, flat
+ * beyond: from 3500 rpm at the most fuel, and from about 100 mg/L at 4000, it is the maximum.
+ */
+export const RAIL_SHARE = {
+  x: [1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 3000, 3250, 3500, 3750, 4000, 4250, 4400],
+  y: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140],
+  z: [
+    [0.17, 0.188, 0.201, 0.205, 0.227, 0.227, 0.253, 0.302, 0.348, 0.367, 0.383, 0.401, 0.405, 0.41, 0.412],
+    [0.17, 0.208, 0.254, 0.254, 0.26, 0.277, 0.307, 0.348, 0.397, 0.407, 0.416, 0.427, 0.433, 0.434, 0.436],
+    [0.205, 0.238, 0.284, 0.284, 0.329, 0.35, 0.373, 0.415, 0.443, 0.46, 0.473, 0.482, 0.489, 0.489, 0.493],
+    [0.252, 0.297, 0.323, 0.345, 0.394, 0.43, 0.452, 0.485, 0.493, 0.511, 0.523, 0.54, 0.55, 0.55, 0.55],
+    [0.287, 0.339, 0.374, 0.435, 0.461, 0.485, 0.5, 0.525, 0.537, 0.559, 0.573, 0.599, 0.634, 0.634, 0.638],
+    [0.328, 0.388, 0.418, 0.476, 0.506, 0.529, 0.535, 0.553, 0.573, 0.607, 0.634, 0.676, 0.736, 0.736, 0.742],
+    [0.358, 0.419, 0.455, 0.505, 0.535, 0.566, 0.566, 0.584, 0.612, 0.66, 0.701, 0.762, 0.844, 0.844, 0.852],
+    [0.379, 0.448, 0.5, 0.534, 0.563, 0.592, 0.597, 0.62, 0.652, 0.725, 0.791, 0.863, 0.937, 0.937, 0.953],
+    [0.385, 0.455, 0.512, 0.557, 0.597, 0.616, 0.636, 0.665, 0.711, 0.791, 0.877, 0.936, 0.998, 0.998, 0.998],
+    [0.385, 0.457, 0.514, 0.563, 0.626, 0.663, 0.706, 0.744, 0.803, 0.872, 0.947, 0.977, 1, 1, 1],
+    [0.385, 0.457, 0.514, 0.567, 0.646, 0.723, 0.781, 0.829, 0.886, 0.938, 0.994, 0.996, 1, 1, 1],
+    [0.385, 0.457, 0.514, 0.573, 0.655, 0.737, 0.812, 0.878, 0.935, 0.967, 1, 1, 1, 1, 1],
+    [0.385, 0.457, 0.517, 0.575, 0.657, 0.737, 0.817, 0.889, 0.938, 0.969, 1, 1, 1, 1, 1],
+  ],
+};
 
 /**
  * Diesel combustion constants. Spray: total nozzle hole area per unit of cylinder

@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import i18n from './i18n';
 
 const cache = new Map<string, Intl.NumberFormat>();
@@ -21,6 +22,10 @@ export const signed = (v: number, digits = 0) => (v > 0 ? '+' : '') + num(v, dig
 
 /** The figures of a finding, a note or a remedy, for its text. */
 export const figures = (values: Record<string, number> = {}): Record<string, string> => Object.fromEntries(Object.entries(values).map(([k, x]) => [k, num(x, Math.abs(x) < 10 ? 2 : 0)]));
+
+/** The short name of a problem in a list; one without gets its text in the diagnosis, with its figures. */
+export const problemName = (t: TFunction, id: string, values?: Record<string, number>): string =>
+  t(`repair.problem.${id}`, { defaultValue: t(`diag.items.${id}`, { defaultValue: id, ...figures(values) }) });
 
 /** Temperature with Celsius first, e.g. "298 °C · 571 K". */
 export const tempBoth = (kelvin: number) => `${num(kelvin - 273.15, 0)} °C · ${num(kelvin, 0)} K`;

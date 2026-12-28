@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { cloneConfig, EngineConfig } from '../src/core/config';
+import { readFileSync } from 'node:fs';
+import { cloneConfig, DEFAULT_DIESEL_INJECTION, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
+import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
-import { simulate } from '../src/core/backend';
+import { createSimulator, simulate } from '../src/core/backend';
 import { EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
@@ -93,11 +95,187 @@ describe('diesel (compression ignition)', () => {
     expect(diagnose(e, r).map((d) => d.id)).toContain('noIgnition');
   });
 
-  it('Hardenberg-Hase delay with its pressure and temperature terms multiplied (Heywood eq. 10.37 as quoted), worked by hand', () => {
+  it('Hardenberg-Hase delay with its pressure term added to the temperature term, worked by hand', () => {
     // Cetane 50, 60 bar, 900 K, 10 m/s: E_A = 8251 J/mol, temperature term 0.6227, pressure term
-    // 0.6008; they multiply: 2.56 exp(0.3741) = 3.72 crank degrees (added, it would be 8.7).
-    expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(3.72, 2);
+    // 0.6008; they add: 2.56 exp(1.2235) = 8.70 crank degrees (multiplied, it would be 3.72).
+    expect(ignitionDelayDegrees(50, 60e5, 900, 10)).toBeCloseTo(8.7, 2);
   });
+
+  it('gives the measured ignition delays of two engines, within its known error', () => {
+    // The single-injection cases found of car and tractor engines without EGR that publish the mean
+    // pressure and temperature during the delay, so the law can be evaluated by itself:
+    // - Ford 2.4 (89.9 x 94.6 mm), M. Thoo's thesis, University of Nottingham, 2016: temperature
+    //   "approximately 1000 K"; its cetane number is not given, 50 is assumed;
+    // - a 3.76 L tractor engine (stroke 115 mm), IOP Conf. Ser.: Mater. Sci. Eng. 252, 012068, 2017.
+    //   It prints 0.394 ms at 1400 rpm, but also 5.67 deg, which is 0.675 ms: the angle is taken.
+    // rpm, stroke (mm), cetane, bar, K, measured ms
+    const cases = [
+      [2000, 94.6, 50, 68, 1000, 0.538],
+      [2000, 94.6, 50, 76, 1000, 0.471],
+      [2000, 94.6, 50, 88, 1000, 0.417],
+      [1400, 115, 51.1, 44.39, 994.5, 0.675],
+      [2400, 115, 51.1, 46.93, 1008.4, 0.373],
+    ];
+    const ratios = cases.map(([rpm, stroke, cetane, bar, T, ms]) => {
+      const deg = ignitionDelayDegrees(cetane, bar * 1e5, T, (2 * stroke * rpm) / 60000);
+      return (deg / (6 * rpm)) * 1000 / ms;
+    });
+    // 0.78, 0.85, 0.91, 0.98 and 1.52 times the measured one. With the two terms multiplied, 0.36 to 0.64.
+    for (const r of ratios) {
+      expect(r).toBeGreaterThan(0.7);
+      expect(r).toBeLessThan(1.6);
+    }
+    const mean = ratios.reduce((a, b) => a + b, 0) / ratios.length;
+    expect(Math.abs(mean - 1)).toBeLessThan(0.1);
+  });
+
+  const file = (name: string) => JSON.parse(new TextDecoder().decode(readFileSync(new URL(`../scripts/data/${name}.json`, import.meta.url))));
+  /** The N57's bench points: at full load, and over the whole map. */
+  const bench = () => file('n57-epa-fullload').points as { rpm: number; torque: number; railBar: number; fuelKgH: number }[];
+  const steady = () => file('n57-epa-steady').points as { rpm: number; torque: number; fuelKgH: number; railBar: number; egrValvePct: number; airKgH: number; intakeBarA: number; intakeC: number }[];
+  const N57_LITRES = 2.993;
+  /** Its fuel per stroke, kg per m³ of displacement (the same number as g per litre). */
+  const fuelOf = (p: { rpm: number; fuelKgH: number }) => (p.fuelKgH * 1000) / ((p.rpm / 2) * 60) / N57_LITRES;
+
+  it('the two files of the N57 agree on the torque where they hold the same points', () => {
+    const points = steady();
+    for (const p of bench()) {
+      const same = points.filter((q) => Math.abs(q.rpm - p.rpm) <= 2 && q.fuelKgH === p.fuelKgH);
+      expect(same.length, `${p.rpm} rpm`).toBe(1);
+      expect(Math.abs(same[0].torque - p.torque), `${p.rpm} rpm`).toBeLessThan(0.051);
+    }
+  });
+
+  it('the rail pressure follows engine speed and fuel, worked by hand', () => {
+    const bar = (rpm: number, mgPerLitre: number) => railPressureAt(1800e5, rpm, mgPerLitre / 1000) / 1e5;
+    expect(bar(1000, 140)).toBeCloseTo(693, 6); // 0.385 of 1800
+    expect(bar(2000, 60)).toBeCloseTo(829.8, 6); // 0.461
+    // 1600 rpm, 0.4 of the way from 1500 to 1750: 0.374 + 0.4 x 0.061 = 0.3984 at 60 mg/L and
+    // 0.418 + 0.4 x 0.058 = 0.4412 at 70; at 65, 0.4198 of the maximum.
+    expect(bar(1600, 65)).toBeCloseTo(755.64, 6);
+    expect(railPressureAt(2000e5, 1600, 0.065) / 1e5).toBeCloseTo(839.6, 6);
+    // Flat beyond the ends, and exactly the maximum at speed with much fuel.
+    expect(bar(600, 65)).toBe(bar(1000, 65));
+    expect(bar(6000, 65)).toBe(bar(4400, 65));
+    expect(bar(2000, 5)).toBe(bar(2000, 20));
+    expect(bar(2000, 200)).toBe(bar(2000, 140));
+    for (const [rpm, q] of [[3500, 130], [3700, 145], [4000, 110], [6000, 110]]) expect(railPressureAt(1800e5, rpm, q / 1000)).toBe(1800e5);
+  });
+
+  it('the rail does not fall under 250 bar, or under its maximum if that is lower', () => {
+    const bar = (max: number, rpm: number, mgPerLitre: number) => railPressureAt(max * 1e5, rpm, mgPerLitre / 1000) / 1e5;
+    expect(bar(600, 1000, 20)).toBe(250); // 0.17 of 600 is 102
+    expect(bar(600, 2000, 60)).toBeCloseTo(276.6, 6); // 0.461, above it
+    expect(bar(200, 1000, 20)).toBe(200);
+    // It changes nothing for a maximum from 1471 bar up (0.17 of it is 250): the lowest of the DW10
+    // and of an engine whose rail is not given are still the table's.
+    expect(bar(2000, 1000, 20)).toBeCloseTo(340, 6);
+    expect(bar(DEFAULT_DIESEL_INJECTION.railPressure / 1e5, 1000, 20)).toBeCloseTo(272, 6);
+  });
+
+  it('the rail pressure is the one measured on the N57 over its whole map', () => {
+    const at = (p: { rpm: number; fuelKgH: number }) => railPressureAt(1800e5, p.rpm, fuelOf(p)) / 1e5;
+    const points = steady();
+    expect(points.length).toBe(207);
+    // From 20 mg/L up, what the table covers. Under it (near idle load) the real one falls and rises
+    // again within 45 bar.
+    for (const p of points) expect(Math.abs(at(p) - p.railBar), `${p.rpm} rpm, ${p.torque} N·m`).toBeLessThan(fuelOf(p) >= 0.02 ? Math.max(0.055 * p.railBar, 20) : 45);
+    const off = points.map((p) => at(p) / p.railBar - 1);
+    expect(Math.sqrt(off.reduce((a, b) => a + b * b, 0) / off.length)).toBeLessThan(0.02);
+    const full = bench();
+    expect(full.length).toBeGreaterThan(10);
+    for (const p of full) expect(Math.abs(at(p) / p.railBar - 1), `${p.rpm} rpm, full load`).toBeLessThan(0.012);
+  });
+
+  it('the rail pressure never falls as speed or fuel rises, nor passes its maximum', () => {
+    const rpms = Array.from({ length: 141 }, (_, i) => 50 * i), fuels = Array.from({ length: 81 }, (_, i) => 0.002 * i);
+    const p = rpms.map((rpm) => fuels.map((q) => railPressureAt(1800e5, rpm, q)));
+    let fell = 0, over = 0;
+    p.forEach((row, i) => row.forEach((v, j) => {
+      // A rounding error of the interpolation between two equal values is not a fall.
+      if ((i && v < p[i - 1][j] - 1e-3) || (j && v < row[j - 1] - 1e-3)) fell++;
+      if (v > 1800e5) over++;
+    }));
+    expect([fell, over]).toEqual([0, 0]);
+  });
+
+  it('with the share flattened, as the bench comparison does, the rail is the measured one to the last bit', () => {
+    const share = RAIL_SHARE.z.map((row) => [...row]);
+    try {
+      for (const row of RAIL_SHARE.z) row.fill(1);
+      for (const p of [...bench(), ...steady()]) expect(railPressureAt(p.railBar * 1e5, p.rpm, fuelOf(p))).toBe(p.railBar * 1e5);
+    } finally {
+      share.forEach((row, i) => (RAIL_SHARE.z[i] = row));
+    }
+  });
+
+  it('injects at the pressure of its speed and fuel, and says which it was', () => {
+    const e = hdi(2000);
+    const max = e.diesel!.railPressure;
+    const displaced = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke;
+    const at = (rpm: number, pedal: number) => {
+      const sim = new EngineSimulator(hdi(rpm, pedal), { trace: false, transient: true });
+      sim.step();
+      const d = sim.step().diesel!;
+      expect(d.railPressure / railPressureAt(max, rpm, d.fuelPerStroke / displaced)).toBeCloseTo(1, 9);
+      // deg of injection per kg of fuel: by the nozzle flow, with the square root of the pressure.
+      return { rail: d.railPressure, flow: (d.fuelPerStroke / (d.injectionEnd - d.injectionStart)) * 6 * rpm };
+    };
+    const light = at(1500, 0.3), full = at(1500, 1), fast = at(3700, 1);
+    expect(light.rail).toBeLessThan(0.8 * full.rail);
+    expect(full.rail).toBeLessThan(0.6 * fast.rail);
+    // The flow goes with the rail pressure less some 40-110 bar in the cylinder.
+    for (const [a, b] of [[light, full], [full, fast]]) {
+      const ratio = (a.flow / b.flow) ** 2;
+      expect(Math.abs(ratio / (a.rail / b.rail) - 1)).toBeLessThan(0.1);
+    }
+  });
+
+  it('the default EGR rate of a diesel falls with speed, worked by hand; a petrol engine\'s does not', () => {
+    const x = [800, 1000, 1500, 2000, 2250, 2500, 3000, 3500, 4000, 4250, 4800];
+    const m = defaultEgrMap(x, true);
+    expect(m.y).toEqual([0, 0.1, 0.5, 0.8, 1]);
+    // Shares of the low-speed rate 1, 1, 0.91, 0.75, 0.55, 0.39, 0.22, 0.14, 0.03, 0, 0, in whole points.
+    expect(m.z[1]).toEqual([0.35, 0.35, 0.32, 0.26, 0.19, 0.14, 0.08, 0.05, 0.01, 0, 0]);
+    expect(m.z[2]).toEqual([0.2, 0.2, 0.18, 0.15, 0.11, 0.08, 0.04, 0.03, 0.01, 0, 0]);
+    expect(m.z[3]).toEqual([0.05, 0.05, 0.05, 0.04, 0.03, 0.02, 0.01, 0.01, 0, 0, 0]);
+    for (const row of [m.z[0], m.z[4]]) expect(row).toEqual(x.map(() => 0));
+    for (const row of m.z) row.forEach((v, i) => expect(v).toBeLessThanOrEqual(row[Math.max(i - 1, 0)]));
+    expect(defaultEgrMap(x, false).z).toEqual([0, 0.1, 0.15, 0.1, 0].map((r) => x.map(() => r)));
+  });
+
+  it('that fall is the one of the N57 at light load, by what the EGR takes from its air', () => {
+    // Air measured over what would fill the cylinders at the intake's pressure and temperature, against
+    // the same with the EGR valve shut at that speed.
+    const filling = (p: ReturnType<typeof steady>[number]) => p.airKgH / (((p.intakeBarA * 1e5 * N57_LITRES * 1e-3) / (287 * (p.intakeC + 273.15))) * p.rpm * 30);
+    const points = steady(), light = points.filter((p) => Math.abs(p.torque - 55) < 5); // 2.3 bar of BMEP
+    expect(light.length).toBe(15);
+    for (const p of light) {
+      const shut = points.filter((o) => Math.abs(o.rpm - p.rpm) < 20 && o.egrValvePct < 0.5).map(filling);
+      const rate = 1 - filling(p) / (shut.reduce((a, b) => a + b, 0) / shut.length);
+      const map = defaultEgrMap([p.rpm], true);
+      expect(Math.abs(lookup1D({ x: map.y, z: map.z.map((z) => z[0]) }, 0.1) - rate), `${p.rpm} rpm`).toBeLessThan(0.025);
+    }
+  });
+
+  it('light pedal at high speed: the stock engine lights every cycle and settles', () => {
+    // With 35 % of EGR there as at low speed, the charge got leaner in oxygen and later to light cycle
+    // after cycle until one did not, and then again: negative torque, and never a settled point.
+    for (const rpm of [3950, 4350]) {
+      const e = hdi(rpm, 0.12);
+      const r = simulate(e, { trace: false });
+      expect(r.converged, `${rpm} rpm`).toBe(true);
+      expect(r.torque).toBeGreaterThan(15);
+      expect(r.diesel!.ignitionAngle).toBeDefined();
+      expect(r.egrRate).toBeLessThan(0.1);
+      // From cold, as they come: it took some 70 cycles to miss the first one.
+      const sim = createSimulator(e, { trace: false, transient: true });
+      let missed = 0;
+      for (let i = 0; i < 150; i++) if (sim.step(i > 0).diesel?.ignitionAngle === undefined && i) missed++;
+      sim.free?.();
+      expect(missed, `${rpm} rpm`).toBe(0);
+    }
+  }, 240000);
 
   /** One cycle of `firings`: 2100 rpm, half pedal and the fuel on where it does not say otherwise. */
   type Cycle = { rpm?: number; pedal?: number; cut?: boolean };
@@ -187,8 +365,9 @@ describe('diesel (compression ignition)', () => {
         // Through three it runs down, and at full pedal about half of the air was its boost.
         expect(share).toBeGreaterThan(cut === 1 ? 0.85 : 0.4);
         expect(share).toBeLessThan(1.1);
-        // Half pedal: never more than it asks for, which the engine left alone ends up getting.
-        if (pedal === 0.5) expect(fired[first].fuel).toBeLessThanOrEqual(uncut[uncut.length - 1].fuel * (1 + 1e-9));
+        // Half pedal: never more than it asks for, which the engine left alone ends up getting, but for
+        // the few parts per million that the metering adds for the fuel blown back out of the intake.
+        if (pedal === 0.5) expect(fired[first].fuel).toBeLessThanOrEqual(uncut[uncut.length - 1].fuel * (1 + 1e-5));
         // Full pedal asks for more than the smoke limit gives: as much fuel for its air as without the cut.
         else expect(fired[first].fuel / fired.air[3 + cut] / (uncut[first].fuel / uncut.air[3 + cut])).toBeCloseTo(1, 9);
       }

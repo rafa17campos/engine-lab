@@ -19,7 +19,7 @@
  * up to 2 or more with boost. It is the load signal a real ECU computes from its
  * air-flow meter or manifold pressure sensor.
  */
-import { EngineConfig } from './config';
+import { EngineConfig, RAIL_SHARE } from './config';
 import { burnDuration, wiebeAngle } from './models/combustion';
 import { FUELS } from './thermo/fuels';
 import { Valve } from './valves';
@@ -102,6 +102,21 @@ export function lookup2D(m: Map2D, x: number, y: number): number {
 }
 
 /**
+ * Lowest rail pressure held, Pa, or the maximum if that is lower. An assumption: the share of a low
+ * maximum would leave the fuel at about the cylinder's own pressure (17 % of 300 bar is 51), and the
+ * lowest the N57's bench shows is 305 bar.
+ */
+const RAIL_FLOOR = 250e5;
+
+/**
+ * Rail pressure the ECU holds, Pa, from the highest one the system gives (diesel), at a speed and
+ * for the fuel of one injection, kg per stroke per m³ of displacement (as the table's mg per litre).
+ */
+export function railPressureAt(max: number, rpm: number, fuel: number): number {
+  return Math.max(max * lookup2D(RAIL_SHARE, rpm, fuel * 1000), Math.min(max, RAIL_FLOOR));
+}
+
+/**
  * The ECU with its maps cut to one engine speed, by the same interpolation the lookups start with:
  * all that a run at that speed can read of them. Two ECUs alike here run the engine alike.
  */
@@ -149,15 +164,31 @@ export function scavengingCams(e: EngineConfig, x: number[]): { intake: number[]
 }
 
 /**
+ * How a diesel's EGR rate falls with speed, as a share of the low-speed one: a BMW N57 at 2.3 bar of
+ * BMEP, from 35 % at 1000 rpm to 26 at 2000, 13 at 2500, 8 at 3000, 5 at 3500 and none from 4250 (US
+ * EPA test data package, 2018, scripts/data/n57-epa-steady.json). The rate was not measured: it is
+ * estimated from the air flow, as what the air falls short of filling the cylinders as it does with
+ * the EGR valve shut at that speed, good to a few points of EGR. Above 2000 rpm it falls much alike
+ * from 2.3 to 11 bar; below, the rate at 9-11 bar rises with speed instead of falling. One engine, for
+ * the US market of 2015 (it has a NOx trap and SCR as well).
+ */
+const DIESEL_EGR_SPEED: Map1D = {
+  x: [1000, 1250, 1500, 1750, 2000, 2250, 2500, 2750, 3000, 3250, 3500, 3750, 4000, 4250],
+  z: [1, 1, 0.91, 0.91, 0.75, 0.55, 0.39, 0.3, 0.22, 0.14, 0.14, 0.08, 0.03, 0],
+};
+
+/**
  * The default EGR map on an rpm axis, rate targets by pedal: none at idle and at full pedal.
- * Diesel (high-pressure EGR, NOx): 35 % at light load, 20 % at half, 5 % at 80 % pedal.
- * Petrol (cooled EGR, against pumping and knock): 10-15 % at part load. Typical of
+ * Diesel (high-pressure EGR, NOx): at low speed 35 % at light load, 20 % at half, 5 % at 80 % pedal,
+ * and less as the speed rises (DIESEL_EGR_SPEED), in whole points.
+ * Petrol (cooled EGR, against pumping and knock): 10-15 % at part load, at any speed. Typical of
  * production engines (DieselNet, EGR systems; Toyota and Mazda cooled-EGR petrol engines).
  */
 export const EGR_MAP_PEDALS = [0, 0.1, 0.5, 0.8, 1];
 export function defaultEgrMap(x: number[], diesel: boolean): Map2D {
   const rates = diesel ? [0, 0.35, 0.2, 0.05, 0] : [0, 0.1, 0.15, 0.1, 0];
-  return { x: [...x], y: [...EGR_MAP_PEDALS], z: rates.map((r) => x.map(() => r)) };
+  const at = (rate: number, rpm: number) => (diesel ? Math.round(100 * rate * lookup1D(DIESEL_EGR_SPEED, rpm)) / 100 : rate);
+  return { x: [...x], y: [...EGR_MAP_PEDALS], z: rates.map((r) => x.map((rpm) => at(r, rpm))) };
 }
 
 /** Highest EGR rate target the ECU takes. */

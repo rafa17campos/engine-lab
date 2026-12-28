@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { isNote } from '../core/diagnostics';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
-import { Assessment, repair, RepairStep, replay } from '../core/repair';
-import { num } from './format';
-import { Cancelled, poolEvaluate } from './repairBox';
+import { Assessment, problemsLeft, repair, RepairStep, replay } from '../core/repair';
+import { num, problemName } from './format';
+import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
 import type { useSimulation } from './useSimulation';
 
 /** Power a first-time user would ask for, by use, kW. */
@@ -68,7 +67,7 @@ export function DesignPanel({ design, onUse, onClose }: {
   const digits = (x: number) => (Number.isInteger(x) ? 0 : Math.abs(x) < 10 ? 2 : Math.abs(x) < 100 ? 1 : 0);
   const fmt = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, digits(x))]));
   const finalConfig = run?.config && run.phase === 'done' ? replay(run.config, run.steps.map((s) => s.remedy)) : undefined;
-  const left = run?.final ? [...run.final.geometry.map((d) => d.id), ...run.final.findings.filter((f) => !isNote(f.severity) || f.severity === 'warning').map((f) => f.id)].filter((id) => id !== 'notConverged') : [];
+  const left = run?.final ? problemsLeft(run.final) : [];
 
   return (
     <section className="design card">
@@ -114,7 +113,7 @@ export function DesignPanel({ design, onUse, onClose }: {
             {run.steps.map((s, i) => (
               <li key={i}>
                 <strong>{t(`repair.remedy.${s.remedy}.name`, fmt(s.values))}</strong>
-                {' · '}{t('repair.for', { list: s.targets.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') })}
+                {' · '}{t('repair.for', { list: s.targets.map((id) => problemName(t, id)).join(', ') })}
               </li>
             ))}
           </ol>
@@ -129,9 +128,12 @@ export function DesignPanel({ design, onUse, onClose }: {
               count: finalConfig.cylinders.count, limit: num(finalConfig.ecu?.revLimit ?? 0, 0), target: num(run.brief.power, 0),
             })}
           </p>
-          <p className={left.length ? 'warn-text' : 'ok-text'}>
-            {left.length ? t('design.left', { list: left.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') }) : t('design.healthy')}
-          </p>
+          {(left.length > 0 || !run.final.unsettled.length) && (
+            <p className={left.length ? 'warn-text' : 'ok-text'}>
+              {left.length ? t('design.left', { list: left.map((x) => problemName(t, x.id, x.values)).join(', ') }) : t('design.healthy')}
+            </p>
+          )}
+          <Unsettled of={run.final} />
           <div className="calibrate-actions">
             <button className="primary" onClick={() => { onUse(finalConfig, designTemplate(run.brief.use)); onClose(); }}>{t('design.use_')}</button>
           </div>

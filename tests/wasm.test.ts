@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cloneConfig, EngineConfig, setCylinderCount } from '../src/core/config';
+import { railPressureAt } from '../src/core/ecu';
 import { Layout, setLayout } from '../src/core/layout';
 import { PRESETS, REFERENCE_ENGINES } from '../src/core/engines/presets';
 import { EngineSimulator, SimulationOptions, WarmStart } from '../src/core/simulator';
@@ -60,6 +61,29 @@ describe('Rust/Wasm simulator', () => {
     const rs = new WasmEngineSimulator(cloneConfig(e), opts);
     for (let i = 0; i < 2; i++) expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
     rs.free();
+  });
+
+  it('takes the diesel\'s rail pressure from the speed and the fuel like the TypeScript one', () => {
+    const rails = new Set<number>();
+    // The last one, with a maximum of 600 bar, is held at the floor of 250.
+    for (const [rpm, pedal, max = 2000e5] of [[800, 1], [1000, 0.12], [1310, 0.5], [2000, 0.25], [2000, 1], [2875, 0.7], [3499, 0.35], [3500, 1], [4200, 0.08], [4200, 1], [4700, 0.6], [2000, 0.25, 600e5]]) {
+      const e = cloneConfig(PRESETS.psa_dw10cted4);
+      const displaced = (Math.PI / 4) * e.cylinders.bore ** 2 * e.cylinders.stroke;
+      e.operating = { rpm, throttle: pedal };
+      e.diesel!.railPressure = max;
+      const opts = { trace: false, transient: true };
+      const ts = new EngineSimulator(cloneConfig(e), opts);
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      for (let i = 0; i < 2; i++) {
+        const r = ts.step(i > 0);
+        expect(rs.step(i > 0)).toEqual(r);
+        if (!i) continue;
+        expect(r.diesel!.railPressure / railPressureAt(e.diesel!.railPressure, rpm, r.diesel!.fuelPerStroke / displaced)).toBeCloseTo(1, 9);
+        rails.add(r.diesel!.railPressure);
+      }
+      rs.free();
+    }
+    expect(rails.size).toBeGreaterThan(8);
   });
 
   it('moves the cam phasers like the TypeScript one', () => {

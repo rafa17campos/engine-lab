@@ -7,7 +7,7 @@
 //! point operations, so with the `js-math` feature both give the same numbers.
 
 use crate::config::{diesel_data as dd, turbo_data as td, *};
-use crate::ecu::{ecu_command, EcuCommand, KnockControl, MAX_RETARD};
+use crate::ecu::{ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
 use crate::jsmath as m;
 use crate::models::*;
 use crate::result::*;
@@ -223,6 +223,7 @@ struct Flame {
 struct DieselCycle {
     soi: f64,
     eoi: f64,
+    rail: f64,
     rate: f64,
     velocity: f64,
     m_fuel: f64,
@@ -2296,7 +2297,7 @@ impl EngineSimulator {
         let off = self.offsets[c];
         let la = a - off;
         let lb = b - off;
-        let (inj_start, rail) = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION, |d| (d.injection_start, d.rail_pressure));
+        let (inj_start, rail_max) = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION, |d| (d.injection_start, d.rail_pressure));
         // A start moved earlier between cycles can land behind a cylinder that has not injected yet: it injects at once, late.
         // The new start may also be right where the cylinder is (`crossed` leaves that to the step that ended there).
         let start = -inj_start;
@@ -2306,12 +2307,14 @@ impl EngineSimulator {
             let soi = if late { wrap_cycle(la) } else { start };
             let m_fuel = self.direct_fuel_for(c, o);
             let rho_f = self.gas.fuel.liquid_density.unwrap_or(830.0);
+            let rail = rail_pressure_at(rail_max, self.config.operating.rpm, m_fuel / self.geom.displaced);
             let dp = m::max(rail - self.p[i], 1e5);
             let velocity = m::sqrt((2.0 * dp) / rho_f);
             let rate = dd::NOZZLE_CD * dd::NOZZLE_AREA_PER_VOLUME * self.geom.displaced * rho_f * velocity;
             self.cyc[c].diesel = Some(DieselCycle {
                 soi,
                 eoi: soi + (m_fuel / rate) * self.omega,
+                rail,
                 rate,
                 velocity,
                 m_fuel,
@@ -3005,7 +3008,6 @@ impl EngineSimulator {
             return None;
         }
         let d = self.diesel_last.as_ref()?;
-        let rail = self.config.diesel.as_ref().map_or(DEFAULT_DIESEL_INJECTION.1, |x| x.rail_pressure);
         let delay = match d.ignition {
             Some(i) => i - d.soi,
             None => f64::NAN,
@@ -3019,7 +3021,7 @@ impl EngineSimulator {
             premixed_fraction: Num(if d.injected > 0.0 { (d.n_premixed * self.gas.molar_mass[I_FUEL]) / d.injected } else { 0.0 }),
             max_pressure_rise: Num(d.max_rise),
             fuel_per_stroke: Num(d.injected),
-            rail_pressure: Num(rail),
+            rail_pressure: Num(d.rail),
             flame_temperature: Num(self.flame_peak),
             trapped_lambda: Num(self.trapped_lambda(d.injected)),
         })

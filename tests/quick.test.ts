@@ -105,7 +105,10 @@ describe('quick mode', () => {
   }, 240000);
 
   it('without its EGR an engine keeps nothing of what the EGR loop held', () => {
-    const e = at('psa_dw10cted4', 2500, (c) => { c.operating.throttle = 0.35; });
+    const e = at('psa_dw10cted4', 2500, (c) => {
+      c.operating.throttle = 0.35;
+      c.ecu!.egr = { x: [2500], y: [1], z: [[0.25]] };
+    });
     const before = quick(e);
     // The loop had the intake throttle almost shut to draw the gas in.
     expect(before.state.ecu!.egrThrottle).toBeGreaterThan(1);

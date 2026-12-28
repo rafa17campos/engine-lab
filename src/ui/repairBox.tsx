@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
-import { Assessment, hasProblems, Points, repair, RepairStep } from '../core/repair';
-import { figures, num } from './format';
+import { Assessment, hasProblems, ofEngine, Points, problemsLeft, repair, RepairStep } from '../core/repair';
+import { figures, num, problemName } from './format';
 import type { useSimulation } from './useSimulation';
 
 interface RepairRun {
@@ -66,13 +66,19 @@ export function useRepair(sim: ReturnType<typeof useSimulation>) {
 
 /** Problems that matter (not the notes that are only information), by how bad. */
 function tally(a: Assessment, speeds: number) {
-  const findings = a.findings.filter((f) => f.id !== 'notConverged' && !f.id.startsWith('settle.'));
+  const findings = a.findings.filter(ofEngine);
   const all = [...a.geometry.map((d) => d.severity), ...findings.map((f) => f.severity)];
   // How widespread: the speeds where something serious shows (a geometry problem is at all of them).
   const at = new Set<number>();
   for (const f of findings) for (const rpm of f.rpms) if (!isNote(f.severityAt[rpm] ?? f.severity)) at.add(rpm);
   const where = a.geometry.some((d) => !isNote(d.severity)) ? speeds : at.size;
   return { bad: all.filter((s) => !isNote(s)).length, notes: all.filter((s) => s === 'warning').length, where };
+}
+
+/** Says where a diesel does not settle; nothing if it does everywhere. */
+export function Unsettled({ of: { unsettled } }: { of: Assessment }) {
+  const { t } = useTranslation();
+  return unsettled.length ? <p className="warn-text">{t('repair.unsettled', { rpms: unsettled.map((r) => num(r, 0)).join(', ') })}</p> : null;
 }
 
 export function RepairBox({ repair: rep, config, points, onApply }: {
@@ -85,11 +91,13 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
 }) {
   const { t } = useTranslation();
   const run = rep.run;
-  const problem = (id: string) => t(`repair.problem.${id}`, { defaultValue: t(`diag.items.${id}`, { defaultValue: id }) });
   const state = (a: Assessment) => {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
   };
+  const left = run?.final ? problemsLeft(run.final) : [];
+  const clean = !left.length && !run?.final?.unsettled.length;
+  const list = left.map((x) => problemName(t, x.id, x.values)).join(', ');
   const apply = (k: number) => { onApply(run!.steps.slice(0, k).map((s) => s.remedy)); rep.discard(); };
   return (
     <section className="repair-box card">
@@ -112,7 +120,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
             <li key={i}>
               <div className="repair-change">
                 <strong>{t(`repair.remedy.${s.remedy}.name`, figures(s.values))}</strong>
-                <span className="hint"> · {t('repair.for', { list: s.targets.map(problem).join(', ') })}</span>
+                <span className="hint"> · {t('repair.for', { list: s.targets.map((id) => problemName(t, id)).join(', ') })}</span>
               </div>
               <p className="hint">{t(`repair.remedy.${s.remedy}.why`)}</p>
               <p className="repair-result">{state(s.before)} → {state(s.after)}</p>
@@ -120,7 +128,10 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
                 <p className="hint">{t('repair.tried', { list: s.tried.slice(1).map((x) => t(`repair.remedy.${x.remedy}.short`)).join(', ') })}</p>
               )}
               {!rep.busy && run.final && i < run.steps.length - 1 && (
-                <button onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
+                <>
+                  <Unsettled of={s.after} />
+                  <button onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
+                </>
               )}
             </li>
           ))}
@@ -128,15 +139,12 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
       )}
       {run?.final && !rep.busy && (
         <>
-          {run.steps.length === 0 && !hasProblems(run.final) && <p className="hint">{t('repair.nothing')}</p>}
+          {run.steps.length === 0 && clean && <p className="hint">{t('repair.nothing')}</p>}
           {run.steps.length === 0 && hasProblems(run.final) && <p className="warn-text">{t('repair.noneHelps')}</p>}
-          {run.steps.length > 0 && (
-            <p className={hasProblems(run.final) ? 'warn-text' : 'ok-text'}>
-              {hasProblems(run.final)
-                ? t('repair.left', { list: [...run.final.geometry.map((d) => d.id), ...run.final.findings.filter((f) => !isNote(f.severity) || f.severity === 'warning').map((f) => f.id)].filter((id) => id !== 'notConverged').map(problem).join(', ') })
-                : t('repair.fixed')}
-            </p>
-          )}
+          {run.steps.length > 0 && hasProblems(run.final) && <p className="warn-text">{t('repair.left', { list })}</p>}
+          {!hasProblems(run.final) && left.length > 0 && <p className="warn-text">{t('repair.noRemedy', { list })}</p>}
+          {run.steps.length > 0 && clean && <p className="ok-text">{t('repair.fixed')}</p>}
+          <Unsettled of={run.final} />
           {run.steps.length > 0 && (
             <div className="calibrate-actions">
               <button className="primary" onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>

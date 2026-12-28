@@ -37,6 +37,25 @@ describe('a calibration saved in the browser', () => {
     expect(restoreRun()!.quick).toBe(false);
   });
 
+  it('is dropped if it was made with another physics or other rules; without either, only on a diesel', () => {
+    /** What comes back of a run of this engine, its saved text changed. */
+    const back = (id: string, change: (saved: Record<string, unknown>) => void) => {
+      saveRun(run(id, { done: 3 }));
+      const [key, text] = [...kept][0];
+      const saved = JSON.parse(text);
+      change(saved);
+      kept.set(key, JSON.stringify(saved));
+      return restoreRun()?.done;
+    };
+    for (const id of ['yamaha_sr500', 'vw_15etsi', 'psa_dw10cted4']) {
+      expect(back(id, () => {}), id).toBe(3);
+      expect(back(id, (s) => { s.physics = (s.physics as number) - 1; }), id).toBeUndefined();
+      expect(back(id, (s) => { s.rules = (s.rules as number) - 1; }), id).toBeUndefined();
+      // As they were saved before, with physics 21 and rules 2: today's for petrol, not for a diesel (22).
+      expect(back(id, (s) => { delete s.physics; delete s.rules; }), id).toBe(id === 'psa_dw10cted4' ? undefined : 3);
+    }
+  });
+
   it('leaves out one shipped with the site', () => {
     saveRun(run('yamaha_sr500', { shipped: 90 }));
     expect(restoreRun()).toBeNull();

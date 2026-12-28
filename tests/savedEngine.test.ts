@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { cloneConfig } from '../src/core/config';
+import { EcuConfig, Map2D } from '../src/core/ecu';
+import { PRESETS } from '../src/core/engines/presets';
+import { PARAMS, SelectDef, UiState } from '../src/ui/params';
+import { openSaved, toSave } from '../src/ui/savedEngine';
+import { EMPTY, parseSimple, written } from '../src/ui/simple/simpleState';
+
+const fuel = PARAMS.find((p) => p.key === 'fuelType') as SelectDef;
+const hdi = PRESETS.psa_dw10cted4;
+const axis = hdi.ecu!.egr!.x;
+/** A diesel's default EGR map as it was: the same at every speed. */
+const old = (x: number[]): Map2D => ({ x: [...x], y: [0, 0.1, 0.5, 0.8, 1], z: [0, 0.35, 0.2, 0.05, 0].map((v) => x.map(() => v)) });
+/** Saved before the version was kept with it, and opened. */
+const reload = (s: UiState): UiState => openSaved(JSON.parse(JSON.stringify(s)))!;
+/** The DW10 with this EGR map, saved and opened again. */
+const open = (egr: Map2D, change: (s: UiState) => void = () => {}): UiState => {
+  const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+  s.config.ecu!.egr = egr;
+  change(s);
+  return reload(s);
+};
+
+describe('a saved diesel with the EGR map that used to be the default', () => {
+  it('opens with the one of now, on its own speeds', () => {
+    // To the letter: the stock engine's map and calibrations are found by it.
+    expect(JSON.stringify(open(old(axis)).config)).toBe(JSON.stringify(hdi));
+    // 1, 0.75 and 0.22 of the rate at low speed, in whole points.
+    expect(open(old([900, 2000, 3000])).config.ecu!.egr).toEqual({ x: [900, 2000, 3000], y: [0, 0.1, 0.5, 0.8, 1], z: [[0, 0, 0], [0.35, 0.26, 0.08], [0.2, 0.15, 0.04], [0.05, 0.04, 0.01], [0, 0, 0]] });
+  });
+
+  it('keeps any other map', () => {
+    const value = old(axis), pedal = old(axis);
+    value.z[1][3] = 0.34;
+    pedal.y[2] = 0.45;
+    for (const egr of [value, pedal, hdi.ecu!.egr!]) expect(open(egr).config.ecu!.egr).toEqual(egr);
+  });
+
+  it('is told by its fuel: on petrol the map stays, and the one kept for the diesel changes', () => {
+    const s = open(old(axis), (x) => { fuel.set(x, 'gasoline'); x.config.ecu!.egr = old(axis); });
+    expect(s.config.ecu!.egr).toEqual(old(axis));
+    expect((s.otherFuel!.ecu as EcuConfig).egr).toEqual(hdi.ecu!.egr);
+    fuel.set(s, 'diesel');
+    expect(JSON.stringify(reload(s).config)).toBe(JSON.stringify(hdi));
+  });
+
+  it('keeps it if it was saved with a version that no longer had it as the default: someone typed it', () => {
+    const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+    s.config.ecu!.egr = old(axis);
+    const petrol: UiState = JSON.parse(JSON.stringify(s));
+    fuel.set(petrol, 'gasoline');
+    const text = (x: UiState, physics?: number) => JSON.stringify({ ...toSave(x), ...(physics ? { physics } : {}) });
+    // As it opens, it carries no version: each save puts its own.
+    for (const x of [s, petrol]) expect(openSaved(JSON.parse(text(x)))).toEqual(x);
+    expect(openSaved(JSON.parse(text(s, 21)))!.config.ecu!.egr).toEqual(hdi.ecu!.egr);
+    expect((openSaved(JSON.parse(text(petrol, 21)))!.otherFuel!.ecu as EcuConfig).egr).toEqual(hdi.ecu!.egr);
+    // The simple mode's list of the visitor's own engines, too.
+    const entry = { id: 1, rev: 1, engine: s, stock: false, old: false }, notes = written({ ...EMPTY, own: [entry] });
+    expect(parseSimple(notes).own).toEqual([entry]);
+    expect(parseSimple(JSON.stringify({ own: [entry] })).own[0].engine.config.ecu!.egr).toEqual(hdi.ecu!.egr);
+  });
+});
