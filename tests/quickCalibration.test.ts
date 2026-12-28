@@ -125,6 +125,15 @@ describe('calibration of points that do not settle', () => {
     expect([quickRuns(), fullRuns()]).toEqual([15, 1 + 15 + 1]);
   });
 
+  it('a cell where nothing settles in quick is searched in full, though the value it has is good there', () => {
+    sims.gives = (e, quick) => ({ ...diesel, torque: lookup2D(e.ecu!.egr!, 2000, 0.5) === 0.2 ? 205 : 200, converged: !quick });
+    const c = inQuick(() => calibrateCell(hdi, 2000, 0.5, 'power'));
+    expect(c.egr).toBe(0.2);
+    expect(c.after).toEqual({ torque: 205, bsfc: diesel.bsfc, ok: true });
+    // Quick ends at the first search: the point as it is and five starts.
+    expect([quickRuns(), fullRuns()]).toEqual([1 + 5, 15 + 1]);
+  });
+
   it('a boost that does not settle holds back like a limit: the gap up to it is halved', () => {
     // It tries 1.12 bar and 1.40, which does not settle; between them 1.26, which does, and 1.33, which does not.
     sims.gives = (e) => {

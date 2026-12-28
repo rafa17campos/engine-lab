@@ -423,6 +423,7 @@ Live pedal, turbo response, the learned maps and the routes always run full.
 The ECU calibration tries the same values in Quick, but only the cells below full pedal are searched
 on its options. The boost and the full-pedal cells run full, and so does, a second time, whatever a
 limit decides: a cell where one ruled out a better value, and the spark where knock holds it back.
+So does a diesel cell where nothing tried settles.
 Against a limit, being 1 % off picks a boost a step or two lower (searched all in quick, the turbo
 presets lost 5 to 10 % of torque at some speeds), and the quick options find knock 1-2° of spark
 earlier. The maps are checked in full. Against the calibrations made in full, cell by cell (torque, or

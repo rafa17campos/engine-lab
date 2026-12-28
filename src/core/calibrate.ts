@@ -238,11 +238,21 @@ const settles = (e: EngineConfig, r: CycleResult) => r.converged || !isDieselCon
 /** Nothing tried says what it would really give: where the tries can miss the map's own value, that one is kept. */
 const noneSettles = (cands: Cand<unknown>[]) => !cands.some((c) => settles(c.e, c.r));
 
-/** What a search keeps to. `onLimit`: called when a limit rules out a better candidate. */
+/**
+ * What a search keeps to. `onLimit`: called when a limit rules out a better candidate, and in a cell when
+ * nothing tried settles. Only a quick search has it, to start again in full.
+ */
 export interface Search {
   limits: Limits;
   onLimit?: () => void;
 }
+
+/** `noneSettles` for the searches of a cell: in quick, the full model may still tell the tries apart. */
+const cellNoneSettles = ({ onLimit }: Search, cands: Cand<unknown>[]) => {
+  const none = noneSettles(cands);
+  if (none) onLimit?.();
+  return none;
+};
 
 /** Pick the candidate the goal wants among those within the limits; else the one closest to them (the safest). */
 export type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmStart };
@@ -254,8 +264,8 @@ export type Cand<T> = { value: T; e: EngineConfig; r: CycleResult; state?: WarmS
  * it must not hand the cell to a much worse value that clears it. The boost itself, which
  * sets how hard the cells work, keeps the margin for every value (`strict`).
  * What does not settle is left out first, the current value too. If nothing settles there is nothing to
- * choose by: the current value stays, or the safest is taken without one. Neither is a limit holding
- * back a better value, so they do not call `onLimit`.
+ * choose by: the current value stays, or the safest is taken without one. That is no limit holding back a
+ * better value, so it is not said here: a cell's search does, for its own reason (`cellNoneSettles`).
  */
 export function pick<T>({ limits, onLimit }: Search, all: Cand<T>[], score: (c: Cand<T>) => number, safest: (a: T, b: T) => boolean, current?: Cand<T>, strict = false) {
   const cands = all.filter((c) => settles(c.e, c.r));
@@ -382,7 +392,7 @@ export function calibrateCell(e: EngineConfig, rpm: number, pedal: number, goal:
   return withQuick(false, () => cell(e, rpm, pedal, goal, { limits }));
 }
 
-/** Ends a quick search where a limit decided: what is left of it would be thrown away. */
+/** Ends a quick search where a limit decided, or nothing settled: what is left of it would be thrown away. */
 const LIMIT_DECIDED = Symbol('limit decided');
 
 /** Whether the boost is calibrated first; the cells' "before" is then run again on the engine as it came. */
@@ -440,6 +450,7 @@ function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleR
     // The combination nearest the maps' current one stays unless another pays; the safest is the cams parked.
     const dist = (b: Breathing) => Math.abs((b.camIntake ?? 0) - (now.camIntake ?? 0)) + Math.abs((b.camExhaust ?? 0) - (now.camExhaust ?? 0));
     const current = cands.reduce((a, b) => (dist(combos[b.value]) < dist(combos[a.value]) ? b : a));
+    cellNoneSettles(search, cands); // their own combination is among those tried: `pick` keeps it
     const best = pick(search, cands, score, (a, b) => a < b, current);
     Object.assign(chosen, combos[best.value]);
     base = best.e;
@@ -452,7 +463,7 @@ function calibrateBreathing(e: EngineConfig, start: EngineConfig, before: CycleR
       const c = withBreathing(base, rpm, pedal, { egr: v });
       return { value: v, e: c, ...run(c) };
     });
-    if (noneSettles(cands)) chosen.egr = now.egr; // the map's own, which the base runs with
+    if (cellNoneSettles(search, cands)) chosen.egr = now.egr; // the map's own, which the base runs with
     else {
       const best = pick(search, cands, score, (a, b) => a < b, nearest(cands, now.egr));
       chosen.egr = best.value;
@@ -580,7 +591,7 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
       const c = withSoi(base, soiAt(d, from));
       return { value: soiAt(d, from), e: c, ...run(c) };
     });
-    return noneSettles(cands) ? { value: from, e: withSoi(base, from), r } : pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
+    return cellNoneSettles(search, cands) ? { value: from, e: withSoi(base, from), r } : pick(search, cands, (c) => c.r.torque, (a, b) => a < b, nearest(cands, from));
   };
   // Fuel and timing first, then the EGR with them (unlike petrol, the diesel maps go by pedal,
   // not by the charge the EGR moves). Taken the other way, the EGR was chosen on the map's
@@ -602,7 +613,7 @@ function dieselCell(e: EngineConfig, rpm: number, pedal: number, goal: Calibrati
     }));
     const dist = (v: { l: number; soi: number }) => Math.abs(v.l - smoke0) + Math.abs(v.soi - soi0) / 100;
     const current = cands.reduce((a, b) => (dist(b.value) < dist(a.value) ? b : a));
-    if (noneSettles(cands)) {
+    if (cellNoneSettles(search, cands)) {
       smoke = smoke0;
       best = { value: soi0, e: withSoi(start, soi0), r: before };
     } else {
