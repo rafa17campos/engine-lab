@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { isNote } from '../core/diagnostics';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
-import { Assessment, repair, RepairStep, replay } from '../core/repair';
+import { Assessment, repair, RepairStep, replay, unsettledSpeeds } from '../core/repair';
 import { num } from './format';
 import { Cancelled, poolEvaluate } from './repairBox';
 import type { useSimulation } from './useSimulation';
@@ -69,6 +69,7 @@ export function DesignPanel({ design, onUse, onClose }: {
   const fmt = (v: Record<string, number>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, num(x, digits(x))]));
   const finalConfig = run?.config && run.phase === 'done' ? replay(run.config, run.steps.map((s) => s.remedy)) : undefined;
   const left = run?.final ? [...run.final.geometry.map((d) => d.id), ...run.final.findings.filter((f) => !isNote(f.severity) || f.severity === 'warning').map((f) => f.id)].filter((id) => id !== 'notConverged') : [];
+  const unsettled = finalConfig && run?.final ? unsettledSpeeds(finalConfig, run.final) : [];
 
   return (
     <section className="design card">
@@ -129,9 +130,12 @@ export function DesignPanel({ design, onUse, onClose }: {
               count: finalConfig.cylinders.count, limit: num(finalConfig.ecu?.revLimit ?? 0, 0), target: num(run.brief.power, 0),
             })}
           </p>
-          <p className={left.length ? 'warn-text' : 'ok-text'}>
-            {left.length ? t('design.left', { list: left.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') }) : t('design.healthy')}
-          </p>
+          {(left.length > 0 || !unsettled.length) && (
+            <p className={left.length ? 'warn-text' : 'ok-text'}>
+              {left.length ? t('design.left', { list: left.map((id) => t(`repair.problem.${id}`, { defaultValue: id })).join(', ') }) : t('design.healthy')}
+            </p>
+          )}
+          {unsettled.length > 0 && <p className="warn-text">{t('repair.unsettled', { rpms: unsettled.map((r) => num(r, 0)).join(', ') })}</p>}
           <div className="calibrate-actions">
             <button className="primary" onClick={() => { onUse(finalConfig, designTemplate(run.brief.use)); onClose(); }}>{t('design.use_')}</button>
           </div>

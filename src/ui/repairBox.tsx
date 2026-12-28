@@ -129,7 +129,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
       )}
       {run?.final && !rep.busy && (
         <>
-          {run.steps.length === 0 && !hasProblems(run.final) && <p className="hint">{t('repair.nothing')}</p>}
+          {run.steps.length === 0 && !hasProblems(run.final) && !unsettled.length && <p className="hint">{t('repair.nothing')}</p>}
           {run.steps.length === 0 && hasProblems(run.final) && <p className="warn-text">{t('repair.noneHelps')}</p>}
           {run.steps.length > 0 && (hasProblems(run.final) || !unsettled.length) && (
             <p className={hasProblems(run.final) ? 'warn-text' : 'ok-text'}>
