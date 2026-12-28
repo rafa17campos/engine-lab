@@ -51,7 +51,8 @@ describe('a saved diesel with the EGR map that used to be the default', () => {
     fuel.set(petrol, 'gasoline');
     const text = (x: UiState, physics?: number) => JSON.stringify({ ...toSave(x), ...(physics ? { physics } : {}) });
     // As it opens, it carries no version: each save puts its own.
-    for (const x of [s, petrol]) expect(openSaved(JSON.parse(text(x)))).toEqual(x);
+    // The default changed with version 22, whatever today's is.
+    for (const x of [s, petrol]) for (const physics of [undefined, 22]) expect(openSaved(JSON.parse(text(x, physics)))).toEqual(x);
     expect(openSaved(JSON.parse(text(s, 21)))!.config.ecu!.egr).toEqual(hdi.ecu!.egr);
     expect((openSaved(JSON.parse(text(petrol, 21)))!.otherFuel!.ecu as EcuConfig).egr).toEqual(hdi.ecu!.egr);
     // The simple mode's list of the visitor's own engines, too.
