@@ -44,7 +44,7 @@ const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge
   spark: { unit: 'deg BTDC', factor: 1, rows: 'charge', min: -30, max: 60 },
   lambda: { unit: 'lambda', factor: 1, rows: 'charge', min: 0.6, max: 2.5 },
   enrich: { unit: 'lambda at full pedal', factor: 1, min: 0.6, max: 2.5 },
-  boost: { unit: 'bar gauge at full pedal (the pedal scales it)', factor: 1e-5, min: 0, max: 4 },
+  boost: { unit: 'bar gauge at full pedal (the pedal scales it; on a diesel, what goes over the turbo boost of the engine only comes in from 85 to 95 % pedal)', factor: 1e-5, min: 0, max: 4 },
   injection: { unit: 'deg BTDC, start of injection', factor: 1, rows: 'pedal', min: -20, max: 40 },
   smoke: { unit: 'richest lambda the smoke limiter allows', factor: 1, min: 1, max: 3 },
   egr: { unit: '% of the charge (rate target)', factor: 100, rows: 'pedal', min: 0, max: EGR_MAX_RATE * 100 },

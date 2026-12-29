@@ -101,7 +101,7 @@ tools used in industry before 1D gas dynamics):
   exhaust, by an EGR valve held open with the intake above the exhaust, fools it, so the smoke
   warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then, once it cannot turn the flow): at full pedal the limiter
   sets the fuel, and a calibrated smoke map or boost does not change the fuel at part pedal, like a
-  real driver's-wish map (nor does a map with more boost raise the boost there, below). Common-rail injection from the start of injection at a
+  real driver's-wish map. A map with more boost than the engine is set up with raises it there no further than that boost (below). Common-rail injection from the start of injection at a
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
   share of its maximum that a BMW N57 holds at that speed and fuel per litre of displacement: at
   full load 39 % at 1000 rpm, 66 % at 2000 and all of it from 3500; with little fuel, 17 % at 1000
@@ -133,7 +133,7 @@ tools used in industry before 1D gas dynamics):
   intake's, the vanes 65-90 % closed and the intake throttle open. Once the valve is open the loop
   closes them beyond what the boost needs, which may take the boost up to 0.3 bar over what
   the pedal asks for (less for EGR targets under 8 %, none under 3 %) and never over the
-  full-pedal map; then the intake throttle spends that extra boost, and the manifold never goes
+  full-pedal map (a stage 1's leaves it more room at part pedal); then the intake throttle spends that extra boost, and the manifold never goes
   under the boost asked for. They let go in the reverse order. The driver comes first: the
   loop takes only the air the fuel asked for leaves to spare above the smoke limit, so near full
   load the EGR stays short of its target and the torque stays. After 15 cycles with
@@ -575,6 +575,11 @@ and that a stock engine lands in the range of real naturally aspirated engines
   is some 0.2 bar over the exhaust, and too near the full-pedal map's, its ceiling, for the vanes and the throttle to turn
   that round, so its NOx doubles (3.6 to 7.5 g/kWh between 56 and 62 % pedal at 2000 rpm). The N57 still runs 7-11 % of EGR
   at that load.
+- The ECU does not remember the map it came with, so what holds a remapped diesel's boost at part pedal is the boost
+  the engine is set up with: 1.4 bar on the DW10, where its stock map asks for 1.2 at most and 0.78 at 4800 rpm. Between the two the
+  calibrated maps still raise the boost at part pedal (0.89 to 1.04 bar asked for at 2000 rpm and half pedal). It costs no torque.
+- The learned map has no row between 88 % pedal and full, and a diesel's last fuel and any boost over its own come in from 85 to
+  95 %: driving in real time gives them in a straight line between those two.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
