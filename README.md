@@ -100,7 +100,7 @@ tools used in industry before 1D gas dynamics):
   limiter caps it to the measured air (λ ≥ the ECU's smoke map; air blown through to the
   exhaust, by an EGR valve held open with the intake above the exhaust, fools it, so the smoke
   warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then, once it cannot turn the flow): at full pedal the limiter
-  sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
+  sets the fuel, and a calibrated smoke map or boost does not change the fuel at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
   share of its maximum that a BMW N57 holds at that speed and fuel per litre of displacement: at
@@ -113,7 +113,7 @@ tools used in industry before 1D gas dynamics):
   as fast as the spray mixes (Chmela-Orthaber style: turbulent kinetic energy from the
   jet plus port swirl, over the chamber size), slowed by the O2 the burned gas no
   longer has. Emissions: thermal NO in the products of a stoichiometric spray flame at
-  its adiabatic temperature (with dissociation) that mix away within ~0.1 ms; Hiroyasu
+  its adiabatic temperature (with dissociation) that mix away in 0.263 of the spray's own mixing time (calibrated on the N57); Hiroyasu
   soot formation and oxidation; oxidation catalyst, particulate filter and SCR.
 - **Miller cycle**: an intake that closes before BDC (negative closing angle) is just
   valve timing; the model handles it like any other.
@@ -138,7 +138,7 @@ tools used in industry before 1D gas dynamics):
   loop takes only the air the fuel asked for leaves to spare above the smoke limit, so near full
   load the EGR stays short of its target and the torque stays. After 15 cycles with
   everything spent and less than half the EGR asked for it gives up, and the vanes and the
-  throttle go back to the boost, until the target changes by more than two points. Without
+  throttle go back to the boost, until the target changes by more than two points or the boost asked for by 0.1 bar. Without
   variable geometry there is only the intake throttle, which lets go where closing it could not
   make the gas flow before the air runs out.
 - **Intake ports**: the head warms the charge on its way to the valve, with Zapf's
@@ -557,7 +557,7 @@ and that a stock engine lands in the range of real naturally aspirated engines
   filter are porous elements (laminar + quadratic pressure drop).
 
 - Diesel: one injection (no pilot, so the premixed spike of a no-pilot engine), one
-  spray model for every chamber, no wall wetting. The NO residence time and the soot
+  spray model for every chamber, no wall wetting. The share of the mixing time the NO flame stays hot and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
 - Rail pressure over speed and fuel, and how the default EGR rate of a diesel falls with speed, are

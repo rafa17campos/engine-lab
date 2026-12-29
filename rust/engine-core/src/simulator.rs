@@ -90,6 +90,7 @@ mod egr_vanes {
     pub const LITTLE: f64 = 0.5;
     pub const GIVE_UP: f64 = 0.1;
     pub const RETRY: f64 = 0.02;
+    pub const RETRY_BOOST: f64 = 1e4;
 }
 
 /// What the EGR loop of a diesel with variable geometry holds between cycles.
@@ -99,14 +100,15 @@ struct EgrVanes {
     cap: f64,
     /// Share of the boost margin it still uses: 1 trying, 0 given up.
     hope: f64,
-    /// The EGR target it is trying, or gave up, at.
+    /// The EGR target and the boost asked for, Pa, it is trying, or gave up, at.
     asked: f64,
+    boost: f64,
     /// Cycles in a row with everything spent and little EGR for it.
     spent: u32,
 }
 
 impl EgrVanes {
-    const IDLE: EgrVanes = EgrVanes { cap: VGT_FULLY_OPEN, hope: 1.0, asked: 0.0, spent: 0 };
+    const IDLE: EgrVanes = EgrVanes { cap: VGT_FULLY_OPEN, hope: 1.0, asked: 0.0, boost: 0.0, spent: 0 };
 
     /// Whether the vanes have no more to give the EGR: shut, or the boost most of the way to its ceiling (`room`, 0..1, left).
     fn vanes_spent(&self, room: f64) -> bool {
@@ -1090,6 +1092,8 @@ impl EngineSimulator {
                     if sim.options.transient.unwrap_or(false) {
                         v.hope = held.hope;
                         v.asked = held.asked;
+                        v.boost = held.boost;
+                        v.spent = held.spent;
                     }
                 }
                 sim.egr_vanes = Some(v);
@@ -1348,7 +1352,7 @@ impl EngineSimulator {
                 charge: x.charge.map(Num),
                 egr_valve: Some(Num(self.egr_share)),
                 egr_throttle: Some(Num(self.egr_throttle)),
-                egr_vanes: self.egr_vanes.map(|v| WarmEgrVanesOut { cap: Num(v.cap), hope: Num(v.hope), asked: Num(v.asked) }),
+                egr_vanes: self.egr_vanes.map(|v| WarmEgrVanesOut { cap: Num(v.cap), hope: Num(v.hope), asked: Num(v.asked), boost: Num(v.boost), spent: v.spent }),
             }),
             wall_t: if self.conductance() != 0.0 { Some(Num(self.wall_t)) } else { None },
         }
@@ -1583,10 +1587,11 @@ impl EngineSimulator {
         use egr_vanes as k;
         let ts = self.turbo.as_ref().unwrap();
         let (target_p, actuator) = (ts.target_p, ts.actuator);
-        if (target - v.asked).abs() > k::RETRY {
+        if (target - v.asked).abs() > k::RETRY || (target_p - v.boost).abs() > k::RETRY_BOOST {
             v.hope = 1.0;
             v.spent = 0;
             v.asked = target;
+            v.boost = target_p;
         }
         let margin = k::MARGIN * m::min(m::max((target - k::MARGIN_FROM) / k::MARGIN_OVER, 0.0), 1.0) * v.hope;
         // The turbo's boost is the full-pedal map's at this speed (see apply_ecu).
@@ -1627,6 +1632,10 @@ impl EngineSimulator {
         // Everything spent for little: the air, or the valve, the vanes and the extra boost.
         let nothing_left = v.vanes_spent(room) && (spare <= 0.0 || (wide && extra < k::LEVEL));
         v.spent = if trying && nothing_left && rate < k::LITTLE * target { v.spent + 1 } else { 0 };
+        if v.spent >= k::PATIENCE {
+            v.asked = target;
+            v.boost = target_p;
+        }
         if v.hope < 1.0 || v.spent >= k::PATIENCE {
             v.hope = m::max(v.hope - k::GIVE_UP, 0.0);
             v.spent = 0;

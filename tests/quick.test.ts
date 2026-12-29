@@ -120,7 +120,7 @@ describe('quick mode', () => {
     for (const c of [shut, noMap]) {
       const r = quick(c, from);
       expect(r.state.ecu!.egrThrottle).toBe(0);
-      expect(r.state.ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0 });
+      expect(r.state.ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0, boost: 0, spent: 0 });
       expect(r.state.ecu!.egrValve).toBe(1);
       expect(Math.abs(r.result.torque / full(c).torque - 1)).toBeLessThan(0.03);
     }

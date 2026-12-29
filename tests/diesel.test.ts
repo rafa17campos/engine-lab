@@ -117,6 +117,15 @@ describe('diesel (compression ignition)', () => {
     expect(egr.torque).toBeGreaterThan(0.98 * base.torque);
   }, 240000);
 
+  it('says that the EGR falls short where the smoke limit leaves no air for it', () => {
+    // 1000 rpm: hardly any boost, so the fuel is at the smoke limit and the valve as good as shut.
+    const r = simulate(hdi(1000, 0.62), { trace: false });
+    expect(r.converged).toBe(true);
+    expect(r.ecu!.egrValve).toBeGreaterThan(0);
+    expect(r.egrRate).toBeLessThan(0.1 * r.ecu!.egr!);
+    expect(diagnose(hdi(1000, 0.62), r).some((d) => d.id === 'egrShort')).toBe(true);
+  }, 240000);
+
   it('half pedal: the EGR flows, and the intake is not strangled for it', () => {
     // The loop used to close the intake throttle with the valve shut until the air ran out at the smoke
     // limit, and stay there without any EGR: the vanes only served the boost.
@@ -163,6 +172,15 @@ describe('diesel (compression ignition)', () => {
     cycles(1, 0.18);
     expect(v.hope).toBe(1);
     expect(sim.egrShare).toBeGreaterThan(0.9);
+    // Given up again: the same target with less boost asked for, as easing off the pedal, is another try too.
+    cycles(30, 0.18);
+    expect(v.hope).toBe(0);
+    sim.turboState.targetP = targetP - 0.09e5;
+    cycles(1, 0.18);
+    expect(v.hope).toBe(0);
+    sim.turboState.targetP = targetP - 0.11e5;
+    cycles(1, 0.18);
+    expect(v.hope).toBe(1);
   });
 
   it('without variable geometry the throttle lets go where closing it could not open the valve', () => {

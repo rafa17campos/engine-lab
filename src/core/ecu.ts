@@ -334,6 +334,9 @@ export interface EcuDefaults {
   lambda?: Map2D;
 }
 
+/** How far open the EGR valve of a diesel with variable geometry is kept while its loop tries, so that there is a flow to measure. */
+export const EGR_CRACK = 0.02;
+
 /** The pedals of the default injection map, and how much later than its full-pedal rule it injects at each, crank deg. */
 export const INJECTION_MAP_PEDALS = [0, 0.25, 0.5, 0.75, 1];
 const PART_LOAD_LATER = [0, 4, 4, 2, 0];

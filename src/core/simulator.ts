@@ -5,7 +5,7 @@ import { orificeMassFlow, throttleArea } from './flow';
 import { CylinderGeometry, wrapCycle } from './geometry';
 import { burnDuration, wiebe, wiebeAngle, wiebeRate } from './models/combustion';
 import { chenFlynnFmep } from './models/friction';
-import { EcuCommand, ecuCommand, KNOCK, KnockControl, lookup1D, railPressureAt } from './ecu';
+import { EcuCommand, ecuCommand, EGR_CRACK, KNOCK, KnockControl, lookup1D, railPressureAt } from './ecu';
 import { adiabatic, HeatTransferModel, woschni } from './models/heatTransfer';
 import { ignitionDelayDegrees } from './models/ignition';
 import { autoignitionDelay } from './models/knock';
@@ -331,8 +331,8 @@ const EGR_VANES = {
    * 0.56 pedal), the slower the more. Under 1, since the spare air answers the valve more than the rate does.
    */
   valve: 0.75,
-  /** The valve is kept this far open while the loop tries, so that there is a flow to measure. */
-  crack: 0.02,
+  /** The valve is kept this far open while the loop tries. */
+  crack: EGR_CRACK,
   /** Valve opening from which the vanes help, and under which they and the throttle let go. */
   wide: 0.95,
   ample: 0.8,
@@ -359,9 +359,10 @@ const EGR_VANES = {
   /** Cycles in a row with everything spent and less than this share of the target before it gives up. */
   patience: 15,
   little: 0.5,
-  /** Share of the margin it gives back each cycle then, and how far the target has to move for it to try again. */
+  /** Share of the margin it gives back each cycle then, and how far the EGR target or the boost asked for (Pa) has to move for it to try again. */
   giveUp: 0.1,
   retry: 0.02,
+  retryBoost: 1e4,
 };
 
 /** What the EGR loop of a diesel with variable geometry holds between cycles (see EGR_VANES). */
@@ -370,12 +371,13 @@ interface EgrVanes {
   cap: number;
   /** Share of the boost margin it still uses: 1 trying, 0 given up. */
   hope: number;
-  /** The EGR target it is trying, or gave up, at. */
+  /** The EGR target and the boost asked for, Pa, it is trying, or gave up, at. */
   asked: number;
+  boost: number;
   /** Cycles in a row with everything spent and little EGR for it. */
   spent: number;
 }
-const idleEgrVanes = (): EgrVanes => ({ cap: VGT_FULLY_OPEN, hope: 1, asked: 0, spent: 0 });
+const idleEgrVanes = (): EgrVanes => ({ cap: VGT_FULLY_OPEN, hope: 1, asked: 0, boost: 0, spent: 0 });
 
 /** Cycles `run` allows by default before giving up on a steady state (as the Rust core). */
 /** A run still settling steadily may go on past its cycle limit, up to this many times it. */
@@ -459,7 +461,7 @@ export interface WarmStart {
   /** Turbocharger state: compressor pressure ratio and wastegate opening. */
   turbo?: { omega: number; actuator: number; integral: number; flow: number };
   /** ECU: knock retard, measured charge and what the EGR loop holds, so a nearby point starts from them. */
-  ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number; egrVanes?: { cap: number; hope: number; asked: number } };
+  ecu?: { retard: number; charge?: number; egrValve?: number; egrThrottle?: number; egrVanes?: EgrVanes };
   /** Wall temperature, K (where the heat balance sets it). */
   wallT?: number;
 }
@@ -1050,7 +1052,7 @@ export class EngineSimulator {
         if (held) {
           this.egrVanes.cap = held.cap;
           // As with the shut valve: a steady run tries again where the one before it gave up.
-          if (options.transient) { this.egrVanes.hope = held.hope; this.egrVanes.asked = held.asked; }
+          if (options.transient) this.egrVanes = { ...held };
         }
       }
       // The first cycle already runs on the ECU's settings (boost target and cams included).
@@ -1288,7 +1290,7 @@ export class EngineSimulator {
       turbo: this.turboState ? { omega: this.turboState.omega, actuator: this.turboState.actuator, integral: this.turboState.integral, flow: this.turboState.flow } : undefined,
       ecu: this.ecu ? {
         retard: this.ecu.knock.retard, charge: this.ecu.charge, egrValve: this.egrShare, egrThrottle: this.egrThrottle,
-        egrVanes: this.egrVanes && { cap: this.egrVanes.cap, hope: this.egrVanes.hope, asked: this.egrVanes.asked },
+        egrVanes: this.egrVanes && { ...this.egrVanes },
       } : undefined,
       wallT: this.config.heatTransfer.conductance ? this.wallT : undefined,
     };
@@ -1496,7 +1498,7 @@ export class EngineSimulator {
   /** The EGR loop of a diesel with variable geometry, once a cycle (see EGR_VANES). */
   private egrByVanes(v: EgrVanes, target: number, rate: number, spare: number) {
     const ts = this.turboState!, K = EGR_VANES;
-    if (Math.abs(target - v.asked) > K.retry) { v.hope = 1; v.spent = 0; v.asked = target; }
+    if (Math.abs(target - v.asked) > K.retry || Math.abs(ts.targetP - v.boost) > K.retryBoost) { v.hope = 1; v.spent = 0; v.asked = target; v.boost = ts.targetP; }
     const margin = K.margin * Math.min(Math.max((target - K.marginFrom) / K.marginOver, 0), 1) * v.hope;
     // The turbo's boost is the full-pedal map's at this speed (see applyEcu).
     const ceiling = Math.min(ts.targetP + margin, this.config.ambient.pressure + this.config.turbo!.boost);
@@ -1526,6 +1528,7 @@ export class EngineSimulator {
     // Everything spent for little: the air, or the valve, the vanes and the extra boost.
     const nothingLeft = this.vanesSpent(v, room) && (spare <= 0 || (wide && extra < K.level));
     v.spent = trying && nothingLeft && rate < K.little * target ? v.spent + 1 : 0;
+    if (v.spent >= K.patience) { v.asked = target; v.boost = ts.targetP; }
     if (v.hope < 1 || v.spent >= K.patience) { v.hope = Math.max(v.hope - K.giveUp, 0); v.spent = 0; }
 
     if (!trying && this.egrShare > 0 && rate <= 0) this.egrShare = 0; // the boost blows back through the valve

@@ -3,7 +3,7 @@ import { usefulLift } from './valves';
 import type { TurboResult } from './simulator';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
-import { KNOCK } from './ecu';
+import { EGR_CRACK, KNOCK } from './ecu';
 import { settleNotes } from './settling';
 
 /**
@@ -187,9 +187,10 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   }
 
   // EGR asked for and not reached with the valve at an end of its travel: wide open, or shut
-  // by the loop because the boost sits above the exhaust pressure and would blow back through it.
+  // by the loop because the boost sits above the exhaust pressure and would blow back through it,
+  // or as good as shut (EGR_CRACK) because there is no air to spare.
   const egrTarget = r.ecu?.egr ?? 0, egrValve = r.ecu?.egrValve;
-  if (egrTarget > 0 && egrValve !== undefined && (egrValve <= 0 || egrValve >= 0.999) && r.egrRate < 0.8 * egrTarget) {
+  if (egrTarget > 0 && egrValve !== undefined && (egrValve <= EGR_CRACK || egrValve >= 0.999) && r.egrRate < 0.8 * egrTarget) {
     out.push({ id: 'egrShort', severity: 'info', values: { rate: r.egrRate * 100, target: egrTarget * 100 } });
   }
 

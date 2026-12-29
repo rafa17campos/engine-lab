@@ -280,7 +280,7 @@ describe('Rust/Wasm simulator', () => {
     const warmStart = ts.stateSnapshot();
     warmStart.ecu!.egrThrottle = 2;
     warmStart.ecu!.egrValve = 0.4;
-    warmStart.ecu!.egrVanes = { cap: 0.3, hope: 0.5, asked: 0.1 };
+    warmStart.ecu!.egrVanes = { cap: 0.3, hope: 0.5, asked: 0.1, boost: 1.5e5, spent: 2 };
     const noMap = cloneConfig(e), shut = cloneConfig(e);
     noMap.ecu!.egr = undefined;
     shut.egr!.opening = 0;
@@ -290,7 +290,7 @@ describe('Rust/Wasm simulator', () => {
       expect(b.run()).toEqual(a.run());
       expect(b.stateSnapshot()).toEqual(a.stateSnapshot());
       expect(a.stateSnapshot().ecu!.egrThrottle).toBe(0);
-      expect(a.stateSnapshot().ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0 });
+      expect(a.stateSnapshot().ecu!.egrVanes).toEqual({ cap: 2, hope: 1, asked: 0, boost: 0, spent: 0 });
       b.free();
     }
   }, 120000);
@@ -301,24 +301,27 @@ describe('Rust/Wasm simulator', () => {
     const opts = { trace: false, transient: true };
     const ts = new EngineSimulator(cloneConfig(e), opts);
     const rs = new WasmEngineSimulator(cloneConfig(e), opts);
-    let capped = false;
+    let capped = false, throttled = false;
     // Half pedal, where the EGR flows; then 3/4, where it does not and the loop gives up.
     for (const [pedal, cycles] of [[0.5, 30], [0.75, 45]]) {
       for (const s of [ts, rs]) s.setOperating(2200, pedal);
       for (let i = 0; i < cycles; i++) {
         expect(rs.step()).toEqual(ts.step());
-        capped ||= ts.stateSnapshot().ecu!.egrVanes!.cap < 1;
+        const { egrVanes, egrThrottle } = ts.stateSnapshot().ecu!;
+        capped ||= egrVanes!.cap < 1;
+        throttled ||= egrThrottle! > 0.5;
       }
       expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
     }
-    expect(capped).toBe(true);
+    expect([capped, throttled]).toEqual([true, true]);
+    expect(ts.stateSnapshot().ecu).toMatchObject({ egrValve: 0, egrThrottle: 0, egrVanes: { cap: 2, hope: 0 } });
     // What the loop holds goes on in a transient, and a steady run tries again.
     const held = ts.stateSnapshot();
-    held.ecu!.egrVanes = { cap: 0.4, hope: 0.3, asked: 0.05 };
+    held.ecu!.egrVanes = { cap: 0.4, hope: 0.3, asked: 0.05, boost: 2e5, spent: 3 };
     for (const transient of [true, false]) {
       const a = new EngineSimulator(cloneConfig(e), { ...opts, transient, warmStart: held });
       const b = new WasmEngineSimulator(cloneConfig(e), { ...opts, transient, warmStart: held });
-      expect(a.stateSnapshot().ecu!.egrVanes).toEqual(transient ? held.ecu!.egrVanes : { cap: 0.4, hope: 1, asked: 0 });
+      expect(a.stateSnapshot().ecu!.egrVanes).toEqual(transient ? held.ecu!.egrVanes : { cap: 0.4, hope: 1, asked: 0, boost: 0, spent: 0 });
       expect(b.stateSnapshot().ecu).toEqual(a.stateSnapshot().ecu);
       expect(b.step()).toEqual(a.step());
       b.free();

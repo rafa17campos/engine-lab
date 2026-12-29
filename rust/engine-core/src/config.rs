@@ -332,6 +332,9 @@ pub struct WarmEgrVanes {
     pub hope: f64,
     #[serde(deserialize_with = "de_f64")]
     pub asked: f64,
+    #[serde(deserialize_with = "de_f64")]
+    pub boost: f64,
+    pub spent: u32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

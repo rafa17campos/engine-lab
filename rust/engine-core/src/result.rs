@@ -338,4 +338,6 @@ pub struct WarmEgrVanesOut {
     pub cap: Num,
     pub hope: Num,
     pub asked: Num,
+    pub boost: Num,
+    pub spent: u32,
 }
