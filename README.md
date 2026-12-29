@@ -577,9 +577,10 @@ and that a stock engine lands in the range of real naturally aspirated engines
   at that load.
 - The ECU does not remember the map it came with, so what holds a remapped diesel's boost at part pedal is the boost
   the engine is set up with: 1.4 bar on the DW10, where its stock map asks for 1.2 at most and 0.78 at 4800 rpm. Between the two the
-  calibrated maps still raise the boost at part pedal (0.89 to 1.04 bar asked for at 2000 rpm and half pedal). It costs no torque.
+  calibrated maps still raise the boost at part pedal (0.89 to 1.04 bar asked for at 2000 rpm and half pedal). With their own
+  injection timing they still give more torque there than the stock maps, at every speed.
 - The learned map has no row between 88 % pedal and full, and a diesel's last fuel and any boost over its own come in from 85 to
-  95 %: driving in real time gives them in a straight line between those two.
+  95 %: the road tests and driving in real time give them in a straight line between those two.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,

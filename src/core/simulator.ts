@@ -313,7 +313,7 @@ const VGT_FULLY_OPEN = 2;
  * the exhaust manifold is 0.2 to 0.35 bar above the intake's, with EGR up to 20 bar of BMEP, the
  * vanes 65 to 90 % closed and the intake throttle open. Closing them raises the boost too, so the
  * loop may take it over what the pedal asks for, up to `margin`, and never over the full-pedal
- * map, what the turbo is known to hold (a calibrated map can leave it more room than the pedal does: see boostAsked); the throttle comes in when that is spent, and only to spend the extra boost.
+ * map, the most the ECU asks of the turbo at that speed (a calibrated map can leave it more room than the pedal does: see boostAsked); the throttle comes in when that is spent, and only to spend the extra boost.
  *
  * The numbers are the loop's own, no engine's (the margin is about that pressure difference): from
  * trying it on the DW10 at 1500 to 3050 rpm and 0.35 to 0.85 pedal, for the EGR it gets and for it to settle.
