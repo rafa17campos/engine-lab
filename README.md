@@ -565,11 +565,17 @@ and that a stock engine lands in the range of real naturally aspirated engines
   by fuel per litre, so an engine that makes less torque per litre than that one does not reach the
   maximum at full load at some speeds. Its EGR rate was not measured: it is estimated from the air
   the engine takes, good to a few points; the rates at low speed are typical ones, not that engine's.
-- Diesel NOx at light load is high. At 4.5 bar of BMEP the DW10's leaves the engine at 2.8 g/kWh at 2000 rpm and
-  6.4 at 3000; the N57's, 1.1 and 3.5 (same data, from its dry ppm and exhaust flow, as NO2). It now rises with speed
-  as measured, where it fell before (1.9 to 1.4), but it is 1.8 to 2.7 times the N57's from 1600 to 3000 rpm, and 2 to
-  4.6 times at 11-12 bar. That is another engine, with other EGR and tighter emission rules, so how much of it is the
-  model's error is not known.
+- Diesel NOx at low speed is high. At 4.5 bar of BMEP the DW10's leaves the engine at 2.2 g/kWh at 2000 rpm and
+  4.0 at 3000; the N57's, 1.1 and 3.5 (same data, from its dry ppm and exhaust flow, as NO2). From 4.5 to 12 bar it is
+  1.3 to 2.2 times the N57's at 1750-2000 rpm, 1.1 to 1.3 times at 2500-2750 and about the same at 3000. That is another
+  engine, with tighter emission rules, so how much of it is the model's error is not known.
+- A diesel with this turbo control still loses its EGR above about 55 % pedal from 2000 rpm: the boost asked for there
+  is some 0.2 bar over the exhaust, and too near the full-pedal map's, its ceiling, for the vanes and the throttle to turn
+  that round, so its NOx doubles (3.6 to 7.5 g/kWh between 56 and 62 % pedal at 2000 rpm). The N57 still runs 7-11 % of EGR
+  at that load.
+- The pedal asks for the same share of the full-pedal boost whatever that is, so a stage 1 map also raises it at part
+  pedal, where the fuel does not go up with it. On the DW10 at 2000 rpm and half pedal that costs more in pumping than
+  the air gives: 187 N·m, against 200 with the stock maps. A remapper would leave the boost there as it was.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
@@ -786,9 +792,9 @@ refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real 
 that output runs, because of the filling. With lower losses its exhaust at part load no
 longer has the pressure to push EGR against the boost from 2000 rpm up by itself, which is why the
 ECU closes the vanes for it and, if that is not enough, throttles the intake. With the intake throttle
-alone, as the loop worked before, at 2000 rpm and 30 % pedal it held
-the 20.5 % asked for with the throttle nine tenths closed, and the engine-out NOx fell
-from 7.4 to 2.3 g/kWh.
+alone, as the loop worked before, the 20.5 % asked for at 2000 rpm and 30 % pedal took a throttle nine tenths
+closed; with the vanes it gets 19.9 % with the throttle open, and the engine-out NOx falls
+from 5.2 g/kWh without EGR to 2.0.
 
 ### Wall temperature
 
@@ -918,7 +924,7 @@ passed, so the result does not depend on the screen's frame rate.
   nothing is known of the engine beyond. The changes come at the same engine speeds as in the full model. Flat out from
   first for 12 s, the 1.4 TSI changes at 2.33 and 6.92 s, against 2.30 and 6.96, and both end at 143 km/h. The diesel, with its
   limiter at 4800 rpm and its map up to 6800, fades past the limiter as the full model does, and both change first near 5200 rpm; but it
-  gets there in 2.15 s against 3.06, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
+  gets there in 2.19 s against 3.10, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
   is at 122 km/h after 12 s against 117
   (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
@@ -966,7 +972,7 @@ pull. Fuel is the total of all of them, and the run it comes out worst in: `floo
 | VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
 | VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
 | VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
-| PSA DW10CTED4 (diesel) | 0.2 % | 12.4 % | 23.0 % | 102 / 104 | 5.82 / 5.53 | 1.14 / 1.01 | +1.6 % | -11.7 %, floor |
+| PSA DW10CTED4 (diesel) | 0.2 % | 12.5 % | 23.2 % | 102 / 104 | 5.82 / 5.53 | 1.14 / 0.88 | +1.9 % | -9.8 %, floor |
 | Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
 | Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
 | Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
@@ -980,7 +986,7 @@ differences are mostly a matter of when.
 
 Fuel is close over all the manoeuvres together (within 6 %), but not one by one: in most engines some come out high and others low, and the total hides it (the 1KR-FE and the CBR600RR burn less in all five).
 
-- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -11.7 %):
+- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.8 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
 - With half pedal in and out, the diesel burns 9.4 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
