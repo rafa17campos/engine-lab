@@ -624,6 +624,11 @@ pub struct EngineSimulator {
     pub cycle_rejects: u32,
 }
 
+/// How far a diesel's pedal is into its last stretch, where it asks for all the engine can give, 0..1.
+fn diesel_full_pedal(pedal: f64) -> f64 {
+    m::min(m::max((pedal - dd::FULL_PEDAL_FROM) / (dd::FULL_PEDAL_TO - dd::FULL_PEDAL_FROM), 0.0), 1.0)
+}
+
 impl EngineSimulator {
     pub fn new(config: EngineConfig, options: SimulationOptions) -> Result<Self, String> {
         let e = config;
@@ -838,7 +843,7 @@ impl EngineSimulator {
             let vgt = tb.variable_geometry.unwrap_or(false);
             let d = tb.compressor_diameter;
             let comp = compressor_of(&tb);
-            let target_p = amb.pressure + tb.boost * sim.boost_demand();
+            let target_p = amb.pressure + sim.boost_asked(tb.boost);
             sim.turbo = Some(TurboState {
                 vgt,
                 target_p,
@@ -1170,6 +1175,16 @@ impl EngineSimulator {
         m::min(m::max((pedal - td::PEDAL_SPLIT) / (1.0 - td::PEDAL_SPLIT), 0.0), 1.0)
     }
 
+    /// Boost the pedal asks for where the full-pedal target is `full` (see `boostAsked` in simulator.ts).
+    fn boost_asked(&self, full: f64) -> f64 {
+        let own = self.pedal_boost;
+        if !self.diesel || full <= own {
+            return full * self.boost_demand();
+        }
+        let last = diesel_full_pedal(self.config.operating.throttle);
+        (full * last + own * (1.0 - last)) * self.boost_demand()
+    }
+
     /// Turbine peak efficiency and blade speed ratio of best efficiency, by vane position.
     fn turbine_map(&self) -> (f64, f64) {
         let ts = self.turbo.as_ref().unwrap();
@@ -1394,7 +1409,7 @@ impl EngineSimulator {
         }
         self.throttle_a = 0.85 * throttle_area(self.config.intake.throttle_diameter, self.throttle_plate(), self.geom.displaced * self.config.cylinders.count as f64);
         if self.turbo.is_some() {
-            let tp = self.config.ambient.pressure + self.config.turbo.as_ref().unwrap().boost * self.boost_demand();
+            let tp = self.config.ambient.pressure + self.boost_asked(self.config.turbo.as_ref().unwrap().boost);
             self.turbo.as_mut().unwrap().target_p = tp;
         }
         if self.diesel {
@@ -1408,8 +1423,7 @@ impl EngineSimulator {
         let rho_ref = (amb.pressure + self.pedal_boost) / (287.0 * (amb.temperature + 20.0));
         let vd_total = self.geom.displaced * e.cylinders.count as f64;
         let p = e.operating.throttle;
-        let full = m::min(m::max((p - dd::FULL_PEDAL_FROM) / (dd::FULL_PEDAL_TO - dd::FULL_PEDAL_FROM), 0.0), 1.0);
-        let wish = m::max(p, dd::IDLE_SHARE) * (1.0 + full * (dd::FULL_PEDAL_FUEL - 1.0));
+        let wish = m::max(p, dd::IDLE_SHARE) * (1.0 + diesel_full_pedal(p) * (dd::FULL_PEDAL_FUEL - 1.0));
         self.pedal_request = wish * rho_ref * vd_total * self.pedal_fuel_per_air * self.fuel_scale;
         self.diesel_request = if self.fuel_cut { 0.0 } else { self.pedal_request };
     }
@@ -1489,7 +1503,7 @@ impl EngineSimulator {
         if let Some(b) = cmd.boost {
             if self.turbo.is_some() {
                 self.config.turbo.as_mut().unwrap().boost = b;
-                let tp = amb_p + b * self.boost_demand();
+                let tp = amb_p + self.boost_asked(b);
                 self.turbo.as_mut().unwrap().target_p = tp;
             }
         }

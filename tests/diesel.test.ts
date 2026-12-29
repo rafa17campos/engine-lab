@@ -208,6 +208,32 @@ describe('diesel (compression ignition)', () => {
     expect([petrol(0.5), petrol(0.75), petrol(1)]).toEqual([0, 0.5, 1]);
   });
 
+  it('a boost map over the engine\'s own boost counts only in the last of the pedal, with the fuel', () => {
+    const asked = (pedal: number, full: number, id: keyof typeof PRESETS = 'psa_dw10cted4') => {
+      const e = cloneConfig(PRESETS[id]);
+      e.operating = { rpm: 2000, throttle: pedal };
+      e.ecu!.boost = { x: [2000], z: [full] };
+      const sim = new EngineSimulator(e, { trace: false }) as any;
+      const target = () => (sim.turboState.targetP - e.ambient.pressure) / 1e5;
+      const first = target();
+      sim.setOperating(2000, pedal);
+      expect(target()).toBe(first);
+      return first;
+    };
+    // The DW10 is set up with 1.4 bar (its stock map asks for less).
+    expect(PRESETS.psa_dw10cted4.turbo!.boost).toBe(1.4e5);
+    for (const [pedal, share] of [[0.3, 0.3], [0.5, 0.74], [0.75, 0.97]]) {
+      expect(asked(pedal, 2e5)).toBeCloseTo(1.4 * share, 9);
+      expect(asked(pedal, 0.8e5)).toBeCloseTo(0.8 * share, 9);
+    }
+    // Half way from 85 to 95 % pedal, half the extra boost, as half the extra fuel.
+    expect(asked(0.9, 2e5)).toBeCloseTo(1.7 * boostDemand(hdi(2000, 0.9)), 9);
+    expect(asked(0.95, 2e5)).toBeCloseTo(2 * boostDemand(hdi(2000, 0.95)), 9);
+    expect(asked(1, 2e5)).toBeCloseTo(2, 9);
+    // A petrol engine's pedal sets the air: its share is the map's.
+    expect(asked(0.75, 2e5, 'vw_14tsi')).toBeCloseTo(1, 9);
+  });
+
   it('the default injection is later at part load, worked by hand, and as it was at full pedal', () => {
     // From 6 deg at 2000 rpm and full pedal: 3 more per 1000 rpm, up to 2 less with little pedal, in half
     // degrees; and 0, 4, 4, 2 and 0 later at each pedal.

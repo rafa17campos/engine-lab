@@ -295,6 +295,28 @@ describe('Rust/Wasm simulator', () => {
     }
   }, 120000);
 
+  it('asks a diesel for the boost of a map over its own like the TypeScript one, at every pedal', () => {
+    const asked: number[] = [];
+    for (const pedal of [0.25, 0.5, 0.8, 0.9, 0.97]) {
+      const e = cloneConfig(PRESETS.psa_dw10cted4);
+      e.ecu!.boost = { x: [1000, 3000], z: [1.5e5, 2.1e5] };
+      e.operating = { rpm: 2000, throttle: pedal };
+      const opts = { trace: false, transient: true };
+      const ts = new EngineSimulator(cloneConfig(e), opts);
+      const rs = new WasmEngineSimulator(cloneConfig(e), opts);
+      for (let i = 0; i < 2; i++) expect(rs.step(i > 0)).toEqual(ts.step(i > 0));
+      // The pedal moves within a run too.
+      for (const s of [ts, rs]) s.setOperating(2100, pedal + 0.02);
+      const r = ts.step(true);
+      expect(rs.step(true)).toEqual(r);
+      asked.push(r.turbo!.target / 1e5);
+      rs.free();
+    }
+    // The engine is set up with 1.4 bar, and the map asks for 1.8 at this speed.
+    expect(asked[2]).toBeLessThan(1.4);
+    expect(asked[4]).toBeGreaterThan(1.75);
+  }, 120000);
+
   it('moves the vanes and the throttle for the EGR of a diesel, and gives up, like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.psa_dw10cted4);
     e.operating = { rpm: 2200, throttle: 0.5 };

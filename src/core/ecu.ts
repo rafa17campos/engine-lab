@@ -6,7 +6,8 @@
  * - spark: advance, deg BTDC, over rpm × charge (petrol).
  * - lambda: air-fuel ratio target over rpm × charge (petrol).
  * - boost: full-pedal boost target, Pa gauge, over rpm (turbo). The pedal asks for a share of it
- *   (boostDemand in simulator.ts), and a diesel's EGR loop may ask for a little more to make its EGR flow.
+ *   (boostDemand in simulator.ts); a diesel's part pedal, for a share of the engine's own boost at most
+ *   (boostAsked there), so a map that asks for more only counts near the floor; and its EGR loop may ask for a little more to make its EGR flow.
  * - injection: start of injection, deg BTDC, over rpm × pedal (diesel).
  * - enrich: full-pedal lambda over rpm (petrol): replaces the lambda map as the pedal
  *   nears the floor, the way real ECUs enrich on throttle position (power enrichment).
