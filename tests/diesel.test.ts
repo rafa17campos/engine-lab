@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { cloneConfig, DEFAULT_DIESEL_INJECTION, EngineConfig, RAIL_SHARE } from '../src/core/config';
+import { cloneConfig, DEFAULT_DIESEL_INJECTION, DIESEL_DATA, EngineConfig, RAIL_SHARE } from '../src/core/config';
 import { diagnose } from '../src/core/diagnostics';
-import { defaultEgrMap, lookup1D, railPressureAt } from '../src/core/ecu';
+import { defaultEcu, defaultEgrMap, defaultInjectionMap, lookup1D, railPressureAt } from '../src/core/ecu';
+import { flameKeep } from '../src/core/emissions';
 import { PRESETS } from '../src/core/engines/presets';
 import { lossLadder } from '../src/core/ideal';
 import { ignitionDelayDegrees } from '../src/core/models/ignition';
 import { createSimulator, simulate } from '../src/core/backend';
-import { EngineSimulator } from '../src/core/simulator';
+import { boostDemand, EngineSimulator } from '../src/core/simulator';
 
 const hdi = (rpm: number, pedal = 1, patch: (e: EngineConfig) => void = () => {}) => {
   const e = cloneConfig(PRESETS.psa_dw10cted4);
@@ -63,14 +64,14 @@ describe('diesel (compression ignition)', () => {
     expect(diagnose(hdi(2500), rich).some((d) => d.id === 'smoke')).toBe(true);
   }, 240000);
 
-  it('trades NOx for soot with EGR, throttling the intake to make it flow', () => {
+  it('trades NOx for soot with EGR, closing the vanes to make it flow', () => {
     // 2000 rpm, light load: the turbo leaves the exhaust no higher than the intake, so the ECU
-    // closes the intake throttle until the gas flows; the torque asked for stays.
+    // closes the vanes until the gas flows; the torque asked for stays.
     const base = simulate(hdi(2000, 0.3, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
     const egr = simulate(hdi(2000, 0.3), { trace: false });
     expect(egr.converged).toBe(true);
     expect(base.ecu!.egrThrottle ?? 0).toBe(0);
-    expect(egr.ecu!.egrThrottle!).toBeGreaterThan(0.3);
+    expect(egr.turbo!.vanes!).toBeLessThan(base.turbo!.vanes!);
     expect(egr.egrRate).toBeGreaterThan(0.9 * egr.ecu!.egr!);
     expect(egr.torque).toBeGreaterThan(0.93 * base.torque);
     expect(egr.emissions.lambda).toBeGreaterThan(1.3);
@@ -78,12 +79,143 @@ describe('diesel (compression ignition)', () => {
     expect(egr.emissions.engineOut.pm!).toBeGreaterThan(base.emissions.engineOut.pm!);
   }, 240000);
 
+  it('the flame\'s products stay hot for less time the faster the spray mixes', () => {
+    const residence = (mix: number) => -1e-5 / Math.log(flameKeep(1e-5, mix));
+    for (const mix of [300, 2000, 8000]) {
+      expect(residence(mix) / (DIESEL_DATA.flameMixing / mix)).toBeCloseTo(1, 9);
+      expect(residence(2 * mix) / residence(mix)).toBeCloseTo(0.5, 9);
+    }
+    expect(flameKeep(1e-5, 0)).toBe(1);
+  });
+
+  it('how long they stay hot moves the NOx, and nothing else', () => {
+    const was = DIESEL_DATA.flameMixing;
+    // The TypeScript simulator, which reads the constant here. The second cycle: the first starts from still gas.
+    const cycle = () => {
+      const s = new EngineSimulator(hdi(2000, 0.5), { trace: false, transient: true });
+      s.step(false);
+      return s.step(true);
+    };
+    const base = cycle();
+    let longer: typeof base;
+    try {
+      DIESEL_DATA.flameMixing = 2 * was;
+      longer = cycle();
+    } finally {
+      DIESEL_DATA.flameMixing = was;
+    }
+    expect(base.emissions.engineOut.nox).toBeGreaterThan(0);
+    expect(longer.emissions.engineOut.nox).toBeGreaterThan(1.2 * base.emissions.engineOut.nox);
+    const rest = (r: typeof base) => JSON.stringify(r, (k, v) => (k === 'nox' ? undefined : v));
+    expect(rest(longer)).toBe(rest(base));
+  }, 60000);
+
   it('the driver comes before the EGR: no throttling into the smoke limit', () => {
     const base = simulate(hdi(2500, 0.8, (e) => (e.egr = { ...e.egr!, opening: 0 })), { trace: false });
     const egr = simulate(hdi(2500, 0.8), { trace: false });
     expect(egr.converged).toBe(true);
     expect(egr.torque).toBeGreaterThan(0.98 * base.torque);
   }, 240000);
+
+  it('says that the EGR falls short where the smoke limit leaves no air for it', () => {
+    // 1000 rpm: hardly any boost, so the fuel is at the smoke limit and the valve as good as shut.
+    const r = simulate(hdi(1000, 0.62), { trace: false });
+    expect(r.converged).toBe(true);
+    expect(r.ecu!.egrValve).toBeGreaterThan(0);
+    expect(r.egrRate).toBeLessThan(0.1 * r.ecu!.egr!);
+    expect(diagnose(hdi(1000, 0.62), r).some((d) => d.id === 'egrShort')).toBe(true);
+  }, 240000);
+
+  it('half pedal: the EGR flows, and the intake is not strangled for it', () => {
+    // The loop used to close the intake throttle with the valve shut until the air ran out at the smoke
+    // limit, and stay there without any EGR: the vanes only served the boost.
+    const e = hdi(2200, 0.5);
+    const r = simulate(e, { trace: false });
+    expect(r.converged).toBe(true);
+    expect(r.ecu!.egr!).toBeGreaterThan(0.1);
+    expect(r.egrRate).toBeGreaterThan(0.85 * r.ecu!.egr!);
+    expect(r.meanIntakePressure).toBeGreaterThan(0.99 * (e.ambient.pressure + r.turbo!.target));
+    // The extra boost that pushes the gas stays under the full-pedal map.
+    expect(r.turbo!.boost).toBeLessThan(1.02 * lookup1D(e.ecu!.boost!, 2200));
+    expect(r.emissions.lambda).toBeGreaterThan(1.35);
+  }, 240000);
+
+  it('high load where no EGR can flow: the loop gives up, the throttle ends open and the run settles', () => {
+    for (const [rpm, pedal] of [[2000, 0.75], [2650, 0.85]]) {
+      const e = hdi(rpm, pedal), at = `${rpm} rpm, ${pedal}`;
+      const base = simulate(hdi(rpm, pedal, (c) => (c.egr = { ...c.egr!, opening: 0 })), { trace: false });
+      const r = simulate(e, { trace: false });
+      expect(r.converged, at).toBe(true);
+      expect(r.ecu!.egr!, at).toBeGreaterThan(0.01);
+      expect(r.ecu!.egrThrottle, at).toBe(0);
+      expect(r.meanIntakePressure, at).toBeGreaterThan(0.98 * (e.ambient.pressure + r.turbo!.target));
+      expect(r.torque, at).toBeGreaterThan(0.98 * base.torque);
+    }
+  }, 480000);
+
+  it('gives up after 15 cycles with everything spent, and tries again when the target moves', () => {
+    const sim = new EngineSimulator(hdi(2000, 0.5), { trace: false }) as any;
+    const v = sim.egrVanes, { targetP } = sim.turboState;
+    // The boost at its ceiling, 0.3 bar over the pedal's; the manifold already at the pedal's; the exhaust under it.
+    sim.nodes[sim.inletNode].fixed.p = targetP + 0.3e5;
+    sim.meanSum = { exhaustT: 900, intakeT: 320, intakeP: 720 * targetP, exhaustP: 720 * 0.9 * targetP };
+    const cycles = (n: number, target: number) => { for (let i = 0; i < n; i++) sim.egrByVanes(v, target, 0, 0.3); };
+    cycles(14, 0.15);
+    expect([v.hope, sim.egrShare]).toEqual([1, 1]);
+    cycles(1, 0.15);
+    expect(v.hope).toBeCloseTo(0.9, 12);
+    cycles(11, 0.15);
+    // Nothing left to try with: the valve shut, and the vanes and the throttle left to the boost.
+    expect([v.hope, sim.egrShare, sim.egrThrottle, v.cap]).toEqual([0, 0, 0, 2]);
+    cycles(5, 0.165);
+    expect([v.hope, sim.egrShare]).toEqual([0, 0]);
+    cycles(1, 0.18);
+    expect(v.hope).toBe(1);
+    expect(sim.egrShare).toBeGreaterThan(0.9);
+    // Given up again: the same target with less boost asked for, as easing off the pedal, is another try too.
+    cycles(30, 0.18);
+    expect(v.hope).toBe(0);
+    sim.turboState.targetP = targetP - 0.09e5;
+    cycles(1, 0.18);
+    expect(v.hope).toBe(0);
+    sim.turboState.targetP = targetP - 0.11e5;
+    cycles(1, 0.18);
+    expect(v.hope).toBe(1);
+  });
+
+  it('without variable geometry the throttle lets go where closing it could not open the valve', () => {
+    const sim = new EngineSimulator(hdi(2000, 0.5, (e) => { e.turbo!.variableGeometry = false; }), { trace: false }) as any;
+    expect(sim.egrVanes).toBeUndefined();
+    sim.egrShare = 0;
+    sim.meanSum = { exhaustT: 900, intakeT: 320, intakeP: 1, exhaustP: 0.9 };
+    const cycle = (spare: number) => { sim.egrByThrottle(0.2, 0, spare); return sim.egrThrottle; };
+    // Half as much air again as it needs: the intake can come down to 0.67, and 0.9 is over 1.03 of that.
+    expect(cycle(0.5)).toBeCloseTo(0.8, 12); // 4 times the 0.2 of rate missing
+    // A tenth to spare: down to 0.91, and 0.9 is not enough.
+    expect(cycle(0.1)).toBe(0);
+    // Enough by half a point only: not worth starting again.
+    expect(cycle(0.15)).toBe(0);
+  });
+
+  it('the pedal asks for the boost by the curve measured on the N57; a petrol engine\'s as it did', () => {
+    const at = (pedal: number) => boostDemand(hdi(2000, pedal));
+    expect(at(1)).toBe(1);
+    expect(at(0)).toBe(0);
+    for (const [pedal, share] of [[0.15, 0.15], [0.3, 0.3], [0.4, 0.52], [0.5, 0.74], [0.62, 0.88], [0.75, 0.97]]) expect(at(pedal)).toBeCloseTo(share, 12);
+    const all = Array.from({ length: 101 }, (_, i) => at(i / 100));
+    all.forEach((v, i) => { if (i) expect(v).toBeGreaterThan(all[i - 1]); });
+    const petrol = (throttle: number) => boostDemand({ ...PRESETS.vw_14tsi, operating: { rpm: 2000, throttle } });
+    expect([petrol(0.5), petrol(0.75), petrol(1)]).toEqual([0, 0.5, 1]);
+  });
+
+  it('the default injection is later at part load, worked by hand, and as it was at full pedal', () => {
+    // From 6 deg at 2000 rpm and full pedal: 3 more per 1000 rpm, up to 2 less with little pedal, in half
+    // degrees; and 0, 4, 4, 2 and 0 later at each pedal.
+    expect(defaultInjectionMap([1000, 2000, 3000], 6)).toEqual({ x: [1000, 2000, 3000], y: [0, 0.25, 0.5, 0.75, 1], z: [[1, 4, 7], [-2.5, 0.5, 3.5], [-2, 1, 4], [0.5, 3.5, 6.5], [3, 6, 9]] });
+    const e = hdi(2000), ecu = defaultEcu(e, { revLimit: 4800 });
+    expect(ecu.injection).toEqual(defaultInjectionMap(ecu.injection!.x, e.diesel!.injectionStart));
+    expect(PRESETS.psa_dw10cted4.ecu!.injection).toEqual(ecu.injection);
+  });
 
   it('does not ignite with petrol-engine compression', () => {
     const e = hdi(2000, 1, (c) => {

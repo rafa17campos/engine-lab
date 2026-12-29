@@ -51,7 +51,7 @@ describe('a calibration saved in the browser', () => {
       expect(back(id, () => {}), id).toBe(3);
       expect(back(id, (s) => { s.physics = (s.physics as number) - 1; }), id).toBeUndefined();
       expect(back(id, (s) => { s.rules = (s.rules as number) - 1; }), id).toBeUndefined();
-      // As they were saved before, with physics 21 and rules 2: today's for petrol, not for a diesel (22).
+      // As they were saved before, with physics 21 and rules 2: today's for petrol, not for a diesel.
       expect(back(id, (s) => { delete s.physics; delete s.rules; }), id).toBe(id === 'psa_dw10cted4' ? undefined : 3);
     }
   });

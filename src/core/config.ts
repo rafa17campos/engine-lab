@@ -397,6 +397,18 @@ export const TURBO_DATA = {
   startTipSpeed: 15,
 };
 
+/**
+ * Share of the full-pedal boost (z) a diesel's pedal (x) asks for. From 0.3 up it is the boost of a BMW
+ * N57 against its fuel per stroke at 2000-4000 rpm (US EPA test data package, 2018:
+ * scripts/data/n57-epa-steady.json), read at the fuel each pedal asks for here: three quarters of the
+ * full boost at half pedal. Below 0.3 it goes with the pedal: the N57 holds more there, but in
+ * this engine model that only cost fuel.
+ */
+export const DIESEL_BOOST_BY_PEDAL = {
+  x: [0, 0.3, 0.5, 0.62, 0.75, 0.88, 1],
+  z: [0, 0.3, 0.74, 0.88, 0.97, 0.99, 1],
+};
+
 export type InjectionType = 'vapour' | 'port' | 'direct';
 
 /** Injection settings used when a diesel config does not give them. */
@@ -471,10 +483,12 @@ export const DIESEL_DATA = {
   mixing: 3,
   dissipation: 0.3,
   /**
-   * Thermal NO: products leave the stoichiometric flame at the adiabatic flame temperature
-   * and mix away into the cooler gas with this time constant, s (calibration).
+   * Thermal NO: products leave the stoichiometric flame at the adiabatic flame temperature and mix
+   * away into the cooler gas in this many times the spray's own mixing time (1 / the mixing rate).
+   * Calibration: engine-out NOx at 18 bench points of a BMW N57 (scripts/data), with its measured boost,
+   * rail pressure, fuel and burn phasing. A constant time, 0.12 ms, gave too little at low speed and too much above.
    */
-  flameResidence: 0.12e-3,
+  flameMixing: 0.263,
   /** Hiroyasu soot: formation and oxidation pre-factors (calibration) and activation energies, J/mol. */
   sootFormation: 14,
   sootOxidation: 2000,

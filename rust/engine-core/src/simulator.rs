@@ -7,7 +7,7 @@
 //! point operations, so with the `js-math` feature both give the same numbers.
 
 use crate::config::{diesel_data as dd, turbo_data as td, *};
-use crate::ecu::{ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
+use crate::ecu::{diesel_boost_demand, ecu_command, rail_pressure_at, EcuCommand, KnockControl, MAX_RETARD};
 use crate::jsmath as m;
 use crate::models::*;
 use crate::result::*;
@@ -60,6 +60,61 @@ const EGR_CONTROL_REOPEN: f64 = 1.03;
 /// A diesel's intake throttle for EGR: step of u per unit of rate missing, and the most u (area e^-u).
 const EGR_CONTROL_THROTTLE: f64 = 4.0;
 const EGR_CONTROL_THROTTLE_MAX: f64 = 3.5;
+/// Share of the EGR target to spare for the throttle to start closing with the valve shut.
+const EGR_CONTROL_START: f64 = 0.25;
+/// The turbine actuator's position fully open, vanes and then wastegate: a cap there caps nothing.
+const VGT_FULLY_OPEN: f64 = 2.0;
+/// The EGR loop of a diesel with variable geometry: valve, vanes, throttle (EGR_VANES in simulator.ts, with the why of each).
+mod egr_vanes {
+    pub const MARGIN: f64 = 0.3e5;
+    pub const MARGIN_FROM: f64 = 0.03;
+    pub const MARGIN_OVER: f64 = 0.05;
+    pub const WORTHWHILE: f64 = 1e3;
+    pub const VALVE: f64 = 0.75;
+    pub const CRACK: f64 = 0.02;
+    pub const WIDE: f64 = 0.95;
+    pub const AMPLE: f64 = 0.8;
+    pub const SHORT: f64 = 0.01;
+    pub const LEAST_TARGET: f64 = 0.1;
+    pub const SPARE: f64 = 0.1;
+    pub const BAND: f64 = 1e4;
+    pub const CLOSE: f64 = 0.1;
+    pub const OPEN: f64 = 0.03;
+    pub const OPEN_PER_PA: f64 = 1e-5;
+    pub const CLEAR: f64 = 0.1;
+    pub const SHUT: f64 = 0.02;
+    pub const THROTTLE: f64 = 0.5;
+    pub const THROTTLE_OPEN: f64 = 0.1;
+    pub const LEVEL: f64 = 3e3;
+    pub const PATIENCE: u32 = 15;
+    pub const LITTLE: f64 = 0.5;
+    pub const GIVE_UP: f64 = 0.1;
+    pub const RETRY: f64 = 0.02;
+    pub const RETRY_BOOST: f64 = 1e4;
+}
+
+/// What the EGR loop of a diesel with variable geometry holds between cycles.
+#[derive(Clone, Copy, Debug)]
+struct EgrVanes {
+    /// The most the boost control may open the vanes (0 closed, 1 open, up to 2 the wastegate too).
+    cap: f64,
+    /// Share of the boost margin it still uses: 1 trying, 0 given up.
+    hope: f64,
+    /// The EGR target and the boost asked for, Pa, it is trying, or gave up, at.
+    asked: f64,
+    boost: f64,
+    /// Cycles in a row with everything spent and little EGR for it.
+    spent: u32,
+}
+
+impl EgrVanes {
+    const IDLE: EgrVanes = EgrVanes { cap: VGT_FULLY_OPEN, hope: 1.0, asked: 0.0, boost: 0.0, spent: 0 };
+
+    /// Whether the vanes have no more to give the EGR: shut, or the boost most of the way to its ceiling (`room`, 0..1, left).
+    fn vanes_spent(&self, room: f64) -> bool {
+        room < 0.5 || self.cap < egr_vanes::SHUT
+    }
+}
 const NONE: usize = usize::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -474,6 +529,8 @@ pub struct EngineSimulator {
     egr_throttle: f64,
     egr_throttle_gain: f64,
     egr_throttle_last: f64,
+    /// A diesel with variable geometry and the ECU on: what its EGR loop does with the vanes.
+    egr_vanes: Option<EgrVanes>,
     /// Whether each cylinder's intake port is a runner segment (heated by the head).
     intake_port_heated: Vec<bool>,
     /// Cam phasers (deg of crank): intake advance and exhaust retard, per cylinder and as the ECU asks.
@@ -634,6 +691,7 @@ impl EngineSimulator {
             egr_throttle: 0.0,
             egr_throttle_gain: EGR_CONTROL_THROTTLE,
             egr_throttle_last: 0.0,
+            egr_vanes: None,
             intake_port_heated: Vec::new(),
             cam_in: vec![0.0; n_cyl],
             cam_ex: vec![0.0; n_cyl],
@@ -1026,6 +1084,20 @@ impl EngineSimulator {
             if let Some(v) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_throttle) {
                 sim.egr_throttle = v;
             }
+            if sim.diesel && sim.turbo.as_ref().map_or(false, |ts| ts.vgt) {
+                let mut v = EgrVanes::IDLE;
+                if let Some(held) = ws.as_ref().and_then(|w| w.ecu.as_ref()).and_then(|x| x.egr_vanes.as_ref()) {
+                    v.cap = held.cap;
+                    // As with the shut valve: a steady run tries again where the one before it gave up.
+                    if sim.options.transient.unwrap_or(false) {
+                        v.hope = held.hope;
+                        v.asked = held.asked;
+                        v.boost = held.boost;
+                        v.spent = held.spent;
+                    }
+                }
+                sim.egr_vanes = Some(v);
+            }
             sim.apply_ecu();
             let (ci, ce) = (sim.cam_in_cmd, sim.cam_ex_cmd);
             sim.cam_in.iter_mut().for_each(|v| *v = ci);
@@ -1093,7 +1165,7 @@ impl EngineSimulator {
     fn boost_demand(&self) -> f64 {
         let pedal = self.config.operating.throttle;
         if self.diesel {
-            return m::min(m::max(pedal, 0.0), 1.0);
+            return diesel_boost_demand(pedal);
         }
         m::min(m::max((pedal - td::PEDAL_SPLIT) / (1.0 - td::PEDAL_SPLIT), 0.0), 1.0)
     }
@@ -1178,6 +1250,7 @@ impl EngineSimulator {
         let (y_t, y_c) = (self.y[self.turbine_acc], self.y[self.compressor_acc]);
         let fp = self.nodes[self.inlet_node].fixed.as_ref().unwrap().p;
         let amb_p = self.config.ambient.pressure;
+        let cap = self.egr_vanes.map(|v| v.cap);
         {
             let ts = self.turbo.as_mut().unwrap();
             let d_t = y_t - ts.e_t;
@@ -1198,6 +1271,13 @@ impl EngineSimulator {
                 let err = (fp - ts.target_p) / ts.target_p;
                 ts.integral = m::min(m::max(ts.integral + (err * dt) / td::CONTROL_TIME, 0.0), top);
                 ts.actuator = m::min(m::max(ts.integral + td::CONTROL_GAIN * err, 0.0), top);
+            }
+            // A diesel's EGR loop may hold the vanes more closed than the boost needs: the more closed wins.
+            if let Some(cap) = cap {
+                if ts.actuator > cap {
+                    ts.actuator = cap;
+                    ts.integral = m::min(ts.integral, cap);
+                }
             }
         }
         self.apply_boost();
@@ -1267,7 +1347,13 @@ impl EngineSimulator {
             gas: Nums(self.y[..self.acc_base].to_vec()),
             temperatures: Nums(self.t.clone()),
             turbo: self.turbo.as_ref().map(|ts| WarmTurboOut { omega: Num(ts.omega), actuator: Num(ts.actuator), integral: Num(ts.integral), flow: Num(ts.flow) }),
-            ecu: self.ecu.as_ref().map(|x| WarmEcuOut { retard: Num(x.knock.retard), charge: x.charge.map(Num), egr_valve: Some(Num(self.egr_share)), egr_throttle: Some(Num(self.egr_throttle)) }),
+            ecu: self.ecu.as_ref().map(|x| WarmEcuOut {
+                retard: Num(x.knock.retard),
+                charge: x.charge.map(Num),
+                egr_valve: Some(Num(self.egr_share)),
+                egr_throttle: Some(Num(self.egr_throttle)),
+                egr_vanes: self.egr_vanes.map(|v| WarmEgrVanesOut { cap: Num(v.cap), hope: Num(v.hope), asked: Num(v.asked), boost: Num(v.boost), spent: v.spent }),
+            }),
             wall_t: if self.conductance() != 0.0 { Some(Num(self.wall_t)) } else { None },
         }
     }
@@ -1387,6 +1473,9 @@ impl EngineSimulator {
             }
             Some(_) => {}
         }
+        if self.egr_vanes.is_some() && !cmd.egr.map_or(false, |v| v > 0.0) {
+            self.egr_vanes = Some(EgrVanes::IDLE);
+        }
         if let Some(v) = cmd.cam_intake {
             self.cam_in_cmd = v;
         }
@@ -1432,26 +1521,13 @@ impl EngineSimulator {
         if let Some(target) = self.ecu.as_ref().unwrap().last.as_ref().and_then(|c| c.egr) {
             if target > 0.0 {
                 let rate = egr_mass / m::max(air + m::max(egr_mass, 0.0), 1e-12);
-                // The driver comes first on a diesel: the error is the smaller of the rate missing
+                // The driver comes first on a diesel: the valve's error is the smaller of the rate missing
                 // and the air to spare at the smoke limit (see observeEcu in simulator.ts).
                 let spare = if self.diesel { (air * self.fuel_per_air) / m::max(self.diesel_request, 1e-12) - 1.0 } else { f64::INFINITY };
-                let err = m::min(target - rate, spare);
-                if self.egr_share > 0.0 && rate <= 0.0 {
-                    // The boost blows back through the valve: shut, and throttle the intake.
-                    self.egr_share = 0.0;
-                    self.move_egr_throttle(m::min(target, spare));
-                } else if self.egr_share > 0.0 || self.mean_sum.2 >= EGR_CONTROL_REOPEN * self.mean_sum.1 {
-                    if self.egr_throttle > 0.0 && err < 0.0 {
-                        self.move_egr_throttle(err);
-                    } else {
-                        if self.egr_share >= 1.0 && err > 0.0 {
-                            self.move_egr_throttle(err);
-                        }
-                        let slope = m::max(if self.egr_share > 0.0 { rate / self.egr_share } else { 0.0 }, EGR_CONTROL_MIN_SLOPE);
-                        self.egr_share = m::min(m::max(self.egr_share + (EGR_CONTROL_SHARE * err) / slope, 0.0), 1.0);
-                    }
+                if let Some(v) = self.egr_vanes {
+                    self.egr_by_vanes(v, target, rate, spare);
                 } else {
-                    self.move_egr_throttle(m::min(target, spare));
+                    self.egr_by_throttle(target, rate, spare);
                 }
             }
         }
@@ -1464,6 +1540,124 @@ impl EngineSimulator {
         }
         let knocked = self.knocked_last_cycle();
         self.ecu.as_mut().unwrap().knock.update(knocked);
+    }
+
+    /// The EGR loop of every engine but the diesels with variable geometry: the valve, and a diesel's intake throttle.
+    fn egr_by_throttle(&mut self, target: f64, rate: f64, spare: f64) {
+        let err = m::min(target - rate, spare);
+        if self.egr_share > 0.0 && rate <= 0.0 {
+            // The boost blows back through the valve: shut, and throttle the intake.
+            self.egr_share = 0.0;
+            self.throttle_to_open_egr(target, spare);
+        } else if self.egr_share > 0.0 || self.exhaust_pushes_egr() {
+            if self.egr_throttle > 0.0 && err < 0.0 {
+                self.move_egr_throttle(err);
+            } else {
+                if self.egr_share >= 1.0 && err > 0.0 {
+                    self.move_egr_throttle(err);
+                }
+                self.move_egr_valve(err, rate, EGR_CONTROL_SHARE, 0.0);
+            }
+        } else {
+            self.throttle_to_open_egr(target, spare);
+        }
+    }
+
+    /// Whether the exhaust sits far enough above the intake to open a shut EGR valve.
+    fn exhaust_pushes_egr(&self) -> bool {
+        self.mean_sum.2 >= EGR_CONTROL_REOPEN * self.mean_sum.1
+    }
+
+    /// Moves the EGR valve to take out `gain` of the error, through its own response.
+    fn move_egr_valve(&mut self, err: f64, rate: f64, gain: f64, least: f64) {
+        let slope = m::max(if self.egr_share > 0.0 { rate / self.egr_share } else { 0.0 }, EGR_CONTROL_MIN_SLOPE);
+        self.egr_share = m::min(m::max(self.egr_share + (gain * err) / slope, least), 1.0);
+    }
+
+    /// With the valve shut, throttles the intake until the exhaust can push the gas; where the air
+    /// would run out first the throttle lets go (see throttleToOpenEgr in simulator.ts).
+    fn throttle_to_open_egr(&mut self, target: f64, spare: f64) {
+        let room = ((1.0 + spare) * self.mean_sum.2) / (EGR_CONTROL_REOPEN * self.mean_sum.1) - 1.0;
+        let enough = if self.egr_throttle > 0.0 { 0.0 } else { EGR_CONTROL_START * target };
+        self.move_egr_throttle(if room > enough { m::min(target, room) } else { -1.0 });
+    }
+
+    /// The EGR loop of a diesel with variable geometry, once a cycle (see egrByVanes in simulator.ts).
+    fn egr_by_vanes(&mut self, mut v: EgrVanes, target: f64, rate: f64, spare: f64) {
+        use egr_vanes as k;
+        let ts = self.turbo.as_ref().unwrap();
+        let (target_p, actuator) = (ts.target_p, ts.actuator);
+        if (target - v.asked).abs() > k::RETRY || (target_p - v.boost).abs() > k::RETRY_BOOST {
+            v.hope = 1.0;
+            v.spent = 0;
+            v.asked = target;
+            v.boost = target_p;
+        }
+        let margin = k::MARGIN * m::min(m::max((target - k::MARGIN_FROM) / k::MARGIN_OVER, 0.0), 1.0) * v.hope;
+        // The turbo's boost is the full-pedal map's at this speed (see apply_ecu).
+        let ceiling = m::min(target_p + margin, self.config.ambient.pressure + self.config.turbo.as_ref().unwrap().boost);
+        let trying = ceiling - target_p > k::WORTHWHILE;
+        let boost = self.nodes[self.inlet_node].fixed.as_ref().unwrap().p;
+        let extra = self.mean_sum.1 / 720.0 - target_p;
+        let room = m::min(m::max((ceiling - boost) / k::BAND, 0.0), 1.0);
+        let missing = target - rate;
+        let effort = missing / m::max(target, k::LEAST_TARGET);
+        let wide = self.egr_share >= k::WIDE;
+
+        let mut opens = if boost > ceiling { m::min((boost - ceiling) * k::OPEN_PER_PA, k::CLOSE) } else { 0.0 };
+        let mut throttle = self.egr_throttle;
+        if trying && wide && missing > k::SHORT && spare > 0.0 {
+            if boost < ceiling {
+                v.cap = m::max(m::min(m::min(v.cap, actuator), 1.0) - k::CLOSE * m::min(m::min(effort, spare / k::SPARE), 1.0) * room, 0.0);
+            }
+            if v.vanes_spent(room) {
+                throttle = m::min(throttle + k::THROTTLE * m::min(m::min(effort, m::max(extra / k::BAND, 0.0)), 1.0), EGR_CONTROL_THROTTLE_MAX);
+            }
+        } else if !trying || self.egr_share < k::AMPLE || spare < 0.0 {
+            // The throttle lets go first; with nothing to try for, both at once.
+            if !trying || throttle <= 0.0 {
+                opens += k::OPEN;
+            }
+            throttle = m::max(throttle - k::THROTTLE_OPEN, 0.0);
+        }
+        // The manifold never goes under the boost the pedal asks for.
+        if extra < 0.0 {
+            throttle = m::max(throttle - k::THROTTLE * m::min(-extra / k::BAND, 1.0), 0.0);
+        }
+        self.egr_throttle = throttle;
+        if opens > 0.0 {
+            v.cap = if v.cap > actuator + k::CLEAR { VGT_FULLY_OPEN } else { m::min(v.cap + opens, VGT_FULLY_OPEN) };
+        }
+
+        // Everything spent for little: the air, or the valve, the vanes and the extra boost.
+        let nothing_left = v.vanes_spent(room) && (spare <= 0.0 || (wide && extra < k::LEVEL));
+        v.spent = if trying && nothing_left && rate < k::LITTLE * target { v.spent + 1 } else { 0 };
+        if v.spent >= k::PATIENCE {
+            v.asked = target;
+            v.boost = target_p;
+        }
+        if v.hope < 1.0 || v.spent >= k::PATIENCE {
+            v.hope = m::max(v.hope - k::GIVE_UP, 0.0);
+            v.spent = 0;
+        }
+        self.egr_vanes = Some(v);
+
+        if !trying && self.egr_share > 0.0 && rate <= 0.0 {
+            self.egr_share = 0.0; // the boost blows back through the valve
+        } else if trying || self.egr_share > 0.0 || self.exhaust_pushes_egr() {
+            self.move_egr_valve(m::min(missing, spare), rate, k::VALVE, if trying { k::CRACK } else { 0.0 });
+        }
+    }
+
+    /// How far the vanes' part of the EGR loop is from rest, as a settling error (see egrVanesError in simulator.ts).
+    fn egr_vanes_error(&self, cap_before: f64) -> f64 {
+        match &self.egr_vanes {
+            Some(v) => {
+                let deciding = v.spent > 0 || (v.hope > 0.0 && v.hope < 1.0);
+                m::max((v.cap - cap_before).abs(), if deciding { 1.0 } else { 0.0 }) * 0.1
+            }
+            None => 0.0,
+        }
     }
 
     /// Intake closing and exhaust opening of cylinder c (local deg), its cam phasers included.
@@ -2416,7 +2610,7 @@ impl EngineSimulator {
         let mut flame = d.flame.take().unwrap();
         let tf = self.flame_temperature(&mut flame, tu, p);
         self.flame_peak = m::max(self.flame_peak, tf);
-        let keep = m::exp(-dt / dd::FLAME_RESIDENCE);
+        let keep = m::exp((-dt * d.mix) / dd::FLAME_MIXING);
         d.frozen_no += d.hot_no * (1.0 - keep);
         d.hot_no *= keep;
         d.hot = d.hot * keep + dn * sum(&flame.products);
@@ -2736,6 +2930,7 @@ impl EngineSimulator {
             let (omega_before, act_before) = self.turbo.as_ref().map_or((0.0, 0.0), |ts| (ts.omega, ts.actuator));
             let egr_before = self.egr_share;
             let throttle_before = self.egr_throttle;
+            let cap_before = self.egr_vanes.map_or(0.0, |v| v.cap);
             self.apply_ecu();
             self.run_cycle(false);
             let summary = self.summarize();
@@ -2762,7 +2957,7 @@ impl EngineSimulator {
                     Some(ts) => m::max((ts.omega - omega_before).abs() / ts.omega / 0.3, (ts.actuator - act_before).abs() * 0.1),
                     None => 0.0,
                 },
-                m::max((self.egr_share - egr_before).abs() * 0.1, (self.egr_throttle - throttle_before).abs() * 0.1),
+                m::max(m::max((self.egr_share - egr_before).abs() * 0.1, (self.egr_throttle - throttle_before).abs() * 0.1), self.egr_vanes_error(cap_before)),
             );
             let kc_active = self.ecu.is_some() && !self.diesel && self.config.ecu.as_ref().map_or(false, |x| x.knock_control);
             let searching = kc_active && !self.ecu.as_ref().unwrap().knock.settled;

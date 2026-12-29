@@ -26,6 +26,7 @@ import { cloneConfig, EngineConfig } from '../src/core/config';
 import { lookup1D, lookup2D } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
 import { runPoint } from '../src/core/analysis';
+import { boostDemand } from '../src/core/simulator';
 
 const sr500 = PRESETS.yamaha_sr500;
 const inQuick = <T>(f: () => T): T => withQuick(true, f);
@@ -82,10 +83,11 @@ describe('quick ECU calibration', () => {
   }, 300000);
 
   it('searches a cell where a limit rules out a better value again in full', () => {
-    // Stage 1's boost at 3/4 pedal, within the stock limits: in quick, one of them rules out the EGR rate that gives most.
+    // 1.63 bar of boost, over the stock map's, within the stock limits: in quick, one of them rules out a value that gives more.
     const hdi = cloneConfig(PRESETS.psa_dw10cted4);
-    hdi.ecu!.boost = { x: [2000], z: [2.17e5] };
-    const c = inQuick(() => calibrateCell(hdi, 2000, 0.75, 'power'));
+    hdi.operating = { rpm: 2000, throttle: 0.88 };
+    hdi.ecu!.boost = { x: [2000], z: [1.63e5 / boostDemand(hdi)] };
+    const c = inQuick(() => calibrateCell(hdi, 2000, 0.88, 'power'));
     expect(quickRuns()).toBeGreaterThan(0);
     // It ends in full: from the first full run on, there is no more quick.
     const first = sims.made.findIndex((s) => !s.quick);
@@ -93,7 +95,7 @@ describe('quick ECU calibration', () => {
     expect(sims.made.length - first).toBeGreaterThan(10);
     expect(c.egr).toBe(0);
     expect(c.after.ok).toBe(true);
-    expect(c.after.torque).toBeGreaterThan(310);
+    expect(c.after.torque).toBeGreaterThan(390);
   }, 600000);
 });
 

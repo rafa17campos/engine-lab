@@ -111,15 +111,20 @@ export interface EngineMap {
  *    lights later and more of it burns at once. The rail pressure follows engine speed and the
  *    fuel injected (RAIL_SHARE): it was its maximum everywhere, so at low speed and at part load the
  *    fuel now goes in and mixes more slowly. Petrol engines keep 21.
+ * 23 (diesel engines only): the flame's hot products mix away as fast as the spray mixes, not in a
+ *    constant time (DIESEL_DATA.flameMixing): that moves only the NOx. The pedal asks for the boost by a
+ *    curve measured on a real diesel (DIESEL_BOOST_BY_PEDAL), more of it at half pedal. With variable
+ *    geometry the EGR loop closes the vanes before the intake throttle, which now lets go where it
+ *    cannot make the EGR flow: it could stay shut at the smoke limit for none. Petrol engines keep 21.
  * Not counted: a diesel cylinder no longer misses its injection when the start moves from after to
  *    before TDC between cycles. Of what a map holds, only a turbo step whose injection map crosses
  *    TDC from one pedal to the other saw it, in its first cycle: in the DW10 with its stage 1
  *    calibration, at one of the three speeds, the time constant went from 0.501 to 0.498 s and the
  *    torque before the turbo from 205 to 208 N·m. The presets as they come do not cross it.
  */
-export const MAP_PHYSICS = 22;
+export const MAP_PHYSICS = 23;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_DIESEL = 22;
+const MAP_PHYSICS_DIESEL = 23;
 const MAP_PHYSICS_PETROL_TURBO = 21;
 const MAP_PHYSICS_NO_TURBO = 21;
 

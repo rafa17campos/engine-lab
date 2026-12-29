@@ -99,8 +99,8 @@ tools used in industry before 1D gas dynamics):
   (its boost and smoke limit), rising to twice that from 85 % to 95 % pedal, and a smoke
   limiter caps it to the measured air (λ ≥ the ECU's smoke map; air blown through to the
   exhaust, by an EGR valve held open with the intake above the exhaust, fools it, so the smoke
-  warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then): at full pedal the limiter
-  sets the fuel, and a calibrated smoke map or boost changes nothing at part pedal, like a
+  warning looks at λ in the cylinder too; the ECU's EGR loop shuts the valve then, once it cannot turn the flow): at full pedal the limiter
+  sets the fuel, and a calibrated smoke map or boost does not change the fuel at part pedal, like a
   real driver's-wish map. Common-rail injection from the start of injection at a
   nozzle flow Cd·A·√(2ρΔp) (hole area scales with cylinder size), with the rail at the
   share of its maximum that a BMW N57 holds at that speed and fuel per litre of displacement: at
@@ -113,7 +113,7 @@ tools used in industry before 1D gas dynamics):
   as fast as the spray mixes (Chmela-Orthaber style: turbulent kinetic energy from the
   jet plus port swirl, over the chamber size), slowed by the O2 the burned gas no
   longer has. Emissions: thermal NO in the products of a stoichiometric spray flame at
-  its adiabatic temperature (with dissociation) that mix away within ~0.1 ms; Hiroyasu
+  its adiabatic temperature (with dissociation) that mix away in 0.263 of the spray's own mixing time (calibrated on the N57); Hiroyasu
   soot formation and oxidation; oxidation catalyst, particulate filter and SCR.
 - **Miller cycle**: an intake that closes before BDC (negative closing angle) is just
   valve timing; the model handles it like any other.
@@ -128,10 +128,19 @@ tools used in industry before 1D gas dynamics):
 - **EGR**: exhaust plenum to intake plenum through a valve and an optional cooler; with
   the ECU on, a loop moves the valve each cycle to hold the EGR rate its map asks for, and
   shuts it when the boost sits above the exhaust pressure (the flow would go backwards).
-  A diesel's ECU then closes the intake throttle to make the pressure difference, as
-  production diesels do, but the driver comes first: it throttles only as far as the air
-  the fuel asked for leaves to spare above the smoke limit, so near full load the EGR
-  stays short of its target and the torque stays.
+  A diesel's ECU makes the pressure difference. With variable geometry it does it with the
+  vanes, as the BMW N57 below: at part load its exhaust manifold is 0.2 to 0.35 bar above the
+  intake's, the vanes 65-90 % closed and the intake throttle open. Once the valve is open the loop
+  closes them beyond what the boost needs, which may take the boost up to 0.3 bar over what
+  the pedal asks for (less for EGR targets under 8 %, none under 3 %) and never over the
+  full-pedal map; then the intake throttle spends that extra boost, and the manifold never goes
+  under the boost asked for. They let go in the reverse order. The driver comes first: the
+  loop takes only the air the fuel asked for leaves to spare above the smoke limit, so near full
+  load the EGR stays short of its target and the torque stays. After 15 cycles with
+  everything spent and less than half the EGR asked for it gives up, and the vanes and the
+  throttle go back to the boost, until the target changes by more than two points or the boost asked for by 0.1 bar. Without
+  variable geometry there is only the intake throttle, which lets go where closing it could not
+  make the gas flow before the air runs out.
 - **Intake ports**: the head warms the charge on its way to the valve, with Zapf's
   correlation for flow into the cylinder (Nu = 0.214 Re^0.68 (1 − 0.765 lift/diameter))
   on 0.1 m of port per valve at 400 K: one to two points of volumetric efficiency.
@@ -149,8 +158,8 @@ tools used in industry before 1D gas dynamics):
   turbo as a whole (compressor × turbine × bearings) gives about 0.45-0.5 at low speed and
   full load, the range published for such engines; at those speeds the time-mean exhaust
   manifold pressure can sit below the boost, as with efficient modern VGTs, and the
-  pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it,
-  and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
+  pulses then blow back through an open high-pressure EGR valve (the ECU's loop shuts it
+  when the vanes cannot turn that round, and the diagnosis notes the EGR rate it could not reach). The compressor's pressure ratio comes from
   its tip speed (Euler work λU², so the rotor turns at its real speed). The work coefficient λ
   falls along each speed line as the flow grows, as on the measured maps (backswept blades:
   λ = σ − kφ, about 0.65-0.8 by the surge line and 0.4-0.5 at the line's high-flow end), so
@@ -182,7 +191,10 @@ tools used in industry before 1D gas dynamics):
   recovering 85 % of the throat's pressure drop), so above that flow the compressor draws
   the plenum down and spins faster instead of passing more air. The DW10's own ECU holds
   1.2 bar to 2500 rpm and tapers it to 0.78 at 4800, which is what its rated torque and power take. A PI controller drives the wastegate, or the
-  vanes of a variable-geometry turbine, on the boost pressure; with no boost asked for
+  vanes of a variable-geometry turbine, on the boost pressure (a diesel's EGR loop can hold the vanes
+  more closed than that, above). The target is the map's at full pedal; a petrol engine's pedal asks for a
+  share of it from half pedal up, in proportion, and a diesel's by a curve: 30 / 74 / 97 % at 30 / 50 / 75 % pedal, from 30 % up
+  the N57's boost against its fuel at 2000-4000 rpm. With no boost asked for
   (petrol pedal below half, or no target above ambient) it opens the bypass at the
   actuator's speed (full stroke 0.3 s) instead of chasing a target the compressor can
   never reach (that PI crept to the same place over hundreds of cycles). Steady state means the
@@ -213,7 +225,8 @@ tools used in industry before 1D gas dynamics):
   measures: engine speed, pedal and the charge (the air the last cycle took in,
   relative to filling the displacement at ambient density). Spark and lambda over
   rpm × charge, boost target over rpm, and for diesel injection start over rpm ×
-  pedal and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
+  pedal (by default later at part load, against the NOx: 2° with no pedal, 5.5° at a quarter, 5° at half and
+  2.5° at three quarters) and a smoke limit over rpm. Optional for petrol: a full-pedal mixture over rpm
   that takes over from the lambda map as the pedal goes from 85 % to 95 % (power
   enrichment by throttle position, as real ECUs do). With EGR fitted, an EGR map over
   rpm × pedal sets the EGR rate the ECU aims for, and an integral loop on the measured
@@ -434,12 +447,13 @@ fuel per kWh at part pedal for economy):
 | 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
 | 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
 | SkyActiv-G, power | 1.6× | none | 0.4 % |
-| DW10, power | not timed | 0.06 % | 1.8 % |
-| DW10, stage 1 | not timed | none | 0.5 % |
+| DW10, power | not timed | 0.13 % | 6.5 % (13 N·m) |
+| DW10, stage 1 | not timed | 0.02 % | 0.8 % |
 | SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
 | SR500, power | not timed | 0.02 % | 0.7 % |
 
-No more cells end past the limits than in full. For economy the loss is in fuel: with other cams, the
+No more cells end past the limits than in full. The DW10's worst cell, 2000 rpm at half pedal, is where more boost than the fuel needs
+costs torque (see the limitations): the full search finds a way out of it on the power map, and quick does not. For economy the loss is in fuel: with other cams, the
 same part pedal can give another torque for the same g/kWh (from 14 % less to 10 % more on the evo2).
 The CBR600RR, 1.4 TSI, 1KR and Formula 1 engines have not been measured. Asking for a larger gain
 before a value changes (0.5 % instead of 0.3) lost no less. `scripts/calibrate-presets.ts --quick`
@@ -544,7 +558,7 @@ and that a stock engine lands in the range of real naturally aspirated engines
   filter are porous elements (laminar + quadratic pressure drop).
 
 - Diesel: one injection (no pilot, so the premixed spike of a no-pilot engine), one
-  spray model for every chamber, no wall wetting. The NO residence time and the soot
+  spray model for every chamber, no wall wetting. The share of the mixing time the NO flame stays hot and the soot
   constants are calibrated, not predicted: soot is the roughest estimate (its trend
   with λ, EGR and injection timing is the point).
 - Rail pressure over speed and fuel, and how the default EGR rate of a diesel falls with speed, are
@@ -552,11 +566,17 @@ and that a stock engine lands in the range of real naturally aspirated engines
   by fuel per litre, so an engine that makes less torque per litre than that one does not reach the
   maximum at full load at some speeds. Its EGR rate was not measured: it is estimated from the air
   the engine takes, good to a few points; the rates at low speed are typical ones, not that engine's.
-- Diesel NOx at light load is high. At 4.5 bar of BMEP the DW10's leaves the engine at 2.8 g/kWh at 2000 rpm and
-  6.4 at 3000; the N57's, 1.1 and 3.5 (same data, from its dry ppm and exhaust flow, as NO2). It now rises with speed
-  as measured, where it fell before (1.9 to 1.4), but it is 1.8 to 2.7 times the N57's from 1600 to 3000 rpm, and 2 to
-  4.6 times at 11-12 bar. That is another engine, with other EGR and tighter emission rules, so how much of it is the
-  model's error is not known.
+- Diesel NOx at low speed is high. At 4.5 bar of BMEP the DW10's leaves the engine at 2.2 g/kWh at 2000 rpm and
+  4.0 at 3000; the N57's, 1.1 and 3.5 (same data, from its dry ppm and exhaust flow, as NO2). From 4.5 to 12 bar it is
+  1.3 to 2.2 times the N57's at 1750-2000 rpm, 1.1 to 1.3 times at 2500-2750 and about the same at 3000. That is another
+  engine, with tighter emission rules, so how much of it is the model's error is not known.
+- A diesel with this turbo control still loses its EGR above about 55 % pedal from 2000 rpm: the boost asked for there
+  is some 0.2 bar over the exhaust, and too near the full-pedal map's, its ceiling, for the vanes and the throttle to turn
+  that round, so its NOx doubles (3.6 to 7.5 g/kWh between 56 and 62 % pedal at 2000 rpm). The N57 still runs 7-11 % of EGR
+  at that load.
+- The pedal asks for the same share of the full-pedal boost whatever that is, so a stage 1 map also raises it at part
+  pedal, where the fuel does not go up with it. On the DW10 at 2000 rpm and half pedal that costs more in pumping than
+  the air gives: 187 N·m, against 200 with the stock maps. A remapper would leave the boost there as it was.
 - Ignition delay: texts print the Hardenberg-Hase law in two forms, its pressure term added to the
   temperature term or multiplying it, and the second makes the delay less than half as long. The
   original paper was not seen; the model adds them, as the sources that do not copy one another do,
@@ -620,7 +640,7 @@ load) to 253. The 1.4 TSI's boost taper above 4000 rpm (its ECU map) holds its p
 real one does. The 1.5 eTSIs keep λ 1 everywhere (no enrichment): the first evo (Otto,
 10.5:1, wastegate) tapers its 0.9 bar the same way above 4000 rpm, the evo2 (Miller, 12:1,
 variable geometry) holds 0.9 bar to the rev limit.
-The diesel's injection start comes from its map (about 3° earlier per 1000 rpm); at
+The diesel's injection start comes from its map (about 3° earlier per 1000 rpm, and later at part load); at
 1250 rpm it is still spooling (0.92 of its 1.2 bar), as the real engine is. There and at 1300 rpm, already on
 its 1.2 bar, the compressor is just past its surge line, on a map that is an assumption (see the limitations). The
 single and the motorcycle are 7-12 % low at their rated points where their unknown pipe geometry and the
@@ -771,10 +791,11 @@ the energy balance, `TRACE=1` where the pumping work goes). What it showed:
 The DW10 preset takes the wall heat and the friction from this; its boost curve was then
 refitted to its rated torque and power, and sits 0.15-0.2 bar below what a real engine of
 that output runs, because of the filling. With lower losses its exhaust at part load no
-longer has the pressure to push EGR against the boost from 2000 rpm up, which is why the
-ECU throttles the intake for it, as the real one does: at 2000 rpm and 30 % pedal it holds
-the 20.5 % asked for with the throttle nine tenths closed, and the engine-out NOx falls
-from 7.4 to 2.3 g/kWh.
+longer has the pressure to push EGR against the boost from 2000 rpm up by itself, which is why the
+ECU closes the vanes for it and, if that is not enough, throttles the intake. With the intake throttle
+alone, as the loop worked before, the 20.5 % asked for at 2000 rpm and 30 % pedal took a throttle nine tenths
+closed; with the vanes it gets 19.9 % with the throttle open, and the engine-out NOx falls
+from 5.2 g/kWh without EGR to 2.0.
 
 ### Wall temperature
 
@@ -904,7 +925,7 @@ passed, so the result does not depend on the screen's frame rate.
   nothing is known of the engine beyond. The changes come at the same engine speeds as in the full model. Flat out from
   first for 12 s, the 1.4 TSI changes at 2.33 and 6.92 s, against 2.30 and 6.96, and both end at 143 km/h. The diesel, with its
   limiter at 4800 rpm and its map up to 6800, fades past the limiter as the full model does, and both change first near 5200 rpm; but it
-  gets there in 2.15 s against 3.06, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
+  gets there in 2.19 s against 3.10, because the full model's turbo takes some 2 s to build its boost from 1900 rpm, and
   is at 122 km/h after 12 s against 117
   (`ECU=off npx tsx scripts/live-check.ts vw_14tsi,psa_dw10cted4` measures them).
 - **Clutch.** Automatic, so the engine does not stall: out below idle + 100 rpm; pulling away it
@@ -952,7 +973,7 @@ pull. Fuel is the total of all of them, and the run it comes out worst in: `floo
 | VW 1.4 TSI | 0.2 % | 8.2 % | 21.2 % | 111 / 111 | 5.33 / 5.38 | 1.33 / 1.48 | -2.6 % | -15.1 %, floor |
 | VW 1.5 eTSI | 0.4 % | 7.1 % | 23.3 % | 104 / 105 | 5.80 / 5.65 | 1.32 / 1.22 | -1.6 % | -10.2 %, floor |
 | VW 1.5 TSI evo2 | 0.3 % | 9.3 % | 18.3 % | 103 / 104 | 5.84 / 5.66 | 1.65 / 1.51 | -1.5 % | -13.5 %, neutral |
-| PSA DW10CTED4 (diesel) | 0.2 % | 12.4 % | 23.0 % | 102 / 104 | 5.82 / 5.53 | 1.14 / 1.01 | +1.6 % | -11.7 %, floor |
+| PSA DW10CTED4 (diesel) | 0.2 % | 12.5 % | 23.2 % | 102 / 104 | 5.82 / 5.53 | 1.14 / 0.88 | +1.9 % | -9.8 %, floor |
 | Honda CBR600RR | 3.4 % | 10.1 % | 10.4 % | 140 / 140 | 3.46 / 3.49 | 0.01 / 0.01 | -3.3 % | -10.4 %, neutral |
 | Cosworth CA2006 | 15.1 % | 21.8 % | 31.9 % | 174 / 179 | 1.74 / 1.67 | 0.01 / 0.01 | +5.9 % | +33.5 %, part |
 | Cosworth TJ2005 | 3.2 % | 23.9 % | 36.9 % | 185 / 192 | 1.73 / 1.61 | 0.68 / 0.65 | +1.0 % | -14.8 %, neutral |
@@ -966,9 +987,9 @@ differences are mostly a matter of when.
 
 Fuel is close over all the manoeuvres together (within 6 %), but not one by one: in most engines some come out high and others low, and the total hides it (the 1KR-FE and the CBR600RR burn less in all five).
 
-- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -11.7 %):
+- Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.8 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
-- With half pedal in and out, the diesel burns 9.4 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- With half pedal in and out, the diesel burns 5.2 % more: its full model takes 0.6 s longer to reach nine tenths of the pull, and burns less until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
   which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
 - In neutral the engine picks up sooner, so it burns more at first. Those that reach their limiter in the second blip (all but
@@ -982,7 +1003,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
-  the mixture (and, in the diesel, the air), so real time mostly answers sooner: by up to 0.15 s floored, some 0.3 s in the diesel at half pedal. Not always: the
+  the mixture (and, in the diesel, the air), so real time mostly answers sooner: by up to 0.15 s floored (0.26 s the diesel), and 0.6 s in the diesel at half pedal. Not always: the
   1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.

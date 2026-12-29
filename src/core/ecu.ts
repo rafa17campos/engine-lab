@@ -5,13 +5,14 @@
  * Maps (all editable):
  * - spark: advance, deg BTDC, over rpm × charge (petrol).
  * - lambda: air-fuel ratio target over rpm × charge (petrol).
- * - boost: full-pedal boost target, Pa gauge, over rpm (turbo). The pedal scales it as before.
+ * - boost: full-pedal boost target, Pa gauge, over rpm (turbo). The pedal asks for a share of it
+ *   (boostDemand in simulator.ts), and a diesel's EGR loop may ask for a little more to make its EGR flow.
  * - injection: start of injection, deg BTDC, over rpm × pedal (diesel).
  * - enrich: full-pedal lambda over rpm (petrol): replaces the lambda map as the pedal
  *   nears the floor, the way real ECUs enrich on throttle position (power enrichment).
  * - egr: EGR rate target (share of the charge that is recirculated exhaust), over rpm ×
- *   pedal; the ECU's loop moves the valve (config egr.opening fully open) to hold it, and
- *   a target of none shuts it. None at idle and at full pedal, as production ECUs do.
+ *   pedal; the ECU's loop moves the valve (config egr.opening fully open), and in a diesel the
+ *   vanes and the intake throttle, to hold it, and a target of none shuts it. None at idle and at full pedal, as production ECUs do.
  * - smoke: richest lambda the smoke limiter allows, over rpm (diesel).
  *
  * "Charge" is the fresh air trapped per cycle relative to filling the displacement at
@@ -19,7 +20,7 @@
  * up to 2 or more with boost. It is the load signal a real ECU computes from its
  * air-flow meter or manifold pressure sensor.
  */
-import { EngineConfig, RAIL_SHARE } from './config';
+import { DEFAULT_DIESEL_INJECTION, EngineConfig, RAIL_SHARE } from './config';
 import { burnDuration, wiebeAngle } from './models/combustion';
 import { FUELS } from './thermo/fuels';
 import { Valve } from './valves';
@@ -333,6 +334,27 @@ export interface EcuDefaults {
   lambda?: Map2D;
 }
 
+/** How far open the EGR valve of a diesel with variable geometry is kept while its loop tries, so that there is a flow to measure. */
+export const EGR_CRACK = 0.02;
+
+/** The pedals of the default injection map, and how much later than its full-pedal rule it injects at each, crank deg. */
+export const INJECTION_MAP_PEDALS = [0, 0.25, 0.5, 0.75, 1];
+const PART_LOAD_LATER = [0, 4, 4, 2, 0];
+
+/**
+ * The default start of injection of a diesel (deg BTDC) on an rpm axis, `start` being the one at 2000 rpm
+ * and full pedal. The ignition delay is roughly constant in time, so in crank degrees it grows with
+ * rpm: the injection moves earlier with speed (about 3 deg per 1000 rpm), and a little later at low
+ * pedal, where there is less fuel to burn. At part load it is `later` still, against the NOx, as road
+ * diesels do: the N57 has half its fuel burned 13 to 24 deg after TDC between 5 and 15 bar of BMEP from
+ * 1750 to 2750 rpm (US EPA test data package, 2018); with these 4 deg the DW10 has it at 10 to 13.
+ * Not with the pedal up: a burn that late there gave half as much soot again, and nothing measured asks for it.
+ */
+export function defaultInjectionMap(x: number[], start: number, later: number[] = PART_LOAD_LATER): Map2D {
+  const rule = (p: number, rpm: number) => Math.round((start + 3 * ((rpm - 2000) / 1000) - 2 * (1 - p)) * 2) / 2;
+  return { x: [...x], y: [...INJECTION_MAP_PEDALS], z: INJECTION_MAP_PEDALS.map((p, j) => x.map((rpm) => rule(p, rpm) - later[j])) };
+}
+
 /** A starting calibration for an engine: MBT spark with knock control, its own lambda and boost. */
 export function defaultEcu(e: EngineConfig, d: EcuDefaults = {}): EcuConfig {
   const diesel = !!FUELS[e.fuel.id].compressionIgnition;
@@ -354,12 +376,7 @@ export function defaultEcu(e: EngineConfig, d: EcuDefaults = {}): EcuConfig {
     ecu.camExhaust.z[ecu.camExhaust.y.length - 1] = full.exhaust;
   }
   if (diesel) {
-    // Ignition delay is roughly constant in time, so in crank degrees it grows with rpm:
-    // the injection moves earlier with speed (about 3 deg per 1000 rpm), and a little
-    // later at low pedal, where there is less fuel to burn.
-    const soi0 = e.diesel?.injectionStart ?? 6;
-    const pedal = [0, 0.25, 0.5, 0.75, 1];
-    ecu.injection = { x: [...x], y: pedal, z: pedal.map((p) => x.map((r) => Math.round((soi0 + 3 * ((r - 2000) / 1000) - 2 * (1 - p)) * 2) / 2)) };
+    ecu.injection = defaultInjectionMap(x, e.diesel?.injectionStart ?? DEFAULT_DIESEL_INJECTION.injectionStart);
     ecu.smoke = { x: [...x], z: x.map(() => Math.round((1 / e.fuel.equivalenceRatio) * 100) / 100) };
   } else {
     const y = chargeAxis(turbo, e.turbo?.boost ?? 0, e.ambient.pressure);

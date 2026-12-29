@@ -329,4 +329,15 @@ pub struct WarmEcuOut {
     pub egr_valve: Option<Num>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub egr_throttle: Option<Num>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub egr_vanes: Option<WarmEgrVanesOut>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct WarmEgrVanesOut {
+    pub cap: Num,
+    pub hope: Num,
+    pub asked: Num,
+    pub boost: Num,
+    pub spent: u32,
 }
