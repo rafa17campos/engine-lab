@@ -447,12 +447,13 @@ fuel per kWh at part pedal for economy):
 | 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
 | 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
 | SkyActiv-G, power | 1.6× | none | 0.4 % |
-| DW10, power | not timed | 0.06 % | 1.8 % |
-| DW10, stage 1 | not timed | none | 0.5 % |
+| DW10, power | not timed | 0.13 % | 6.5 % (13 N·m) |
+| DW10, stage 1 | not timed | 0.02 % | 0.8 % |
 | SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
 | SR500, power | not timed | 0.02 % | 0.7 % |
 
-No more cells end past the limits than in full. For economy the loss is in fuel: with other cams, the
+No more cells end past the limits than in full. The DW10's worst cell, 2000 rpm at half pedal, is where more boost than the fuel needs
+costs torque (see the limitations): the full search finds a way out of it on the power map, and quick does not. For economy the loss is in fuel: with other cams, the
 same part pedal can give another torque for the same g/kWh (from 14 % less to 10 % more on the evo2).
 The CBR600RR, 1.4 TSI, 1KR and Formula 1 engines have not been measured. Asking for a larger gain
 before a value changes (0.5 % instead of 0.3) lost no less. `scripts/calibrate-presets.ts --quick`
@@ -988,7 +989,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 
 - Flooring it in one gear, the turbo engines burn 9 to 15 % less (1.4 TSI -15.1 %, eTSI -10.2 %, evo2 -9.3 %, diesel -9.8 %):
   the full model's boost goes past its settled value for a second or so, and the fuel with it.
-- With half pedal in and out, the diesel burns 9.4 % more: its full model takes some 0.3 s longer to reach the pull, and burns little until then.
+- With half pedal in and out, the diesel burns 5.2 % more: its full model takes 0.6 s longer to reach nine tenths of the pull, and burns less until then.
 - The CA2006 burns 33.5 % more at a steady quarter pedal and 26 % more floored, because both runs cross the dip described below,
   which the map does not have. The TJ2005, with a shallower one there, burns 6.4 % more at the quarter pedal.
 - In neutral the engine picks up sooner, so it burns more at first. Those that reach their limiter in the second blip (all but
@@ -1002,7 +1003,7 @@ Fuel is close over all the manoeuvres together (within 6 %), but not one by one:
 What a map cannot hold:
 
 - The first cycles after the pedal moves. The full model takes a few more to fill the intake and settle
-  the mixture (and, in the diesel, the air), so real time mostly answers sooner: by up to 0.15 s floored, some 0.3 s in the diesel at half pedal. Not always: the
+  the mixture (and, in the diesel, the air), so real time mostly answers sooner: by up to 0.15 s floored (0.26 s the diesel), and 0.6 s in the diesel at half pedal. Not always: the
   1.4 TSI takes 1.48 s to its pull instead of 1.33. It shows most in neutral, where a light engine gains hundreds of rpm in that time: the second blip of the
   SR500 reaches 5970 rpm instead of 4950. After a racing gear change the full model takes about a
   dozen cycles to pull again, which is part of why the Formula 1 cars are faster here.
