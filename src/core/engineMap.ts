@@ -116,15 +116,18 @@ export interface EngineMap {
  *    curve measured on a real diesel (DIESEL_BOOST_BY_PEDAL), more of it at half pedal. With variable
  *    geometry the EGR loop closes the vanes before the intake throttle, which now lets go where it
  *    cannot make the EGR flow: it could stay shut at the smoke limit for none. Petrol engines keep 21.
+ * 24 (diesel engines only): a boost map over the engine's own boost (turbo.boost) counts only in the
+ *    pedal's last stretch, with the full-load fuel; it raised the boost at every pedal. Nothing moves in
+ *    an engine whose map does not go over it, as the presets come. Petrol engines keep 21.
  * Not counted: a diesel cylinder no longer misses its injection when the start moves from after to
  *    before TDC between cycles. Of what a map holds, only a turbo step whose injection map crosses
  *    TDC from one pedal to the other saw it, in its first cycle: in the DW10 with its stage 1
  *    calibration, at one of the three speeds, the time constant went from 0.501 to 0.498 s and the
  *    torque before the turbo from 205 to 208 N·m. The presets as they come do not cross it.
  */
-export const MAP_PHYSICS = 23;
+export const MAP_PHYSICS = 24;
 /** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
-const MAP_PHYSICS_DIESEL = 23;
+const MAP_PHYSICS_DIESEL = 24;
 const MAP_PHYSICS_PETROL_TURBO = 21;
 const MAP_PHYSICS_NO_TURBO = 21;
 

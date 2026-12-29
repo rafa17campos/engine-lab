@@ -64,7 +64,8 @@ export interface EngineConfig {
    */
   aftertreatment?: { catalyst: boolean; filter: boolean; sootLoad: number; scr?: boolean };
   /**
-   * Turbocharger. boost: gauge pressure the controller aims for at full pedal (Pa).
+   * Turbocharger. boost: gauge pressure the controller aims for at full pedal (Pa), unless the ECU has a
+   * boost map; in a diesel it also sets the fuel the pedal asks for, and the most boost at part pedal.
    * turbineDiameter: equivalent diameter of the turbine nozzle (sets how much exhaust it
    * swallows: in the real thing, the A/R of its housing). compressorDiameter: compressor wheel
    * tip diameter (sets the shaft speed for a given boost and, with it, the rotor inertia).
@@ -398,7 +399,8 @@ export const TURBO_DATA = {
 };
 
 /**
- * Share of the full-pedal boost (z) a diesel's pedal (x) asks for. From 0.3 up it is the boost of a BMW
+ * Share of the full-pedal boost (z) a diesel's pedal (x) asks for (of the engine's configured boost at
+ * most: see boostAsked in simulator.ts). From 0.3 up it is the boost of a BMW
  * N57 against its fuel per stroke at 2000-4000 rpm (US EPA test data package, 2018:
  * scripts/data/n57-epa-steady.json), read at the fuel each pedal asks for here: three quarters of the
  * full boost at half pedal. Below 0.3 it goes with the pedal: the N57 holds more there, but in

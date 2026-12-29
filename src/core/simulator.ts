@@ -313,7 +313,7 @@ const VGT_FULLY_OPEN = 2;
  * the exhaust manifold is 0.2 to 0.35 bar above the intake's, with EGR up to 20 bar of BMEP, the
  * vanes 65 to 90 % closed and the intake throttle open. Closing them raises the boost too, so the
  * loop may take it over what the pedal asks for, up to `margin`, and never over the full-pedal
- * map; the throttle comes in when that is spent, and only to spend the extra boost.
+ * map, the most the ECU asks of the turbo at that speed (a calibrated map can leave it more room than the pedal does: see boostAsked); the throttle comes in when that is spent, and only to spend the extra boost.
  *
  * The numbers are the loop's own, no engine's (the margin is about that pressure difference): from
  * trying it on the DW10 at 1500 to 3050 rpm and 0.35 to 0.85 pedal, for the EGR it gets and for it to settle.
@@ -451,6 +451,11 @@ export function boostDemand(e: EngineConfig): number {
   const pedal = e.operating.throttle;
   if (FUELS[e.fuel.id].compressionIgnition) return lookup1D(DIESEL_BOOST_BY_PEDAL, pedal);
   return Math.min(Math.max((pedal - TURBO_DATA.pedalSplit) / (1 - TURBO_DATA.pedalSplit), 0), 1);
+}
+
+/** How far a diesel's pedal is into its last stretch, where it asks for all the engine can give, 0..1. */
+function dieselFullPedal(pedal: number): number {
+  return Math.min(Math.max((pedal - DIESEL_DATA.fullPedalFrom) / (DIESEL_DATA.fullPedalTo - DIESEL_DATA.fullPedalFrom), 0), 1);
 }
 
 export interface WarmStart {
@@ -746,7 +751,8 @@ export class EngineSimulator {
    * Diesel: what full pedal asks for is set by the engine as configured (its boost and smoke
    * limit), not by the ECU's maps: like a real ECU's driver's-wish map, the pedal asks for a
    * quantity of fuel, and the smoke limiter (and the boost) only cap what it gets. Otherwise a
-   * leaner smoke limit at full pedal would take fuel away at every pedal.
+   * leaner smoke limit at full pedal would take fuel away at every pedal. The boost goes with it:
+   * see `boostAsked`.
    */
   private pedalBoost = 0;
   private pedalFuelPerAir = 0;
@@ -886,7 +892,7 @@ export class EngineSimulator {
       const D = e.turbo!.compressorDiameter;
       const comp = compressorOf(e.turbo!);
       this.turboState = {
-        vgt, targetP: amb.pressure + e.turbo!.boost * this.boostDemand(), nozzleArea: 0, wastegateArea: 0,
+        vgt, targetP: amb.pressure + this.boostAsked(e.turbo!.boost), nozzleArea: 0, wastegateArea: 0,
         J: TURBO_DATA.inertia45 * (D / 0.045) ** 5 * (options.rotorInertia ?? 1), kb: comp.bearing * TURBO_DATA.bearingLoss45 * (D / 0.045) ** 2, rc: D / 2, rt: (TURBO_DATA.turbineWheelRatio * D) / 2,
         omega: 0, actuator: 0, integral: 0, U: 0, T2: amb.temperature, T3: amb.temperature, eT: 0, eC: 0, flow: 0, eta: comp.efficiency, work: 0, comp, p1: amb.pressure,
       };
@@ -1115,6 +1121,19 @@ export class EngineSimulator {
     return boostDemand(this.config);
   }
 
+  /**
+   * Boost the pedal asks for, Pa gauge, where the full-pedal target is `full`. A diesel's part pedal
+   * asks for no more than its share of the engine's own boost: its fuel does not go up with a map
+   * that asks for more (see `pedalBoost`), so the extra air would only cost pumping. The rest comes
+   * in with the full-load fuel, in the pedal's last stretch.
+   */
+  private boostAsked(full: number): number {
+    const own = this.pedalBoost;
+    if (!this.diesel || full <= own) return full * this.boostDemand();
+    const last = dieselFullPedal(this.config.operating.throttle);
+    return (full * last + own * (1 - last)) * this.boostDemand();
+  }
+
   /** Share of the turbine nozzle the vanes leave open (1 without variable geometry). */
   private vaneOpening(): number {
     const ts = this.turboState!;
@@ -1333,7 +1352,7 @@ export class EngineSimulator {
     this.meanPistonSpeed = (2 * e.cylinders.stroke * rpm) / 60;
     if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments));
     this.throttleA = 0.85 * throttleArea(e.intake.throttleDiameter, this.throttlePlate(), this.geom.displaced * e.cylinders.count);
-    if (this.turboState) this.turboState.targetP = e.ambient.pressure + e.turbo!.boost * this.boostDemand();
+    if (this.turboState) this.turboState.targetP = e.ambient.pressure + this.boostAsked(e.turbo!.boost);
     if (this.diesel) this.updateDieselRequest();
   }
 
@@ -1344,8 +1363,7 @@ export class EngineSimulator {
     const rhoRef = (amb.pressure + this.pedalBoost) / (287 * (amb.temperature + 20));
     const vdTotal = this.geom.displaced * e.cylinders.count;
     const p = e.operating.throttle;
-    const full = Math.min(Math.max((p - DIESEL_DATA.fullPedalFrom) / (DIESEL_DATA.fullPedalTo - DIESEL_DATA.fullPedalFrom), 0), 1);
-    const wish = Math.max(p, DIESEL_DATA.idleShare) * (1 + full * (DIESEL_DATA.fullPedalFuel - 1));
+    const wish = Math.max(p, DIESEL_DATA.idleShare) * (1 + dieselFullPedal(p) * (DIESEL_DATA.fullPedalFuel - 1));
     this.pedalRequest = wish * rhoRef * vdTotal * this.pedalFuelPerAir * this.fuelScale;
     this.dieselRequest = this.fuelCut ? 0 : this.pedalRequest;
   }
@@ -1394,7 +1412,7 @@ export class EngineSimulator {
     if (cmd.injectionStart !== undefined) e.diesel = { ...(e.diesel ?? DEFAULT_DIESEL_INJECTION), injectionStart: cmd.injectionStart };
     if (cmd.boost !== undefined && this.turboState) {
       e.turbo!.boost = cmd.boost;
-      this.turboState.targetP = amb.pressure + cmd.boost * this.boostDemand();
+      this.turboState.targetP = amb.pressure + this.boostAsked(cmd.boost);
     }
     this.setMixture(cmd.phi);
     this.lastFuelCut = this.fuelCut;
