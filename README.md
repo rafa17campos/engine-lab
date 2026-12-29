@@ -448,13 +448,12 @@ fuel per kWh at part pedal for economy):
 | 1.5 eTSI, power | 2.0× | 0.02 % | 0.3 % |
 | 1.5 TSI evo2, economy | 1.8× | 0.03 % | 1.3 % |
 | SkyActiv-G, power | 1.6× | none | 0.4 % |
-| DW10, power | not timed | 0.13 % | 6.5 % (13 N·m) |
+| DW10, power | not timed | under 0.01 % | 0.7 % |
 | DW10, stage 1 | not timed | 0.02 % | 0.8 % |
 | SR500, economy | not timed | 0.11 % | 3.2 % (5 N·m) |
 | SR500, power | not timed | 0.02 % | 0.7 % |
 
-No more cells end past the limits than in full. The DW10's worst cell, 2000 rpm at half pedal, is where more boost than the fuel needs
-costs torque (see the limitations): the full search finds a way out of it on the power map, and quick does not. For economy the loss is in fuel: with other cams, the
+No more cells end past the limits than in full. For economy the loss is in fuel: with other cams, the
 same part pedal can give another torque for the same g/kWh (from 14 % less to 10 % more on the evo2).
 The CBR600RR, 1.4 TSI, 1KR and Formula 1 engines have not been measured. Asking for a larger gain
 before a value changes (0.5 % instead of 0.3) lost no less. `scripts/calibrate-presets.ts --quick`
