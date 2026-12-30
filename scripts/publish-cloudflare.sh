@@ -10,21 +10,39 @@
 #   CLOUDFLARE_ACCOUNT_ID=...
 #   CLOUDFLARE_API_TOKEN_FILE=~/.config/cloudflare/token
 #   VITE_SOURCE_URL=https://github.com/you/engine-lab   (optional; the AGPL source link)
+# The CI does the same on every change to main, once the tests pass (.github/workflows/ci.yml).
+# There the settings come from the environment, and:
+#   --built                    publishes dist/ as it is, instead of building it
+#   CF_KEEP_ADDRESSES=1        leaves the Worker's addresses (routes, workers.dev) as they are, so
+#                              the token needs no more than to edit that one Worker
 set -euo pipefail
 cd "$(dirname "$0")/.."
 conf="${XDG_CONFIG_HOME:-$HOME/.config}/engine-sim/cloudflare.env"
-[ -f "$conf" ] || { echo "Write $conf (see this script's header)" >&2; exit 1; }
-# shellcheck disable=SC1090
-source "$conf"
+if [ -z "${CF_WORKER_NAME:-}" ]; then
+  [ -f "$conf" ] || { echo "Write $conf (see this script's header)" >&2; exit 1; }
+  # shellcheck disable=SC1090
+  source "$conf"
+fi
 export CLOUDFLARE_ACCOUNT_ID
 [ -n "${VITE_SOURCE_URL:-}" ] && export VITE_SOURCE_URL
-export CLOUDFLARE_API_TOKEN="$(cat "${CLOUDFLARE_API_TOKEN_FILE/#\~/$HOME}")"
+[ -n "${CLOUDFLARE_API_TOKEN:-}" ] || CLOUDFLARE_API_TOKEN="$(cat "${CLOUDFLARE_API_TOKEN_FILE/#\~/$HOME}")"
 export WRANGLER_SEND_METRICS=false
-npm run build
+if [ "${1:-}" = --built ]; then
+  [ -f dist/index.html ] || { echo "There is no dist/ to publish" >&2; exit 1; }
+else
+  npm run build
+fi
+# wrangler and all it brings, at the versions of its lock file and without install scripts
+npm ci --prefix scripts/cloudflare --ignore-scripts --no-audit --no-fund
+wrangler="$PWD/scripts/cloudflare/node_modules/.bin/wrangler"
+export CLOUDFLARE_API_TOKEN   # only now: nothing but wrangler gets to see it
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 routes=""
-if [ -n "${CF_CUSTOM_DOMAIN:-}" ] && [ -n "${CF_ZONE_NAME:-}" ]; then
+if [ -n "${CF_KEEP_ADDRESSES:-}" ]; then
+  # without these, wrangler turns workers.dev on when there are no routes here
+  routes='"workers_dev": false, "preview_urls": false,'
+elif [ -n "${CF_CUSTOM_DOMAIN:-}" ] && [ -n "${CF_ZONE_NAME:-}" ]; then
   routes="\"routes\": [{ \"pattern\": \"${CF_CUSTOM_DOMAIN}/*\", \"zone_name\": \"${CF_ZONE_NAME}\" }],"
 elif [ -n "${CF_CUSTOM_DOMAIN:-}" ]; then
   routes="\"routes\": [{ \"pattern\": \"${CF_CUSTOM_DOMAIN}\", \"custom_domain\": true }],"
@@ -39,4 +57,4 @@ cat > "$tmp/wrangler.jsonc" <<JSON
 JSON
 # From the temporary folder, so wrangler finds no project to "configure" (it rewrites
 # package.json and vite.config.ts when run from here).
-(cd "$tmp" && npx -y wrangler@4 deploy --config "$tmp/wrangler.jsonc")
+(cd "$tmp" && "$wrangler" deploy --config "$tmp/wrangler.jsonc" ${WRANGLER_DRY_RUN:+--dry-run})
