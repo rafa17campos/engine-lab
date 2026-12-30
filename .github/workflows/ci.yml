@@ -46,5 +46,54 @@ jobs:
       - run: npm ci
       - run: rustup target add wasm32-unknown-unknown
       - run: npm run build
+        env:
+          VITE_SOURCE_URL: https://github.com/${{ github.repository }}
       - run: npx vitest run tests/wasm.test.ts --testTimeout=300000
       - run: cargo test --release --locked --manifest-path rust/wave-lab/Cargo.toml
+      # what is published is this very build, with the Wasm just checked
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist
+          retention-days: 1
+
+  # The public site: only main, and only when everything above passed. The settings are in the
+  # `production` environment, which only main can use; in a repository without them (a fork) there
+  # is nothing to do.
+  deploy:
+    needs: [test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+    steps:
+      - if: env.CF_WORKER_NAME != ''
+        uses: actions/checkout@v7
+      - if: env.CF_WORKER_NAME != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - if: env.CF_WORKER_NAME != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: dist
+      - if: env.CF_WORKER_NAME != ''
+        run: scripts/publish-cloudflare.sh --built
+        env:
+          CF_KEEP_ADDRESSES: 1
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: The site serves this build
+        if: env.CF_WORKER_NAME != ''
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+        run: |
+          for _ in $(seq 20); do
+            curl -fsS -m 10 "$SITE_URL/" | cmp -s - dist/index.html && exit 0
+            sleep 3
+          done
+          echo "it still serves another one" >&2; exit 1

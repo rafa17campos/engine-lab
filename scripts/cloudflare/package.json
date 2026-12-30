@@ -1,0 +1,8 @@
+{
+  "name": "engine-lab-cloudflare",
+  "private": true,
+  "description": "Wrangler, pinned with all it brings, for scripts/publish-cloudflare.sh only",
+  "dependencies": {
+    "wrangler": "4.177.0"
+  }
+}
