@@ -70,9 +70,10 @@ failure.
   does not feed the engine simulator, the maps or the calibrations, so a change to it needs no
   `MAP_PHYSICS` bump. `npm run build:wasm` builds it too; commit `src/ui/waves/wave_lab.wasm`.
 - **Physics changes invalidate the learned maps and calibrations.** When a change alters
-  what the full model returns, bump `MAP_PHYSICS` in `src/core/engineMap.ts` and describe
-  the change in the comment above it. Bump `MAP_PHYSICS_NO_TURBO` as well if
-  naturally aspirated engines are affected. Then regenerate the affected presets with
+  what the full model returns, describe it in the comment above `MAP_PHYSICS` in
+  `src/core/engineMap.ts` under the next number, and give that number to the constant of each
+  kind of engine it changes: `MAP_PHYSICS_DIESEL`, `MAP_PHYSICS_PETROL_TURBO`,
+  `MAP_PHYSICS_NO_TURBO`. The maps are found by those three; `MAP_PHYSICS` is the highest of them. Then regenerate the affected presets with
   `npx tsx scripts/learn-map.ts <preset> public/maps/` and
   `npx tsx scripts/calibrate-presets.ts [preset,…] [goal,…]`. A map whose key does not
   match is skipped without a warning, so stale files look like they work.
