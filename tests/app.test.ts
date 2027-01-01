@@ -133,3 +133,34 @@ describe('a run that fails says why, on its own engine only', () => {
     app.button('Compute again');
   });
 });
+
+describe('an engine saved with damaged ECU maps', () => {
+  const LOST = 'The ECU maps of this engine were damaged';
+  const save = () => {
+    const config = cloneConfig(PRESETS[PETROL]);
+    config.cylinders.bore *= 1.02;
+    config.ecu!.spark!.z[0] = [];
+    localStorage.setItem('engine-sim.state.v1', JSON.stringify({ presetId: PETROL, config, extras: { frictionScale: 1, altitude: 0 } }));
+  };
+
+  for (const mode of ['complete', 'simple']) {
+    it(`keeps the rest, and says so: ${mode} mode`, async () => {
+      save();
+      const app = await appScreen(mode);
+      expect(app.text()).toContain(LOST);
+      const { presetId, config } = app.engine();
+      expect([presetId, config.cylinders.bore]).toEqual([PETROL, PRESETS[PETROL].cylinders.bore * 1.02]);
+      expect(config.ecu.spark.z[0]).toHaveLength(config.ecu.spark.x.length);
+      await app.click(app.button('Close'));
+      expect(app.text()).not.toContain(LOST);
+    });
+  }
+
+  it('and one from a file, until another is loaded', async () => {
+    const app = await appScreen();
+    await open(app, PETROL, (c) => { c.ecu!.spark!.z[0] = []; });
+    expect(app.text()).toContain(LOST);
+    await open(app, PETROL);
+    expect(app.text()).not.toContain(LOST);
+  });
+});

@@ -131,7 +131,21 @@ it('an engine with damaged ECU maps does not open: no engine runs on them', () =
     const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
     f(s.config.ecu!);
     expect(openSaved(JSON.parse(JSON.stringify(s)))).toBeUndefined();
+    // Told of it, the one who opens it gets the rest, with the ECU it came with.
+    s.config.cylinders.bore = 0.08;
+    let told = 0;
+    const opened = openSaved(JSON.parse(JSON.stringify(s)), () => told++)!;
+    expect(told).toBe(1);
+    expect(opened.config).toEqual({ ...s.config, ecu: hdi.ecu });
   }
+});
+
+it('with the other fuel on, damaged ECU maps are replaced by those for it', () => {
+  const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+  fuel.set(s, 'gasoline');
+  s.config.ecu!.spark!.z.pop();
+  const ecu = openSaved(JSON.parse(JSON.stringify(s)), () => {})!.config.ecu!;
+  expect([!!ecu.spark, !!ecu.injection]).toEqual([true, false]);
 });
 
 it('what the options of an edit left aside is not saved', () => {

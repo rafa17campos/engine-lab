@@ -76,19 +76,19 @@ function exportState({ mine: _, ...ui }: Loaded): void {
 }
 
 /** An exported engine back into the app; fields added since it was saved take the preset's values. */
-function parseImport(text: string): UiState {
+function parseImport(text: string, lostEcu: () => void): UiState {
   const s = JSON.parse(text) as Partial<Saved> & { format?: string };
-  const ui = s.format === EXPORT_FORMAT ? openSaved(s) : undefined;
+  const ui = s.format === EXPORT_FORMAT ? openSaved(s, lostEcu) : undefined;
   if (!ui) throw new Error('format');
   return ui;
 }
 
-function loadState(): UiState {
+function loadState(lostEcu: () => void): UiState {
   try {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
       const { physics, ...s } = JSON.parse(raw) as Saved<Loaded>;
-      const ui = openSaved({ ...s, physics });
+      const ui = openSaved({ ...s, physics }, lostEcu);
       if (ui) return { ...s, otherFuel: undefined, ...ui };
     }
   } catch { /* ignore */ }
@@ -110,11 +110,13 @@ export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
   // Read before the effects below save anything: someone with nothing saved starts in the simple mode.
-  const [start] = useState(() => startApp(STORAGE, loadState()));
+  const [{ start, lost }] = useState(() => { let lost = false; const ui = loadState(() => { lost = true; }); return { start: startApp(STORAGE, ui), lost }; });
+  /** The engine loaded was saved with damaged ECU maps, and has others now. */
+  const [ecuLost, setEcuLost] = useState(lost);
   const [ui, setUiNow] = useState<Loaded>(start.ui);
   /** How many engines have taken the place of another (a preset, a file, a design, one of the visitor's own): what was going on about the one before is not about it, though it can be of the same preset. */
   const [placed, setPlaced] = useState(0);
-  const placeNow = useCallback((engine: Loaded) => { setUiNow(engine); setPlaced((n) => n + 1); }, []);
+  const placeNow = useCallback((engine: Loaded) => { setUiNow(engine); setPlaced((n) => n + 1); setEcuLost(false); }, []);
   const simple = useSimpleMode(start, ui, setUiNow, placeNow);
   const setUi = simple.fromComplete, place = simple.placeFromComplete;
   const uiNow = useRef(ui);
@@ -496,6 +498,7 @@ export function App() {
     if (guided.current.analysis) cancelAnalysis();
     simple.show(true);
   };
+  const notice = ecuLost && <div className="error" role="alert">{t('app.ecuLost')} <button className="link" onClick={() => setEcuLost(false)}>{t('app.close')}</button></div>;
   if (simple.on) {
     const jobs: Job[] = [
       { id: 'learn', busy: sim.learn.busy, stop: road.cancelLearn },
@@ -511,7 +514,7 @@ export function App() {
       <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
         onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} learned={told}
         driving={{ road, config: roadConfig, vehicle: drive.vehicle, onAudible: (on) => sound.current?.hush(on) }} onDrive={() => { setSoundOn(false); simple.drive('asIs'); }} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
-        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
+        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} notice={notice} />
     );
   }
 
@@ -571,7 +574,8 @@ export function App() {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
-            try { place(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
+            let lost = false;
+            try { place(parseImport(await f.text(), () => { lost = true; })); setEcuLost(lost); } catch { window.alert(t('app.importError')); }
           }} />
           <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) forget(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
           <button onClick={() => setAboutOpen((o) => !o)} aria-expanded={aboutOpen}>{t('about.button')}</button>
@@ -585,6 +589,7 @@ export function App() {
         </div>
       </header>
 
+      {notice}
       {chatOpen && (
         <LoadBoundary fallback={(notice) => <aside className="chat-panel" aria-label={t('chat.title')}>{notice}</aside>} onClose={() => setChatOpen(false)}>
           <Suspense fallback={null}>
