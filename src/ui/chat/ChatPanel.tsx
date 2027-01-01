@@ -6,10 +6,10 @@ import type { UiState } from '../params';
 import { poolEvaluate } from '../repairBox';
 import type { useSimulation } from '../useSimulation';
 import { live } from './live';
-import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, offered, openRouterModels, Provider } from './providers';
+import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, cleanAnthropic, cleanOpenRouter, offered, openRouterModels, Provider } from './providers';
 import { Reply } from './reply';
 import { chatTitle, currentChatId, deleteAllChats, deleteChat, History, Item, listChats, MAX_AGE_DAYS, newChatId, saveChat, SavedChat, setCurrentChat } from './saved';
-import { ChatContext } from './tools';
+import { ChatContext, engineKey } from './tools';
 
 const STORE = 'engine-lab-chat';
 const load = (k: string) => { try { return localStorage.getItem(`${STORE}.${k}`) ?? ''; } catch { return ''; } };
@@ -33,9 +33,12 @@ interface Conversation {
   /** Deleted: its turn must not save it again. */
   gone?: boolean;
 }
-const conversation = (c: SavedChat): Conversation => ({ id: c.id, items: c.items, history: c.history, designs: new Map(c.designs) });
 const started = (provider: Provider): Conversation => ({ id: newChatId(), items: [], history: { provider, anthropic: [], openrouter: [] }, designs: new Map() });
-const said = (x: Item) => x.kind !== 'assistant' || !!x.text;
+const said = (x: Item) => x.kind !== 'assistant' || !!x.text.trim();
+const conversation = (c: SavedChat): Conversation => ({
+  id: c.id, items: c.items.filter(said), designs: new Map(c.designs),
+  history: { ...c.history, anthropic: cleanAnthropic(c.history.anthropic), openrouter: cleanOpenRouter(c.history.openrouter) },
+});
 
 /** A chat with a language model that uses the app's tools, on the user's own key (BYOK). */
 export default function ChatPanel({ sim, ui, setUi, onPlace, onClose }: {
@@ -110,6 +113,7 @@ export default function ChatPanel({ sim, ui, setUi, onPlace, onClose }: {
     }),
     t,
     designs: at.designs,
+    known: engineKey(engine.get()),
   });
 
   const errorText = (e: unknown): string => {

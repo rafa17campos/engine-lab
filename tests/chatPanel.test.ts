@@ -151,3 +151,26 @@ it('a reply with nothing in it says so, and the conversation goes on', async () 
   expect(sent.at(-1)!.messages.slice(1)).toEqual([{ role: 'user', content: 'Hello\n\nHello?' }]);
   expect(page.text()).toContain('Yes.');
 });
+
+it('a change meant for an engine the user has replaced is not made on the new one', async () => {
+  const { page, now, ask } = await app();
+  // The engine is another by the time the model answers.
+  const answered = vi.mocked(fetch), swap = () => page.button('another engine').click();
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => { if (sent.length === 0 && !url.endsWith('/models')) swap(); return answered(url, init); });
+  await ask('Lower the compression', { calls: { set_parameters: { changes: [{ key: 'compressionRatio', value: 7 }] } } }, { text: 'I see.' });
+  expect(now.ui.presetId).toBe('yamaha_sr500');
+  expect(now.ui.config.cylinders.compressionRatio).toBe(PRESETS.yamaha_sr500.cylinders.compressionRatio);
+  expect(sent.at(-1)!.messages.at(-1)!.content).toContain('changed the engine');
+});
+
+it('a conversation saved with an empty reply opens without it, and goes on', async () => {
+  localStorage.setItem('engine-lab-chat.conversations', JSON.stringify([{
+    id: 'old', title: 'Hello', updated: Date.now(), designs: [], items: [{ kind: 'user', text: 'Hello' }, { kind: 'assistant', text: ' ' }],
+    history: { provider: 'openrouter', anthropic: [], openrouter: [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: '' }] },
+  }]));
+  localStorage.setItem('engine-lab-chat.current', 'old');
+  const { page, ask } = await app();
+  expect(page.all('.chat-msg').map((x) => x.textContent)).toEqual(['Hello']);
+  await ask('Hello?', { text: 'Yes.' });
+  expect(sent.at(-1)!.messages.slice(1)).toEqual([{ role: 'user', content: 'Hello\n\nHello?' }]);
+});

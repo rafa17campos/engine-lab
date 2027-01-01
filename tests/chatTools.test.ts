@@ -103,6 +103,52 @@ describe('a tool that waits', () => {
   });
 });
 
+describe('an engine the user changes between two steps of a reply', () => {
+  const swap = (s: ReturnType<typeof screen>['s']) => { s.draw(); s.ui = { ...s.ui, config: cloneConfig(PRESETS.yamaha_sr500), presetId: 'yamaha_sr500' }; s.draw(); };
+  const lower = ['set_parameters', { changes: [{ key: 'compressionRatio', value: 7 }] }] as const;
+
+  it.each([['what the model read', 'get_engine', {}], ['its own change', ...lower]] as const)('after %s: the next change is not made on it, once', async (_, name, input) => {
+    const { s, call } = screen('mazda_skyactiv_20');
+    await call(name, input);
+    swap(s);
+    expect((await call(...lower)).error).toContain('changed the engine');
+    expect(s.pending).toEqual([]);
+    expect((await call(...lower)).applied).toEqual([{ key: 'compressionRatio', value: 7 }]);
+  });
+
+  it('nor is a design put in its place', async () => {
+    const { s, call } = screen('mazda_skyactiv_20');
+    await call('get_engine');
+    swap(s);
+    expect((await call('use_design', { design_id: 'd' })).error).toContain('changed the engine');
+    expect(s.pending).toEqual([]);
+  });
+
+  it('looked at again, it can be changed', async () => {
+    const { s, call } = screen('mazda_skyactiv_20');
+    await call('get_engine');
+    swap(s);
+    await call('get_engine');
+    expect((await call(...lower)).applied).toBeDefined();
+  });
+
+  it('a call with an error tells the model nothing of it', async () => {
+    const { s, call } = screen('mazda_skyactiv_20');
+    await call('get_engine');
+    swap(s);
+    await call('simulate', { rpm: 1, throttle: 1 });
+    expect((await call(...lower)).error).toContain('changed the engine');
+  });
+
+  it('at another point it is the same one', async () => {
+    const { s, call } = screen('mazda_skyactiv_20');
+    await call('get_engine');
+    s.ui = { ...s.ui, config: { ...s.ui.config, operating: { rpm: 4321, throttle: 0.3 } } };
+    s.draw();
+    expect((await call(...lower)).applied).toBeDefined();
+  });
+});
+
 it('the tools that change the engine are the ones that say so', async () => {
   const input: Record<string, Record<string, unknown>> = {
     set_parameters: { changes: [{ key: 'compressionRatio', value: 9 }] }, set_ecu: { rev_limit_rpm: 6100 }, set_ecu_map: { map: 'spark', add: -1 },

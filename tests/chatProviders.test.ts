@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
-import { type AnthropicHistory, chatAnthropic, type ChatEvents, chatOpenRouter, offered, type OpenRouterHistory } from '../src/ui/chat/providers';
+import { type AnthropicHistory, chatAnthropic, type ChatEvents, chatOpenRouter, cleanAnthropic, cleanOpenRouter, offered, type OpenRouterHistory } from '../src/ui/chat/providers';
 import { Reply } from '../src/ui/chat/reply';
 import type { ChatContext } from '../src/ui/chat/tools';
 import i18n from '../src/ui/i18n';
@@ -14,8 +14,8 @@ type Reply = {
   text?: string; calls?: Call[]; stop?: string;
   /** Whole blocks, as Anthropic's come: instead of the text and the calls. */
   blocks?: Record<string, any>[];
-  /** The reasoning OpenRouter gives with a reply. */
-  reasoning?: unknown;
+  /** The reasoning OpenRouter gives with a reply, and the failure of the one who was giving it. */
+  reasoning?: unknown; error?: { message: string };
 } | Error;
 const sent: { url: string; body: Record<string, any>; beta: string }[] = [];
 
@@ -35,7 +35,7 @@ function streamed(r: Exclude<Reply, Error>): Response {
   return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 }
 const completed = (r: Exclude<Reply, Error>) => Response.json({
-  choices: [{ finish_reason: r.stop ?? (r.calls ? 'tool_calls' : 'stop'), message: { role: 'assistant', content: r.text ?? null, ...(r.reasoning ? { reasoning_details: r.reasoning } : {}), ...(r.calls ? { tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) } }],
+  choices: [{ ...(r.error ? { error: r.error } : {}), finish_reason: r.stop ?? (r.calls ? 'tool_calls' : 'stop'), message: { role: 'assistant', content: r.text ?? null, ...(r.reasoning ? { reasoning_details: r.reasoning } : {}), ...(r.calls ? { tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) } }],
 });
 function replies(list: Reply[]) {
   sent.length = 0;
@@ -65,8 +65,8 @@ const conversations = {
     return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatAnthropic('k', at.model, at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
   },
   openrouter: () => {
-    const at: { h: OpenRouterHistory } = { h: [] };
-    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatOpenRouter('k', 'x/y', at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
+    const at: { h: OpenRouterHistory; model: string } = { h: [], model: 'x/y' };
+    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatOpenRouter('k', at.model, at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
   },
 };
 /** The calls of the conversation sent last, and those with an answer. */
@@ -206,6 +206,62 @@ it('the reasoning of a model of OpenRouter goes back as it came', async () => {
   expect(sent[1].body.messages.at(-2).reasoning_details).toEqual(reasoning);
   await turn('Sure?');
   expect(sent[2].body.messages.at(-2)).toEqual({ role: 'assistant', content: 'Here.', reasoning_details: reasoning });
+});
+
+it('and only to that model', async () => {
+  const { at, turn } = conversations.openrouter();
+  const of = (i: number) => sent[i].body.messages.filter((m: { role: string }) => m.role === 'assistant').map((m: { reasoning_details?: unknown }) => m.reasoning_details);
+  replies([{ text: 'Here.', reasoning: ['one'] }, { text: 'Yes.', reasoning: ['two'] }, { text: 'Sure.' }]);
+  await turn('What is it?');
+  at.model = 'z/w';
+  await turn('Sure?');
+  at.model = 'x/y';
+  await turn('And now?');
+  expect([of(1), of(2)]).toEqual([[undefined], [['one'], undefined]]);
+  for (const m of sent.at(-1)!.body.messages) expect(m).not.toHaveProperty('reasoning_of');
+  // Nobody knows whose it was in what an earlier version saved.
+  at.h = [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello.', reasoning_details: ['?'] }];
+  replies([{ text: 'Yes.' }]);
+  await turn('Sure?');
+  expect(of(0)).toEqual([undefined]);
+});
+
+it.each([{ stop: 'error' }, { error: { message: 'overloaded' } }, { stop: 'error', error: { message: 'overloaded' } }])('a reply of OpenRouter that fails half-way is a failure: %j', async (failure) => {
+  const { at, turn } = conversations.openrouter();
+  const ran: string[] = [];
+  let shown = '';
+  for (const r of [{ calls: [lower] }, { text: 'The engine is a' }]) {
+    replies([{ ...r, ...failure }]);
+    await expect(turn('Lower it', { onText: (d) => { shown += d; }, onTool: (c) => ran.push(c.id) })).rejects.toThrow(failure.error?.message ?? 'no reply');
+  }
+  expect([ran, shown]).toEqual([[], '']);
+  expect(at.h).toEqual([{ role: 'user', content: 'Lower it\n\nLower it' }]);
+});
+
+describe('a conversation saved by an earlier version', () => {
+  const user = (content: string) => ({ role: 'user' as const, content });
+  it('of Anthropic: goes on without its empty replies, nor the calls of a model another took over from', () => {
+    const fallback = { type: 'fallback', from: { model: 'a' }, to: { model: 'b' } };
+    const call = (id: string) => ({ type: 'tool_use', id, name: 'get_engine', input: {} }), result = (id: string) => ({ type: 'tool_result', tool_use_id: id, content: '{}' });
+    const text = (t: string) => ({ type: 'text', text: t });
+    const saved = [
+      user('One'), { role: 'assistant', content: [] }, user('Two'), { role: 'assistant', content: [text(' \n')] },
+      user('Three'), { role: 'assistant', content: [text('I look.'), call('a'), fallback, call('b')] }, { role: 'user', content: [result('a'), result('b')] },
+      { role: 'assistant', content: [call('c'), fallback, text('Here.')] }, { role: 'user', content: [result('c')] }, { role: 'assistant', content: [text('That is it.')] },
+    ] as AnthropicHistory;
+    const clean = cleanAnthropic(saved);
+    expect(clean).toEqual([
+      user('One\n\nTwo\n\nThree'), { role: 'assistant', content: [text('I look.'), fallback, call('b')] }, { role: 'user', content: [result('b')] },
+      { role: 'assistant', content: [fallback, text('Here.')] }, { role: 'assistant', content: [text('That is it.')] },
+    ]);
+    expect(cleanAnthropic(clean)).toEqual(clean);
+  });
+
+  it('of OpenRouter: goes on without its empty replies', () => {
+    const calls = { role: 'assistant' as const, content: null, tool_calls: [{ id: 'a', type: 'function' as const, function: { name: 'get_engine', arguments: '{}' } }] };
+    const rest: OpenRouterHistory = [calls, { role: 'tool', tool_call_id: 'a', content: '{}' }, { role: 'assistant', content: 'Here.' }];
+    expect(cleanOpenRouter([user('One'), { role: 'assistant', content: null }, user('Two'), { role: 'assistant', content: '' }, user('Three'), ...rest])).toEqual([user('One\n\nTwo\n\nThree'), ...rest]);
+  });
 });
 
 it('a question the model declines is left out of the conversation', async () => {

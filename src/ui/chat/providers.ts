@@ -106,11 +106,29 @@ const BEFORE_FALLBACK = new Set(['tool_use', 'thinking', 'redacted_thinking', 'c
  * What to keep of a reply: all of it, unless a safety classifier stopped the model half-way and another went on
  * (docs: refusals-and-fallback/server-side-fallback/responses, "Send the turn back").
  */
-function kept(content: Anthropic.Beta.BetaContentBlock[]): Anthropic.Beta.BetaContentBlock[] {
+function kept<B extends { type: string }>(content: B[]): B[] {
   const last = content.map((b) => b.type).lastIndexOf('fallback');
   return content.filter((b, i) => i > last || !BEFORE_FALLBACK.has(b.type));
 }
 const hasFallback = (messages: AnthropicHistory) => messages.some((m) => Array.isArray(m.content) && m.content.some((b) => b.type === 'fallback'));
+
+/** What was said one after the other with no reply between goes in one message, as `ask` leaves it. */
+const joined = <M extends { role: string; content?: unknown }>(messages: M[]): M[] =>
+  messages.reduce<M[]>((all, m) => (m.role === 'user' && typeof m.content === 'string' ? (ask(all, m.content) as M[]) : [...all, m]), []);
+const blank = (text: unknown) => typeof text !== 'string' || !text.trim();
+
+/** A conversation saved by an earlier version, without what would now have it refused: replies with nothing in them, and the calls `kept` leaves out. */
+export function cleanAnthropic(history: AnthropicHistory): AnthropicHistory {
+  const left = new Set<string>();
+  const out: AnthropicHistory = [];
+  for (const m of history) {
+    if (typeof m.content === 'string' || m.role === 'system') { if (!blank(m.content)) out.push(m); continue; }
+    const content = m.role === 'assistant' ? kept(m.content) : m.content.filter((b) => b.type !== 'tool_result' || !left.has(b.tool_use_id));
+    for (const b of m.content) if (b.type === 'tool_use' && !content.includes(b)) left.add(b.id);
+    if (content.some((b) => b.type === 'tool_use' || b.type === 'tool_result' || (b.type === 'text' && !blank(b.text)))) out.push({ role: m.role, content });
+  }
+  return joined(out);
+}
 
 export async function chatAnthropic(
   key: string, model: string, history: AnthropicHistory, question: string, ctx: ChatContext, language: string, ev: ChatEvents, onHistory: OnHistory<AnthropicHistory>, signal: AbortSignal,
@@ -190,12 +208,22 @@ export async function chatAnthropic(
 
 type OrMessage =
   | { role: 'system' | 'user'; content: string }
-  // `reasoning_details`: the model's reasoning, which goes back exactly as it came.
-  | { role: 'assistant'; content: string | null; reasoning_details?: unknown; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] }
+  // `reasoning_details`: the reasoning of the model `reasoning_of`, which goes back to it exactly as it came, and to no other.
+  | { role: 'assistant'; content: string | null; reasoning_details?: unknown; reasoning_of?: string; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 export type OpenRouterHistory = OrMessage[];
 
 const OPENROUTER = 'https://openrouter.ai/api/v1';
+
+/** As `cleanAnthropic`. */
+export const cleanOpenRouter = (history: OpenRouterHistory): OpenRouterHistory => joined(history.filter((m) => m.role !== 'assistant' || m.tool_calls?.length || !blank(m.content)));
+
+/** A message as `model` is sent it. */
+function sentTo(model: string, m: OrMessage): OrMessage {
+  if (m.role !== 'assistant') return m;
+  const { reasoning_details, reasoning_of, ...rest } = m;
+  return reasoning_details && reasoning_of === model ? { ...rest, reasoning_details } : rest;
+}
 
 /** The models OpenRouter offers that can use tools (public list, no key needed). */
 export async function openRouterModels(): Promise<string[]> {
@@ -217,23 +245,24 @@ export async function chatOpenRouter(
       method: 'POST',
       signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Title': 'Engine lab' },
-      body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt(language) }, ...messages], tools }),
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: systemPrompt(language) }, ...messages.map((m) => sentTo(model, m))], tools }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(`OpenRouter ${res.status}: ${(body as { error?: { message?: string } }).error?.message ?? res.statusText}`);
     }
-    const data = await res.json() as { choices?: { message: OrMessage & { role: 'assistant' }; finish_reason?: string }[]; error?: { message?: string } };
+    const data = await res.json() as { choices?: { message?: OrMessage & { role: 'assistant' }; finish_reason?: string; error?: { message?: string } }[]; error?: { message?: string } };
     const choice = data.choices?.[0];
-    if (!choice) throw new Error(data.error?.message ?? 'no reply');
-    const msg = choice.message;
+    // A provider that fails half-way leaves what it had: no answer, and its calls may not be whole.
+    const msg = choice?.finish_reason === 'error' || choice?.error ? undefined : choice?.message;
+    if (!choice || !msg) throw new Error(choice?.error?.message ?? data.error?.message ?? 'no reply');
     if (msg.content) ev.onText(msg.content);
     const calls = msg.tool_calls ?? [];
     if (choice.finish_reason === 'content_filter') { onHistory(changes.noted(history)); throw new Error('refusal'); }
     // Cut off by the limit, a call can parse as a valid, truncated one; and with nothing said, the conversation could not go on from it.
     if (choice.finish_reason === 'length' && (calls.length || !msg.content?.trim())) throw new Error('max_tokens');
     if (!calls.length && !msg.content?.trim()) throw new Error('empty');
-    messages.push({ role: 'assistant', content: msg.content ?? null, ...(msg.reasoning_details ? { reasoning_details: msg.reasoning_details } : {}), ...(calls.length ? { tool_calls: calls } : {}) });
+    messages.push({ role: 'assistant', content: msg.content ?? null, ...(msg.reasoning_details ? { reasoning_details: msg.reasoning_details, reasoning_of: model } : {}), ...(calls.length ? { tool_calls: calls } : {}) });
     if (!calls.length) { onHistory(messages); return; }
     for (const call of calls) {
       let input: unknown;

@@ -37,6 +37,8 @@ export interface ChatContext {
   t: TFunction;
   /** Engines designed in this conversation, by id, to load on request. */
   designs: Map<string, { config: EngineConfig; template: string }>;
+  /** The engine the model is working on (`engineKey`), as the last tool to tell it of one left it. Until one does, the one it starts with, if given. */
+  known?: string;
 }
 
 /** ECU maps the chat can read and change, with the factor from stored to shown units and the row axis. */
@@ -270,13 +272,26 @@ const fail = (message: string) => JSON.stringify({ error: message });
 
 /** The engine a tool works on. What it waits for may come when the user has changed it or loaded another: then it is no longer `loaded`. */
 function engineAt(ctx: ChatContext) {
-  const ui = ctx.ui(), config = effectiveConfig(ui), key = mapKey(config);
-  return { ui, config, loaded: () => ctx.ui().presetId === ui.presetId && mapKey(effectiveConfig(ctx.ui())) === key };
+  const ui = ctx.ui(), key = engineKey(ui);
+  return { ui, config: effectiveConfig(ui), loaded: () => engineKey(ctx.ui()) === key };
 }
-const REPLACED = 'the user changed the engine, or loaded another, while this ran: look at it again (get_engine) before going on';
+/** Tells an engine from another, or from itself changed; not by the point it runs at. */
+export const engineKey = (ui: UiState): string => `${ui.presetId} ${mapKey(effectiveConfig(ui))}`;
+const REPLACED = fail('the user has changed the engine, or loaded another, since you last looked at it: look at it again (get_engine) before going on');
 
-/** Runs one tool; the result is JSON text for the model. */
+/**
+ * Runs one tool; the result is JSON text for the model. One that changes the engine does nothing, once,
+ * if it is no longer the one the model knows: what it asks for was meant for that one.
+ */
 export async function runTool(name: string, input: Record<string, unknown>, ctx: ChatContext): Promise<string> {
+  const stranger = CHANGES_ENGINE.has(name) && ctx.known !== undefined && ctx.known !== engineKey(ctx.ui());
+  const result = stranger ? REPLACED : await run(name, input, ctx);
+  // A design says nothing of the engine loaded, nor does an error but that one.
+  if (result === REPLACED || (name !== 'design_engine' && !result.startsWith('{"error"'))) ctx.known = engineKey(ctx.ui());
+  return result;
+}
+
+async function run(name: string, input: Record<string, unknown>, ctx: ChatContext): Promise<string> {
   const { ui, config, loaded } = engineAt(ctx);
   switch (name) {
     case 'get_engine': {
@@ -325,12 +340,12 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       if (!Number.isFinite(rpm) || rpm < 300 || rpm > 25000) return fail('rpm between 300 and 25000');
       if (!Number.isFinite(throttle) || throttle < 0 || throttle > 1) return fail('throttle between 0 and 1');
       const r = await ctx.point(config, rpm, throttle);
-      if (!loaded()) return fail(REPLACED);
+      if (!loaded()) return REPLACED;
       return JSON.stringify({ rpm, throttle, ...pointSummary(config, r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values, text: findingText(ctx.t, f) })) });
     }
     case 'diagnose': {
       const [points] = await ctx.evaluate([config]);
-      if (!loaded()) return fail(REPLACED);
+      if (!loaded()) return REPLACED;
       const findings = diagnoseRange(config, points);
       return JSON.stringify({
         geometry: unseen(diagnoseGeometry(config), findings).map((d) => ({ id: d.id, severity: d.severity, values: d.values, ...(d.inMap ? { only_in_some_cells_of_the_ecu_maps: true } : {}) })),
@@ -341,7 +356,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'find_fixes': {
       const seriousOnly = input.serious_only === true;
       const out = await repair(config, ctx.evaluate, () => {}, 6, undefined, seriousOnly);
-      if (!loaded()) return fail(REPLACED);
+      if (!loaded()) return REPLACED;
       const state = (a: typeof out.final) => ({ problems: [...a.geometry.filter((d) => d.severity !== 'info').map((d) => `${d.id} (${d.severity})`), ...a.findings.filter((f) => f.severity !== 'info').map((f) => `${f.id} (${f.severity}) at ${f.rpms.length} speeds`)], peak_power_kw: r1(a.peakPower / 1000), peak_torque_nm: r1(a.peakTorque) });
       return JSON.stringify({
         steps: out.steps.map((s) => ({ remedy: s.remedy, change: ctx.t(`repair.remedy.${s.remedy}.name`, Object.fromEntries(Object.entries(s.values).map(([k, v]) => [k, r1(v, 2)]))), for: s.targets, why: ctx.t(`repair.remedy.${s.remedy}.why`), before: state(s.before), after: state(s.after) })),
@@ -369,7 +384,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         };
       }
       const calibrations = await shippedGoals(config, ui.presetId);
-      if (!loaded()) return fail(REPLACED);
+      if (!loaded()) return REPLACED;
       return JSON.stringify({ enabled: !!ecu?.enabled, rev_limit_rpm: ecu?.revLimit ?? null, knock_control: ecu?.knockControl ?? null, maps, calibrations });
     }
     case 'set_ecu': {
@@ -428,7 +443,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const goal = input.goal as CalibrationGoal;
       if (!calibrationGoals(config).includes(goal)) return fail(`goals for this engine: ${calibrationGoals(config).join(', ')}`);
       const c = await findCalibration(config, ui.presetId, goal);
-      if (!loaded()) return fail(REPLACED);
+      if (!loaded()) return REPLACED;
       if (!c) return fail('no precalculated calibration for this engine as it is now (only the presets with their own hardware have them): the user can run the automatic calibration in the ECU tab, which takes minutes');
       ctx.setUi((s) => {
         const n: UiState = JSON.parse(JSON.stringify(s));
