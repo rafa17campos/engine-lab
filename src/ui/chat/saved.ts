@@ -7,7 +7,13 @@ export type Item =
   | { kind: 'tool'; id: string; name: string; input: unknown; result?: string; error?: boolean }
   | { kind: 'error'; text: string };
 
-export type History = { provider: Provider; anthropic: AnthropicHistory; openrouter: OpenRouterHistory };
+export interface History {
+  provider: Provider;
+  anthropic: AnthropicHistory;
+  openrouter: OpenRouterHistory;
+  /** The app's language when it started: the instructions sent with it stay the same to its end. Missing in older ones. */
+  language?: string;
+}
 
 /** A conversation as kept in this browser: what is shown, what the model is sent, and the designs it can refer to. */
 export interface SavedChat {

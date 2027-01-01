@@ -1,15 +1,14 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { EngineConfig } from '../../core/config';
 import { CycleResult } from '../../core/simulator';
 import type { UiState } from '../params';
 import { poolEvaluate } from '../repairBox';
 import type { useSimulation } from '../useSimulation';
 import { live } from './live';
-import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, openRouterModels, Provider } from './providers';
+import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, offered, openRouterModels, Provider } from './providers';
+import { Reply } from './reply';
 import { chatTitle, currentChatId, deleteAllChats, deleteChat, History, Item, listChats, MAX_AGE_DAYS, newChatId, saveChat, SavedChat, setCurrentChat } from './saved';
 import { ChatContext } from './tools';
 
@@ -17,9 +16,12 @@ const STORE = 'engine-lab-chat';
 const load = (k: string) => { try { return localStorage.getItem(`${STORE}.${k}`) ?? ''; } catch { return ''; } };
 const keep = (k: string, v: string) => { try { if (v) localStorage.setItem(`${STORE}.${k}`, v); else localStorage.removeItem(`${STORE}.${k}`); } catch { /* blocked storage: only for this visit */ } };
 
+/** The model to start with: the one chosen last (OpenRouter's first comes with its list). */
+const startModel = (provider: Provider) => (provider === 'anthropic' ? offered(load('model.anthropic')) : load('model.openrouter'));
+
 /** OpenRouter model to start with: a current Claude if it has one, else the first that takes tools. */
 function preferredOpenRouter(ids: string[]): string {
-  return ids.find((m) => m === 'anthropic/claude-opus-5.5') ?? ids.find((m) => m.startsWith('anthropic/claude-opus')) ?? ids.find((m) => m.startsWith('anthropic/')) ?? ids[0] ?? '';
+  return ids.find((m) => m === 'anthropic/claude-opus-5.6') ?? ids.find((m) => m.startsWith('anthropic/claude-opus')) ?? ids.find((m) => m.startsWith('anthropic/')) ?? ids[0] ?? '';
 }
 
 /** A chat with a language model that uses the app's tools, on the user's own key (BYOK). */
@@ -32,7 +34,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   const { t, i18n } = useTranslation();
   const [provider, setProvider] = useState<Provider>(() => (load('provider') as Provider) || 'anthropic');
   const [key, setKey] = useState(() => load(`key.${provider}`));
-  const [model, setModel] = useState(() => load(`model.${provider}`) || (provider === 'anthropic' ? ANTHROPIC_MODELS[0] : ''));
+  const [model, setModel] = useState(() => startModel(provider));
   const [orModels, setOrModels] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(() => !load(`key.${provider}`));
   // The last conversation comes back when the panel opens again.
@@ -71,7 +73,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   useEffect(() => {
     keep('provider', provider);
     setKey(load(`key.${provider}`));
-    setModel(load(`model.${provider}`) || (provider === 'anthropic' ? ANTHROPIC_MODELS[0] : ''));
+    setModel(startModel(provider));
     if (provider === 'openrouter' && !orModels.length) {
       openRouterModels().then((ids) => {
         setOrModels(ids);
@@ -127,7 +129,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
         return xs.map((x, k) => (k === i ? { kind: 'tool', ...c } : x));
       }),
     };
-    const lang = i18n.language;
+    const lang = (at.language ??= i18n.language);
     try {
       if (provider === 'anthropic') await chatAnthropic(key, model, at.anthropic, text, ctx, lang, ev, (h) => { at.anthropic = h; }, ac.signal);
       else await chatOpenRouter(key, model, at.openrouter, text, ctx, lang, ev, (h) => { at.openrouter = h; }, ac.signal);
@@ -243,7 +245,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
         )}
         {items.map((x, i) => {
           if (x.kind === 'user') return <div key={i} className="chat-msg user">{x.text}</div>;
-          if (x.kind === 'assistant') return x.text ? <div key={i} className="chat-msg assistant md"><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{x.text}</Markdown></div> : null;
+          if (x.kind === 'assistant') return x.text ? <div key={i} className="chat-msg assistant md"><Reply text={x.text} /></div> : null;
           if (x.kind === 'error') return <div key={i} className="chat-msg error">⚠ {x.text}</div>;
           return (
             <details key={i} className={`chat-tool ${x.result === undefined ? 'running' : x.error ? 'failed' : 'done'}`}>

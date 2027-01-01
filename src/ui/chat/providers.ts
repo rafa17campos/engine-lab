@@ -21,7 +21,12 @@ export interface ChatEvents {
  */
 export type OnHistory<H> = (history: H) => void;
 
-export const ANTHROPIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+/** Opus 5.5 stays for accounts with zero data retention, which Opus 5.6 does not take. */
+export const ANTHROPIC_MODELS = ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5'];
+
+/** The model to use where this one was chosen: itself while it is offered, today's of its family after, or the first. */
+export const offered = (model: string): string =>
+  ANTHROPIC_MODELS.find((m) => m === model) ?? ANTHROPIC_MODELS.find((m) => m.split('-')[1] === model.split('-')[1]) ?? ANTHROPIC_MODELS[0];
 
 /** Turns without a final answer before giving up (each one is a model call). */
 const MAX_TURNS = 16;
@@ -88,7 +93,7 @@ export async function chatAnthropic(
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const tools: Anthropic.Beta.BetaTool[] = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }));
   // Haiku has no server-side fallback when a safety classifier declines.
-  const fallback = model.startsWith('claude-haiku') ? {} : { fallbacks: 'default' as const, betas: ['server-side-fallback-2026-07-01'] as Anthropic.Beta.AnthropicBeta[] };
+  const fallback = !model.startsWith('claude-haiku');
   const messages: AnthropicHistory = ask(history, question);
   onHistory([...messages]);
   let retries = 0;
@@ -97,11 +102,17 @@ export async function chatAnthropic(
       model,
       max_tokens: 64000,
       system: systemPrompt(language),
-      thinking: { type: 'adaptive' },
+      // The model's earlier reasoning is tied to the instructions and the tools it was sent with. When they are
+      // not the same any more (a conversation from before an update of the app), it goes on without that
+      // reasoning instead of being refused.
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+      // Each step sends the whole conversation again: what was already sent is read from the cache.
+      cache_control: { type: 'ephemeral' },
       output_config: { effort: 'medium' },
       tools,
       messages,
-      ...fallback,
+      ...(fallback ? { fallbacks: 'default' as const } : {}),
+      betas: ['thinking-binding-controls-2026-08-01', ...(fallback ? ['server-side-fallback-2026-07-01' as const] : [])],
     }, { signal });
     stream.on('text', ev.onText);
     let message: Anthropic.Beta.BetaMessage;

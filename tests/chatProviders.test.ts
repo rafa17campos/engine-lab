@@ -1,7 +1,10 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
-import { type AnthropicHistory, chatAnthropic, type ChatEvents, chatOpenRouter, type OpenRouterHistory } from '../src/ui/chat/providers';
+import { type AnthropicHistory, chatAnthropic, type ChatEvents, chatOpenRouter, offered, type OpenRouterHistory } from '../src/ui/chat/providers';
+import { Reply } from '../src/ui/chat/reply';
 import type { ChatContext } from '../src/ui/chat/tools';
 import i18n from '../src/ui/i18n';
 
@@ -51,7 +54,7 @@ const slow: Call[] = [{ id: 'b', name: 'diagnose', input: {} }, { id: 'c', name:
 const conversations = {
   anthropic: () => {
     const at: { h: AnthropicHistory } = { h: [] };
-    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatAnthropic('k', 'claude-opus-5-5', at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
+    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatAnthropic('k', 'claude-opus-5-6', at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
   },
   openrouter: () => {
     const at: { h: OpenRouterHistory } = { h: [] };
@@ -111,4 +114,31 @@ it('a question the model declines is left out of the conversation', async () => 
   const before = at.h;
   await expect(turn('Something declined')).rejects.toThrow('refusal');
   expect(at.h).toEqual(before);
+});
+
+it('Anthropic reads from its cache what was already sent, and goes on without the reasoning of other instructions', async () => {
+  const { turn } = conversations.anthropic();
+  replies([{ text: 'Hello.' }]);
+  await turn('Hi');
+  const { body, beta } = sent[0];
+  expect(body.cache_control).toEqual({ type: 'ephemeral' });
+  expect(body.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  expect(beta.split(',')).toEqual(expect.arrayContaining(['thinking-binding-controls-2026-08-01', 'server-side-fallback-2026-07-01']));
+  // Haiku has no fallback, and asking for it is an error.
+  replies([{ text: 'Hello.' }]);
+  await chatAnthropic('k', 'claude-haiku-5-5', [], 'Hi', ctx(), 'en', quiet, () => {}, new AbortController().signal);
+  expect(sent[0].body.fallbacks).toBeUndefined();
+  expect(sent[0].beta).not.toContain('fallback');
+});
+
+it('a model chosen before goes on as today’s of its family', () => {
+  expect(['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-opus-4-8', ''].map(offered))
+    .toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-opus-5-6']);
+});
+
+it('a reply loads no image', () => {
+  const html = renderToStaticMarkup(createElement(Reply, { text: 'Look: ![the curve](https://example.com/x.png) and [this](https://example.com)' }));
+  expect(html).not.toContain('<img');
+  expect(html).toContain('the curve');
+  expect(html).toContain('href="https://example.com"');
 });
