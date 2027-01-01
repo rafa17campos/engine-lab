@@ -50,3 +50,13 @@ export function finishTyping() {
   const el = document.activeElement;
   if (el instanceof HTMLInputElement) flushSync(() => el.blur());
 }
+
+/**
+ * For a button that starts something with the settings on screen: gives them as they are once a number
+ * still being typed counts, not as they were when the button was drawn.
+ */
+export function useFinished<T>(settings: T): () => T {
+  const latest = useRef(settings);
+  latest.current = settings;
+  return () => { finishTyping(); return latest.current; };
+}

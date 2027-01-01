@@ -8,6 +8,7 @@ import { clock, LearnProgress, timeLeft } from './progress';
 import { mapKey } from '../core/engineMap';
 import { loadCalibration } from './calibrationCache';
 import { CalibrationRun, forgetRun, restoreRun, saveRun, shownRun, workDone } from './calibrationRun';
+import { useFinished } from './numField';
 import { isQuick, usePrecision } from './precision';
 import { CALIBRATION_POOL_SIZE, type useSimulation } from './useSimulation';
 
@@ -157,6 +158,7 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
 /** Automatic calibration of the ECU maps for a goal, with the result to compare and apply. */
 export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeof useCalibration>; config: EngineConfig; onApply: (ecu: EcuConfig) => void }) {
   const { t } = useTranslation();
+  const finished = useFinished(config);
   const key = mapKey(config);
   const run = cal.shown(key);
   const [precision] = usePrecision();
@@ -196,7 +198,7 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
       <div className="calibrate-actions">
         {cal.busy
           ? <button onClick={cal.cancel}>■ {t('calibrate.cancel')}</button>
-          : <button className={run && run.phase !== 'done' ? '' : 'primary'} onClick={() => cal.start(config)}>{t(run?.phase === 'done' ? 'calibrate.rerun' : 'calibrate.run')}</button>}
+          : <button className={run && run.phase !== 'done' ? '' : 'primary'} onClick={() => cal.start(finished())}>{t(run?.phase === 'done' ? 'calibrate.rerun' : 'calibrate.run')}</button>}
         {run && cal.busy && <span className="hint">{t(`calibrate.phase.${run.phase === 'before' ? 'check' : run.phase}`)}</span>}
       </div>
       {run && cal.busy && <LearnProgress done={run.done} total={run.total} startedAt={run.startedAt} lastAt={run.lastAt} {...calibrationProgress(run)} />}

@@ -4,7 +4,7 @@ import { EngineConfig } from '../core/config';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
 import { Assessment, hasProblems, problemsLeft, repair, RepairStep, replay } from '../core/repair';
 import { HP_PER_KW, num, problemName } from './format';
-import { finishTyping, NumField } from './numField';
+import { NumField, useFinished } from './numField';
 import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
 import type { useSimulation } from './useSimulation';
 
@@ -30,16 +30,13 @@ export function useDesign(sim: ReturnType<typeof useSimulation>) {
   const [power, setPower] = useState(DEFAULT_POWER.sport);
   const [cylinders, setCylinders] = useState<number | undefined>(undefined);
   const [run, setRun] = useState<DesignRun | null>(null);
-  const latest = useRef(power);
-  latest.current = power;
+  const finished = useFinished(power);
   const live = useRef(0);
   const busy = run?.phase === 'design' || run?.phase === 'check';
 
   const start = () => {
-    // The power as it is once a number still being typed counts.
-    finishTyping();
+    const brief: DesignBrief = { use, power: finished(), cylinders };
     const id = ++live.current;
-    const brief: DesignBrief = { use, power: latest.current, cylinders };
     const r: DesignRun = { brief, phase: 'design', drafts: [], steps: [] };
     setRun({ ...r });
     const evaluate = poolEvaluate(sim.design, () => live.current === id, (p) => { r.progress = { done: p.done, total: p.total }; setRun({ ...r }); });

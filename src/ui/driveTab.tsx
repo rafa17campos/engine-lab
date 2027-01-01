@@ -13,7 +13,7 @@ import { LearnProgress } from './progress';
 import type { useRoad } from './roadTab';
 import { LivePanel } from './live/livePanel';
 import { useLiveSound } from './live/soundPoints';
-import { finishTyping, NumField } from './numField';
+import { NumField, useFinished } from './numField';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)';
 const DURATIONS = [3, 5, 8, 12, 20];
@@ -67,8 +67,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
   const [duration, setDuration] = useState(8);
   const [pedal, setPedal] = useState<PedalPoint[]>(() => pedalPreset('floor', 8));
   const [startRpm, setStartRpm] = useState(1500);
-  const latest = useRef({ vehicle, shift, startRpm });
-  latest.current = { vehicle, shift, startRpm };
+  const finished = useFinished({ vehicle, shift, startRpm });
   const [data, setData] = useState<DriveData | null>(null);
   // Real time or full model, once chosen; until then, real time if the engine has a map.
   const [view, setView] = useState<DriveView | null>(null);
@@ -88,9 +87,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
    * (which saves the sweep), and the CVT's line of least fuel comes from it.
    */
   const run = (config: EngineConfig, map?: EngineMap | null) => {
-    // The settings as they are once a number still being typed counts, not as they were when the button was drawn.
-    finishTyping();
-    const { vehicle, shift, startRpm } = latest.current;
+    const { vehicle, shift, startRpm } = finished();
     // A map that finishes learning meanwhile must not take the test off the screen.
     setView('full');
     const car = vehicle.mode === 'car';
@@ -198,6 +195,9 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
   const { t } = useTranslation();
   const map = road.status === 'ready' ? road.map : null;
   const view = driveView(drive, road.status);
+  // Here and not in the tab's own view: an engine just changed can take that one off the screen while its map is looked for.
+  const finished = useFinished({ config, map });
+  const run = () => { const { config, map } = finished(); drive.run(config, map); };
   const learning = road.status === 'learning' || road.status === 'learningOther';
   const learn = () => { drive.setView('live'); road.learn(); };
   const liveSound = useLiveSound(road.soundPool, config, view === 'live' ? map : null);
@@ -238,7 +238,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
           </details>
         </>
       )}
-      {view === 'full' && <FullDrive drive={drive} config={config} stale={stale} engineMap={map} />}
+      {view === 'full' && <FullDrive drive={drive} config={config} stale={stale} engineMap={map} onRun={run} />}
     </div>
   );
 }
@@ -262,7 +262,7 @@ function VehicleFields({ vehicle: v, onChange, mass }: { vehicle: Vehicle; onCha
   );
 }
 
-function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null }) {
+function FullDrive({ drive, config, stale, engineMap, onRun }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null; onRun: () => void }) {
   const { t } = useTranslation();
   const { vehicle: v, setVehicle, data } = drive;
   const turbo = !!config.turbo?.enabled;
@@ -443,7 +443,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
         {drive.busy ? (
           <button onClick={drive.stop}>■ {t('drive.stop')}</button>
         ) : (
-          <button className={data?.done && !stale ? '' : 'primary'} onClick={() => drive.run(config, engineMap)}>{t(data ? 'drive.rerun' : 'drive.run')}</button>
+          <button className={data?.done && !stale ? '' : 'primary'} onClick={onRun}>{t(data ? 'drive.rerun' : 'drive.run')}</button>
         )}
         {data?.done && s.length > 0 && data.sounds.length === s.length && (
           <button onClick={drive.play} aria-pressed={at !== null} className={at !== null ? 'active' : ''}>
