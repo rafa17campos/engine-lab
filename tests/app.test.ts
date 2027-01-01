@@ -377,7 +377,8 @@ describe('an engine saved with damaged ECU maps', () => {
 describe('the list of what is wrong with the engine', () => {
   const list = async (lambda: number) => {
     const app = await appScreen('complete', (e) => { const r = madeUp(e); return { ...r, emissions: { ...r.emissions, lambda }, ecu: { ...r.ecu!, phi: 1 / lambda } }; });
-    await open(app, PETROL, (c) => { c.ecu!.lambda!.z[0][0] = 1.5; });
+    // A cell of full load: the catalyst has nothing to say of it.
+    await open(app, PETROL, (c) => { c.ecu!.lambda!.z.at(-1)![0] = 1.5; });
     // The worst one is always in view; the rest, if there are more, behind a button.
     for (const more of app.all('.diag-slot > button')) await app.click(more);
     return app.all('.diag-text').map((x) => x.textContent!).filter((x) => x.includes('1.5'));
