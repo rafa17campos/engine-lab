@@ -33,6 +33,22 @@ describe('learned maps kept', () => {
     }
   });
 
+  it('asks again for the ones shipped with the site if their list did not come, and not once it has', async () => {
+    browser();
+    await reload();
+    const e = PRESETS.yamaha_sr500, one = map(e), asked: string[] = [];
+    let online = false;
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (!online) throw new TypeError('Failed to fetch');
+      return Response.json(url.endsWith('index.json') ? [cache.mapHash(one.key)] : one);
+    });
+    expect(await cache.mapFor(e)).toBeNull();
+    online = true;
+    for (let i = 0; i < 2; i++) expect(await cache.mapFor(e)).toEqual(one);
+    expect(asked.filter((url) => url === 'maps/index.json')).toHaveLength(2);
+  });
+
   it('keeps the last eight in memory, the one learned again among them', async () => {
     browser(true);
     const engines = Array.from({ length: 9 }, (_, i) => { const e = cloneConfig(PRESETS.yamaha_sr500); e.cylinders.bore += i / 1000; return e; });
