@@ -319,8 +319,6 @@ const REMEDIES: Record<string, Remedy> = {
   },
 };
 
-export const REMEDY_IDS = Object.keys(REMEDIES);
-
 /** The changes worth trying on an engine in this state. */
 export function candidates(e: EngineConfig, a: Assessment, weights: Weights = WEIGHT): Candidate[] {
   const ids = new Set([...a.geometry.filter((d) => weights[d.severity] > 0).map((d) => d.id), ...problemFindings(a, weights).map((f) => f.id)]);
