@@ -37,6 +37,8 @@ export interface DriveData {
   config: EngineConfig;
   spec: DriveSpec;
   done: boolean;
+  /** Why it stopped before its end, if it did. */
+  error?: string;
   stalled?: boolean;
   computeSeconds?: number;
   /** Time spent settling the starting point before the first cycle. */
@@ -114,7 +116,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
         rpms.map((rpm) => ({ kind: 'fullLoad' as const, config, rpm, quick: false })),
         (i, m) => { torques[i] = m.torque; d.preparing = { done: d.preparing!.done + 1, total: rpms.length }; setData({ ...d }); },
         () => { spec.shift!.fullLoad = rpms.map((rpm, i) => ({ rpm, torque: torques[i] })); d.preparing = undefined; start(d); },
-        () => setData({ ...d, preparing: undefined, done: true }),
+        (message) => setData({ ...d, preparing: undefined, done: true, error: message }),
       );
     } else start(d);
   };
@@ -133,7 +135,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
         // Wall-clock times, the parallel preparation included.
         setData({ ...d, done: true, stalled: m.stalled, shiftPlan: m.shiftPlan ?? d.shiftPlan, computeSeconds: (performance.now() - d.startedAt) / 1000, setupSeconds: d.setupSeconds ?? m.setupSeconds });
       } else if (m.kind === 'error') {
-        setData({ ...d, done: true });
+        setData({ ...d, done: true, error: m.message, computeSeconds: (performance.now() - d.startedAt) / 1000 });
       }
     });
   };
@@ -461,6 +463,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
         )}
         {data?.stalled && <span className="warn-text">⚠ {t('drive.stalled')}</span>}
         {stale && data && <span className="warn-text">⚠ {t('drive.stale')}</span>}
+        {data?.error && <span className="warn-text" role="alert">⚠ {data.error}</span>}
       </div>
 
       {data?.shiftPlan && data.spec.shift && (

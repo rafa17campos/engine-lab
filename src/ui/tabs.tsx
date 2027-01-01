@@ -205,6 +205,8 @@ export function DynoTab(props: {
   sweep: SweepData | null;
   baseline: SweepData | null;
   progress: JobProgress | null;
+  /** Why the last run stopped before its end, if it did. */
+  error: string | null;
   onCancel: () => void;
   stale: boolean;
   rpm: number;
@@ -278,6 +280,7 @@ export function DynoTab(props: {
         {sweep && <button onClick={props.onPin}>{t('dyno.pin')}</button>}
         {baseline && <button onClick={props.onClearPin}>{t('dyno.clearPin')}</button>}
         {rerun && <span className="warn-text">⚠ {t('dyno.stale')}</span>}
+        {props.error && <span className="warn-text" role="alert">⚠ {props.error}</span>}
       </div>
       {!sweep && !baseline ? (
         <p className="note">{t('dyno.empty')}</p>
@@ -316,10 +319,11 @@ export interface SparkData {
   knockLimit?: number;
 }
 
-export function SparkTab(props: { data: SparkData | null; current: number; progress: JobProgress | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
+export function SparkTab(props: { data: SparkData | null; current: number; progress: JobProgress | null; error: string | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
   const { t } = useTranslation();
   const d = props.data;
-  const done = d && !props.progress;
+  // A sweep that stopped half way has points, but says nothing of the best spark or of the knock limit.
+  const done = d && !props.progress && d.mbt !== undefined;
   const knocks = !!d?.points.some((p) => p.result.knock.occurs);
   const maxAdv = d ? Math.max(...d.points.map((p) => p.advance)) : 50;
   const minAdv = d ? Math.min(0, ...d.points.map((p) => p.advance)) : 0;
@@ -346,6 +350,7 @@ export function SparkTab(props: { data: SparkData | null; current: number; progr
           </>
         )}
         {done && knocks && d!.knockLimit === undefined && <span className="warn-text">⚠ {t('spark.noSafe')}</span>}
+        {props.error && <span className="warn-text" role="alert">⚠ {props.error}</span>}
       </div>
       {props.progress && <LearnProgress {...props.progress} label={t('spark.running', { done: props.progress.done, total: props.progress.total })} />}
       {!d ? (
@@ -529,6 +534,8 @@ export interface LagData {
   points: StepPoint[];
   /** The config it was computed for (rpm included). */
   key: string;
+  /** Why it stopped before its end, if it did. */
+  error?: string;
 }
 
 export function TurboTab(props: { data: LagData | null; busy: boolean; stale: boolean; rpm: number; fromPedal: number; seconds: number; startedAt: number; onRun: () => void; onCancel: () => void }) {
@@ -547,6 +554,7 @@ export function TurboTab(props: { data: LagData | null; busy: boolean; stale: bo
           ? <button onClick={props.onCancel}>■ {t('app.cancel')}</button>
           : <button className={props.data && !props.stale ? '' : 'primary'} onClick={props.onRun}>{t(props.data ? 'lag.rerun' : 'lag.run', { rpm: num(props.rpm, 0) })}</button>}
         {props.stale && <span className="note">{t('app.previousResult')}</span>}
+        {props.data?.error && <span className="warn-text" role="alert">⚠ {props.data.error}</span>}
       </div>
       {/* It stops early once boost settles: the bar runs against the longest it may take. */}
       {props.busy && <LearnProgress done={last?.time ?? 0} total={props.seconds} startedAt={props.startedAt} label={t('lag.running', { time: num(last?.time ?? 0, 1) })} />}
@@ -554,7 +562,7 @@ export function TurboTab(props: { data: LagData | null; busy: boolean; stale: bo
         <p className="note">{t('lag.empty', { rpm: num(props.rpm, 0), pedal: pct(props.fromPedal, 0) })}</p>
       ) : (
         <>
-          {!props.busy && (
+          {!props.busy && !props.data?.error && (
             <p className="lag-summary">
               {reached ? t('lag.t90', { value: num(reached.time, 2) }) : t('lag.never', { value: num(last.time, 1) })}
             </p>

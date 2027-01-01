@@ -255,6 +255,7 @@ export function App() {
     if (lim) setMaxRpm(lim);
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
+  const [sweepError, setSweepError] = useState<string | null>(null);
   const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
@@ -264,6 +265,7 @@ export function App() {
     const key = configKey(cfg);
     const startedAt = performance.now();
     setProgress({ done: 0, total: rpms.length, startedAt });
+    setSweepError(null);
     guided.current.sweep = byGuide;
     const partial: CycleResult[] = [];
     const sounds: SoundPoint[] = [];
@@ -284,7 +286,7 @@ export function App() {
         setSweep(s);
         onDone?.(s);
       },
-      () => { guided.current.sweep = false; setProgress(null); },
+      (message) => { guided.current.sweep = false; setProgress(null); setSweepError(message); },
       quick,
     );
   };
@@ -330,6 +332,7 @@ export function App() {
   const cancelAnalysis = () => { guided.current.analysis = false; sim.analysis.cancel(); setSparkProgress(null); setLagBusy(false); };
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
+  const [sparkError, setSparkError] = useState<string | null>(null);
   const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
     cancelAnalysis();
     guided.current.analysis = byGuide;
@@ -338,6 +341,7 @@ export function App() {
     for (let a = cfg.turbo?.enabled ? -12.5 : 0; a <= 50; a += 2.5) advances.push(a);
     const startedAt = performance.now();
     setSparkProgress({ done: 0, total: advances.length, startedAt });
+    setSparkError(null);
     const pts: SparkData['points'] = [];
     sim.analysis.run({ kind: 'spark', config: cfg, advances }, (m) => {
       if (m.kind === 'progress') {
@@ -348,6 +352,7 @@ export function App() {
         guided.current.analysis = false;
         setSparkProgress(null);
         if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
+        else setSparkError(m.message);
       }
     });
   };
@@ -369,7 +374,7 @@ export function App() {
         setLag({ points: [...pts], key });
       } else {
         setLagBusy(false);
-        if (m.kind === 'lag') setLag({ points: m.points, key });
+        setLag(m.kind === 'lag' ? { points: m.points, key } : { points: [...pts], key, error: m.message });
       }
     });
   };
@@ -765,6 +770,7 @@ export function App() {
                       sweep={sweep}
                       baseline={baseline}
                       progress={progress}
+                      error={sweepError}
                       stale={!!sweep && sweep.configKey !== configKey(config)}
                       rpm={config.operating.rpm}
                       maxRpm={maxRpm}
@@ -780,7 +786,7 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
+                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={sparkError} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
                     <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
