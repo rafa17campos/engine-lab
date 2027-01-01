@@ -29,6 +29,7 @@ import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
 import { DesignPanel, useDesign } from './designPanel';
+import { LoadBoundary, NotLoaded } from './LoadBoundary';
 // The chat (and the Anthropic SDK with it) loads only when opened.
 const ChatPanel = lazy(() => import('./chat/ChatPanel'));
 const WavesTab = lazy(() => import('./waves/wavesTab'));
@@ -573,9 +574,11 @@ export function App() {
       </header>
 
       {chatOpen && (
-        <Suspense fallback={null}>
-          <ChatPanel sim={sim} ui={ui} setUi={setUi} onClose={() => setChatOpen(false)} />
-        </Suspense>
+        <LoadBoundary fallback={<aside className="chat-panel" aria-label={t('chat.title')}><NotLoaded onClose={() => setChatOpen(false)} /></aside>}>
+          <Suspense fallback={null}>
+            <ChatPanel sim={sim} ui={ui} setUi={setUi} onClose={() => setChatOpen(false)} />
+          </Suspense>
+        </LoadBoundary>
       )}
 
       {designOpen && (
@@ -784,7 +787,7 @@ export function App() {
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}
-                  {tab === 'waves' && <Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense>}
+                  {tab === 'waves' && <LoadBoundary fallback={<NotLoaded />}><Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense></LoadBoundary>}
                   {tab === 'emissions' && <EmissionsTab result={r} />}
                 </div>
               </StaleZone>

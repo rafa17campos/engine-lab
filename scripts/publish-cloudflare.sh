@@ -47,12 +47,14 @@ elif [ -n "${CF_CUSTOM_DOMAIN:-}" ] && [ -n "${CF_ZONE_NAME:-}" ]; then
 elif [ -n "${CF_CUSTOM_DOMAIN:-}" ]; then
   routes="\"routes\": [{ \"pattern\": \"${CF_CUSTOM_DOMAIN}\", \"custom_domain\": true }],"
 fi
+# A file that is not there answers 404, not the page: the app has no other address than its own, and
+# an open page that asks for a file of the version before has to find out that it is gone.
 cat > "$tmp/wrangler.jsonc" <<JSON
 {
   "name": "${CF_WORKER_NAME}",
   ${routes}
   "compatibility_date": "2026-12-08",
-  "assets": { "directory": "$PWD/dist", "not_found_handling": "single-page-application" }
+  "assets": { "directory": "$PWD/dist", "not_found_handling": "none" }
 }
 JSON
 # From the temporary folder, so wrangler finds no project to "configure" (it rewrites
