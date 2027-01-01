@@ -101,3 +101,33 @@ describe('a saved diesel with the start of injection that used to be the default
     expect(openSaved(JSON.parse(text(saved(typed), 23)))!.config.ecu!.injection).toEqual(typed);
   });
 });
+
+describe('what a saved engine does not have', () => {
+  const v12 = Object.keys(PRESETS).find((id) => PRESETS[id].cylinders.layout?.kind === 'v' && PRESETS[id].cylinders.count === 12)!;
+  const change = (key: string, value: string): UiState => {
+    const s: UiState = { presetId: v12, config: cloneConfig(PRESETS[v12]), extras: { frictionScale: 1, altitude: 0 } };
+    (PARAMS.find((p) => p.key === key) as SelectDef).set(s, value);
+    return s;
+  };
+
+  it('a V engine turned in line, or left with three cylinders, opens as it was saved', () => {
+    for (const s of [change('layout', 'inline'), change('cylinderCount', '3')]) {
+      expect(s.config.cylinders.layout).toBeUndefined();
+      expect(JSON.stringify(reload(s))).toBe(JSON.stringify(s));
+    }
+  });
+});
+
+it('an engine with damaged ECU maps does not open: no engine runs on them', () => {
+  const damage: ((ecu: EcuConfig) => void)[] = [
+    (x) => { x.injection!.z.pop(); },
+    (x) => { x.injection = { x: [], y: [], z: [] }; },
+    (x) => { x.boost!.z[0] = null as unknown as number; },
+    (x) => { x.revLimit = '5000' as unknown as number; },
+  ];
+  for (const f of damage) {
+    const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+    f(s.config.ecu!);
+    expect(openSaved(JSON.parse(JSON.stringify(s)))).toBeUndefined();
+  }
+});
