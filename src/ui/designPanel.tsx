@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
 import { Assessment, hasProblems, problemsLeft, repair, RepairStep, replay } from '../core/repair';
-import { HP_PER_KW, num, problemName } from './format';
+import { inHorsepower, num, problemName } from './format';
 import { NumField, useFinished } from './numField';
 import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
 import type { useSimulation } from './useSimulation';
@@ -85,7 +85,7 @@ export function DesignPanel({ design, onUse, onClose }: {
         <p className="hint">{t(`design.useHelp.${use}`)}</p>
         <span className="design-power">
           <NumField label={t('design.power')} value={power} min={5} max={1200} step={5} unit="kW" disabled={busy} onChange={setPower} />
-          <span className="hint">({num(power * HP_PER_KW, 0)} {t('units.hp')})</span>
+          <span className="hint">({num(inHorsepower(power * 1000), 0)} {t('units.hp')})</span>
         </span>
         <label>{t('design.cylinders')} <select value={cylinders ?? ''} disabled={busy} onChange={(e) => setCylinders(e.target.value ? +e.target.value : undefined)}>
           <option value="">{t('design.auto')}</option>
@@ -128,7 +128,7 @@ export function DesignPanel({ design, onUse, onClose }: {
         <>
           <p className="design-result">
             {t('design.result', {
-              power: num(run.final.peakPower / 1000, 0), hp: num((run.final.peakPower / 1000) * HP_PER_KW, 0), torque: num(run.final.peakTorque, 0),
+              power: num(run.final.peakPower / 1000, 0), hp: num(inHorsepower(run.final.peakPower), 0), torque: num(run.final.peakTorque, 0),
               litres: num((Math.PI / 4) * finalConfig.cylinders.bore ** 2 * finalConfig.cylinders.stroke * finalConfig.cylinders.count * 1000, 2),
               count: finalConfig.cylinders.count, limit: num(finalConfig.ecu?.revLimit ?? 0, 0), target: num(run.brief.power, 0),
             })}

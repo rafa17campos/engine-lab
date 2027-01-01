@@ -6,7 +6,7 @@ import { twcWindow } from '../core/emissions';
 import { LadderStep } from '../core/ideal';
 import { CycleResult } from '../core/simulator';
 import { Band, LineChart, Series } from './charts/LineChart';
-import { deg, HP_PER_KW, num, pct, tempBoth } from './format';
+import { deg, inHorsepower, num, pct, tempBoth } from './format';
 import { EventsTable, Inspector } from './inspector';
 import { WaveCheck } from './waves/waveCheck';
 import type { PullPosition, SoundPoint } from './sound';
@@ -248,7 +248,7 @@ export function DynoTab(props: {
   const tq = peak((r) => r.torque);
   const pw = peak((r) => r.power);
   const powerUnit = hp ? t('units.hp') : 'kW';
-  const toPower = (w: number) => (hp ? (w / 1000) * HP_PER_KW : w / 1000);
+  const toPower = (w: number) => (hp ? inHorsepower(w) : w / 1000);
   const rerun = sweep && props.stale;
   return (
     <div className="tab-body">

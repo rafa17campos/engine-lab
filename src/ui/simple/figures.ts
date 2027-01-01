@@ -1,5 +1,5 @@
 import type { CycleResult } from '../../core/simulator';
-import { HP_PER_KW, num } from '../format';
+import { inHorsepower, num } from '../format';
 
 /** The three figures of the simple mode, as text, and what each is for the experiments' tables. */
 export interface Figures {
@@ -9,7 +9,7 @@ export interface Figures {
   fuel: string;
 }
 
-export const horsepower = (r: CycleResult) => (r.power / 1000) * HP_PER_KW;
+export const horsepower = (r: CycleResult) => inHorsepower(r.power);
 /** None below zero: an engine that brakes puts nothing to use. */
 export const litresOfTen = (r: CycleResult) => 10 * Math.max(r.brakeEfficiency, 0);
 /** Small engines and light loads need the decimal; in the hundreds it is noise. */
