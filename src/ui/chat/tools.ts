@@ -12,7 +12,7 @@ import { loadCalibration, ShippedCalibration } from '../calibrationCache';
 import { PRESETS } from '../../core/engines/presets';
 import { designed, setParam } from '../edits';
 import { figures } from '../format';
-import { effectiveConfig, PARAMS, UiState } from '../params';
+import { effectiveConfig, type ParamDef, PARAMS, UiState } from '../params';
 
 /**
  * The tools the chat assistant can use on the app: the same things the user can do, the
@@ -51,6 +51,9 @@ const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge
   camExhaust: { unit: 'deg crank, exhaust retard', factor: 1, rows: 'pedal' },
 };
 const grid = (m: Map1D | Map2D): number[][] => ('y' in m ? m.z : [m.z]);
+
+/** The tools that change the loaded engine. */
+export const CHANGES_ENGINE = new Set(['set_parameters', 'set_ecu', 'set_ecu_map', 'apply_calibration', 'apply_fixes', 'use_design']);
 
 export const TOOLS: ToolSpec[] = [
   {
@@ -263,10 +266,16 @@ const findingText = (t: TFunction, f: RangeFinding): string => t(`diag.items.${f
 
 const fail = (message: string) => JSON.stringify({ error: message });
 
+/** The engine a tool works on. What it waits for may come when the user has changed it or loaded another: then it is no longer `loaded`. */
+function engineAt(ctx: ChatContext) {
+  const ui = ctx.ui(), config = effectiveConfig(ui), key = mapKey(config);
+  return { ui, config, loaded: () => ctx.ui().presetId === ui.presetId && mapKey(effectiveConfig(ctx.ui())) === key };
+}
+const REPLACED = 'the user changed the engine, or loaded another, while this ran: look at it again (get_engine) before going on';
+
 /** Runs one tool; the result is JSON text for the model. */
 export async function runTool(name: string, input: Record<string, unknown>, ctx: ChatContext): Promise<string> {
-  const ui = ctx.ui();
-  const config = effectiveConfig(ui);
+  const { ui, config, loaded } = engineAt(ctx);
   switch (name) {
     case 'get_engine': {
       const s = engineSummary(ui.config, ui.presetId);
@@ -284,7 +293,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'set_parameters': {
       const changes = input.changes;
       if (!Array.isArray(changes)) return fail('changes must be a list of {key, value}');
-      const done: unknown[] = [], errors: string[] = [];
+      const done: unknown[] = [], errors: string[] = [], set = new Set<ParamDef>();
       ctx.setUi((s) => {
         const n: UiState = JSON.parse(JSON.stringify(s));
         for (const ch of changes as { key?: unknown; value?: unknown }[]) {
@@ -294,17 +303,17 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
           if (p.kind === 'slider') {
             const v = Number(ch.value);
             if (!Number.isFinite(v)) { errors.push(`${p.key}: not a number`); continue; }
-            const clamped = Math.min(p.max, Math.max(p.min, v));
-            setParam(n, p, clamped);
-            done.push({ key: p.key, value: clamped });
+            setParam(n, p, Math.min(p.max, Math.max(p.min, v)));
           } else {
             const options = p.optionsOf?.(n) ?? p.options;
             const v = String(ch.value);
             if (!options.includes(v)) { errors.push(`${p.key}: one of ${options.join(', ')}`); continue; }
             setParam(n, p, v);
-            done.push({ key: p.key, value: v });
           }
+          set.add(p);
         }
+        // As they end up: one change can move what another set, or not take at all.
+        for (const p of set) done.push({ key: p.key, value: p.kind === 'slider' ? r1(p.get(n), 4) : p.get(n) });
         return n;
       });
       return JSON.stringify({ applied: done, errors });
@@ -314,10 +323,12 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       if (!Number.isFinite(rpm) || rpm < 300 || rpm > 25000) return fail('rpm between 300 and 25000');
       if (!Number.isFinite(throttle) || throttle < 0 || throttle > 1) return fail('throttle between 0 and 1');
       const r = await ctx.point(config, rpm, throttle);
+      if (!loaded()) return fail(REPLACED);
       return JSON.stringify({ rpm, throttle, ...pointSummary(config, r), diagnosis: diagnoseRange(config, [{ rpm, result: r }]).map((f) => ({ id: f.id, severity: f.severity, values: f.values, text: findingText(ctx.t, f) })) });
     }
     case 'diagnose': {
       const [points] = await ctx.evaluate([config]);
+      if (!loaded()) return fail(REPLACED);
       const findings = diagnoseRange(config, points);
       return JSON.stringify({
         geometry: diagnoseGeometry(config).map((d) => ({ id: d.id, severity: d.severity, values: d.values })),
@@ -328,6 +339,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
     case 'find_fixes': {
       const seriousOnly = input.serious_only === true;
       const out = await repair(config, ctx.evaluate, () => {}, 6, undefined, seriousOnly);
+      if (!loaded()) return fail(REPLACED);
       const state = (a: typeof out.final) => ({ problems: [...a.geometry.map((d) => `${d.id} (${d.severity})`), ...a.findings.filter((f) => f.severity !== 'info').map((f) => `${f.id} (${f.severity}) at ${f.rpms.length} speeds`)], peak_power_kw: r1(a.peakPower / 1000), peak_torque_nm: r1(a.peakTorque) });
       return JSON.stringify({
         steps: out.steps.map((s) => ({ remedy: s.remedy, change: ctx.t(`repair.remedy.${s.remedy}.name`, Object.fromEntries(Object.entries(s.values).map(([k, v]) => [k, r1(v, 2)]))), for: s.targets, why: ctx.t(`repair.remedy.${s.remedy}.why`), before: state(s.before), after: state(s.after) })),
@@ -354,10 +366,9 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
           values: grid(m).map((row) => row.map((v) => r1(v * u.factor, 3))),
         };
       }
-      return JSON.stringify({
-        enabled: !!ecu?.enabled, rev_limit_rpm: ecu?.revLimit ?? null, knock_control: ecu?.knockControl ?? null, maps,
-        calibrations: await shippedGoals(config, ui.presetId),
-      });
+      const calibrations = await shippedGoals(config, ui.presetId);
+      if (!loaded()) return fail(REPLACED);
+      return JSON.stringify({ enabled: !!ecu?.enabled, rev_limit_rpm: ecu?.revLimit ?? null, knock_control: ecu?.knockControl ?? null, maps, calibrations });
     }
     case 'set_ecu': {
       let out: EcuConfig | undefined;
@@ -415,6 +426,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const goal = input.goal as CalibrationGoal;
       if (!calibrationGoals(config).includes(goal)) return fail(`goals for this engine: ${calibrationGoals(config).join(', ')}`);
       const c = await findCalibration(config, ui.presetId, goal);
+      if (!loaded()) return fail(REPLACED);
       if (!c) return fail('no precalculated calibration for this engine as it is now (only the presets with their own hardware have them): the user can run the automatic calibration in the ECU tab, which takes minutes');
       ctx.setUi((s) => {
         const n: UiState = JSON.parse(JSON.stringify(s));

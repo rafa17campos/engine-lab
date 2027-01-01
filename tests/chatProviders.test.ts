@@ -10,25 +10,32 @@ import i18n from '../src/ui/i18n';
 
 // The providers answer from here: nothing goes out, and no tool used simulates.
 type Call = { id: string; name: string; input: unknown };
-type Reply = { text?: string; calls?: Call[]; stop?: string } | Error;
+type Reply = {
+  text?: string; calls?: Call[]; stop?: string;
+  /** Whole blocks, as Anthropic's come: instead of the text and the calls. */
+  blocks?: Record<string, any>[];
+  /** The reasoning OpenRouter gives with a reply. */
+  reasoning?: unknown;
+} | Error;
 const sent: { url: string; body: Record<string, any>; beta: string }[] = [];
 
 /** A reply as Anthropic streams it. */
 function streamed(r: Exclude<Reply, Error>): Response {
-  const blocks = [
-    ...(r.text ? [{ start: { type: 'text', text: '' }, delta: { type: 'text_delta', text: r.text } }] : []),
-    ...(r.calls ?? []).map((c) => ({ start: { type: 'tool_use', id: c.id, name: c.name, input: {} }, delta: { type: 'input_json_delta', partial_json: JSON.stringify(c.input) } })),
-  ];
+  const blocks: Record<string, any>[] = r.blocks ?? [...(r.text ? [{ type: 'text', text: r.text }] : []), ...(r.calls ?? []).map((c) => ({ type: 'tool_use', ...c }))];
+  const parts = blocks.map((b) => (b.type === 'text' ? { start: { ...b, text: '' }, deltas: [{ type: 'text_delta', text: b.text }] }
+    : b.type === 'tool_use' ? { start: { ...b, input: {} }, deltas: [{ type: 'input_json_delta', partial_json: JSON.stringify(b.input) }] }
+    : b.type === 'thinking' ? { start: { ...b, thinking: '', signature: '' }, deltas: [{ type: 'thinking_delta', thinking: b.thinking }, { type: 'signature_delta', signature: b.signature }] }
+    : { start: b, deltas: [] }));
   const events: Record<string, unknown>[] = [
     { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } },
-    ...blocks.flatMap((b, index) => [{ type: 'content_block_start', index, content_block: b.start }, { type: 'content_block_delta', index, delta: b.delta }, { type: 'content_block_stop', index }]),
+    ...parts.flatMap((b, index) => [{ type: 'content_block_start', index, content_block: b.start }, ...b.deltas.map((delta) => ({ type: 'content_block_delta', index, delta })), { type: 'content_block_stop', index }]),
     { type: 'message_delta', delta: { stop_reason: r.stop ?? (r.calls ? 'tool_use' : 'end_turn'), stop_sequence: null }, usage: { output_tokens: 1 } },
     { type: 'message_stop' },
   ];
   return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 }
 const completed = (r: Exclude<Reply, Error>) => Response.json({
-  choices: [{ message: { role: 'assistant', content: r.text ?? null, ...(r.calls ? { tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) } }],
+  choices: [{ finish_reason: r.stop ?? (r.calls ? 'tool_calls' : 'stop'), message: { role: 'assistant', content: r.text ?? null, ...(r.reasoning ? { reasoning_details: r.reasoning } : {}), ...(r.calls ? { tool_calls: r.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.input) } })) } : {}) } }],
 });
 function replies(list: Reply[]) {
   sent.length = 0;
@@ -47,14 +54,15 @@ const ctx = (): ChatContext => {
 };
 const quiet: ChatEvents = { onText: () => {}, onTool: () => {} };
 const look: Call = { id: 'a', name: 'get_engine', input: {} };
+const lower: Call = { id: 'd', name: 'set_parameters', input: { changes: [{ key: 'compressionRatio', value: 9 }] } };
 // These two wait for simulations that never come, as when they are cancelled.
 const slow: Call[] = [{ id: 'b', name: 'diagnose', input: {} }, { id: 'c', name: 'diagnose', input: {} }];
 
 /** A provider's turns on one conversation, the way the panel keeps it. */
 const conversations = {
   anthropic: () => {
-    const at: { h: AnthropicHistory } = { h: [] };
-    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatAnthropic('k', 'claude-opus-5-6', at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
+    const at: { h: AnthropicHistory; model: string } = { h: [], model: 'claude-opus-5-6' };
+    return { at, turn: (q: string, ev = quiet, signal = new AbortController().signal) => chatAnthropic('k', at.model, at.h, q, ctx(), 'en', ev, (h) => { at.h = h; }, signal) };
   },
   openrouter: () => {
     const at: { h: OpenRouterHistory } = { h: [] };
@@ -71,7 +79,7 @@ const calls = () => {
   };
 };
 
-describe.each(['anthropic', 'openrouter'] as const)('a conversation with %s', (provider) => {
+describe.each([['anthropic', 'max_tokens', 'refusal'], ['openrouter', 'length', 'content_filter']] as const)('a conversation with %s', (provider, cut, declined) => {
   it('goes on after a failure with what was asked and what the tools did', async () => {
     const { at, turn } = conversations[provider]();
     replies([{ text: 'Let me look.', calls: [look] }, new Error('dropped'), { text: 'Here it is.' }]);
@@ -105,6 +113,99 @@ describe.each(['anthropic', 'openrouter'] as const)('a conversation with %s', (p
     await turn('What happened?');
     expect(calls()).toEqual({ made: ['a', 'b', 'c'], answered: ['a', 'b', 'c'] });
   });
+
+  it('a reply with nothing in it is not kept', async () => {
+    const { turn } = conversations[provider]();
+    for (const nothing of [{}, { text: ' \n' }]) {
+      replies([nothing, { text: 'Yes.' }]);
+      await expect(turn('First')).rejects.toThrow('empty');
+      expect(sent).toHaveLength(1);
+    }
+    await turn('Second');
+    expect(sent.at(-1)!.body.messages.filter((m: { role: string }) => m.role !== 'system')).toEqual([{ role: 'user', content: 'First\n\nFirst\n\nSecond' }]);
+  });
+
+  it('calls of a reply cut off by its length do not run', async () => {
+    const { at, turn } = conversations[provider]();
+    const ran: string[] = [];
+    replies([{ calls: [look], stop: cut }]);
+    await expect(turn('Look', { ...quiet, onTool: (c) => ran.push(c.id) })).rejects.toThrow('max_tokens');
+    expect(ran).toEqual([]);
+    expect(at.h).toHaveLength(1);
+  });
+
+  it('declined after its tools changed the engine, the question goes and what they did stays', async () => {
+    const { at, turn } = conversations[provider]();
+    const before = [...at.h];
+    replies([{ calls: [look] }, { stop: declined }]);
+    await expect(turn('Something declined')).rejects.toThrow('refusal');
+    expect(at.h).toEqual(before);
+    replies([{ calls: [look, lower, { ...lower, id: 'e', input: { changes: 9 } }] }, { stop: declined }, { text: 'Undone.' }]);
+    await expect(turn('Something declined')).rejects.toThrow('refusal');
+    await turn('Undo that');
+    const now = JSON.stringify(sent.at(-1)!.body.messages.filter((m: { role: string }) => m.role !== 'system'));
+    expect(now).not.toContain('Something declined');
+    // What was only looked at, or failed, changed nothing.
+    expect(now.match(/set_parameters|get_engine/g)).toEqual(['set_parameters']);
+    expect(now).toContain('compressionRatio');
+    expect(now).toContain('Undo that');
+  });
+});
+
+describe('when another Claude goes on from where a classifier stopped the first', () => {
+  const fallback = { type: 'fallback', from: { model: 'claude-opus-5-6' }, to: { model: 'claude-opus-4-8' } };
+  const thought = (signature: string) => ({ type: 'thinking', thinking: '', signature });
+  const before = [thought('one'), { type: 'redacted_thinking', data: 'x' }, { type: 'text', text: 'Lowering it.' }, { type: 'tool_use', ...lower }];
+
+  it('the calls of the first do not run nor go back, with its reasoning', async () => {
+    const { turn } = conversations.anthropic();
+    const ran: string[] = [];
+    replies([{ blocks: [...before, fallback, thought('two'), { type: 'text', text: 'I will leave it.' }], stop: 'end_turn' }, { text: 'Yes.' }]);
+    await turn('Lower it', { ...quiet, onTool: (c) => ran.push(c.id) });
+    expect(ran).toEqual([]);
+    await turn('Sure?');
+    expect(sent[1].body.messages[1].content).toEqual([{ type: 'text', text: 'Lowering it.' }, fallback, thought('two'), { type: 'text', text: 'I will leave it.' }].map((b) => expect.objectContaining(b)));
+  });
+
+  it('those of the second do', async () => {
+    const { turn } = conversations.anthropic();
+    const ran = new Set<string>();
+    replies([{ blocks: [...before, fallback, { type: 'tool_use', ...look }], stop: 'tool_use' }, { text: 'Here it is.' }]);
+    await turn('Lower it', { ...quiet, onTool: (c) => ran.add(c.id) });
+    expect([...ran]).toEqual(['a']);
+    expect(calls()).toEqual({ made: ['a'], answered: ['a'] });
+  });
+
+  it('Haiku takes the conversation up', async () => {
+    const { at, turn } = conversations.anthropic();
+    replies([{ blocks: [fallback, { type: 'text', text: 'Hello.' }] }, { text: 'Yes.' }]);
+    await turn('Hi');
+    at.model = 'claude-haiku-5-5';
+    await turn('Go on');
+    expect(JSON.stringify(sent[1].body.messages)).toContain('"fallback"');
+    expect(sent[1].beta).toContain('server-side-fallback-2026-07-01');
+    expect(sent[1].body.fallbacks).toBeUndefined();
+  });
+});
+
+it('what Claude says between its tools is shown, and goes back as it came', async () => {
+  const { turn } = conversations.anthropic();
+  const note = { type: 'thinking', thinking: 'Reading the engine first.', signature: 's' };
+  let shown = '';
+  replies([{ blocks: [note, { type: 'tool_use', ...look }], stop: 'tool_use' }, { text: 'Here it is.' }]);
+  await turn('What is it?', { ...quiet, onText: (d) => { shown += d; } });
+  expect(shown).toBe('Reading the engine first.\n\nHere it is.');
+  expect(sent[1].body.messages[1].content[0]).toEqual(note);
+});
+
+it('the reasoning of a model of OpenRouter goes back as it came', async () => {
+  const { turn } = conversations.openrouter();
+  const reasoning = [{ type: 'reasoning.encrypted', data: 'abc', id: 'r1', format: 'x', index: 0 }];
+  replies([{ calls: [look], reasoning }, { text: 'Here.', reasoning }, { text: 'Yes.' }]);
+  await turn('What is it?');
+  expect(sent[1].body.messages.at(-2).reasoning_details).toEqual(reasoning);
+  await turn('Sure?');
+  expect(sent[2].body.messages.at(-2)).toEqual({ role: 'assistant', content: 'Here.', reasoning_details: reasoning });
 });
 
 it('a question the model declines is left out of the conversation', async () => {
@@ -122,13 +223,15 @@ it('Anthropic reads from its cache what was already sent, and goes on without th
   await turn('Hi');
   const { body, beta } = sent[0];
   expect(body.cache_control).toEqual({ type: 'ephemeral' });
-  expect(body.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
+  expect(body.thinking).toEqual({ type: 'adaptive', display: 'updates', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
   expect(beta.split(',')).toEqual(expect.arrayContaining(['thinking-binding-controls-2026-08-01', 'server-side-fallback-2026-07-01']));
-  // Haiku has no fallback, and asking for it is an error.
+  expect(beta).toContain('thinking-display-updates-2026-08-18');
+  // Haiku has neither a fallback nor those notes, and asking for them is an error.
   replies([{ text: 'Hello.' }]);
   await chatAnthropic('k', 'claude-haiku-5-5', [], 'Hi', ctx(), 'en', quiet, () => {}, new AbortController().signal);
   expect(sent[0].body.fallbacks).toBeUndefined();
-  expect(sent[0].beta).not.toContain('fallback');
+  expect(sent[0].beta).not.toMatch(/fallback|display/);
+  expect(sent[0].body.thinking.display).toBeUndefined();
 });
 
 it('a model chosen before goes on as today’s of its family', () => {
