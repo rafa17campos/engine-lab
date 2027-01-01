@@ -1,3 +1,4 @@
+import { setParam } from '../edits';
 import { originalEngine } from '../originalEngine';
 import { PARAMS, type UiState } from '../params';
 
@@ -22,7 +23,7 @@ export interface Experiment {
 }
 
 const set = (values: Record<string, number | string>) => (s: UiState) => {
-  for (const [key, v] of Object.entries(values)) (PARAMS.find((p) => p.key === key)!.set as (s: UiState, v: number | string) => void)(s, v);
+  for (const [key, v] of Object.entries(values)) setParam(s, PARAMS.find((p) => p.key === key)!, v);
 };
 /** More boost at every speed: the ECU's map is what asks for it. */
 const boost = (times: number) => (s: UiState) => {

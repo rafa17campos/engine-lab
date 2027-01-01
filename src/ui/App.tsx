@@ -7,13 +7,13 @@ import { CycleResult } from '../core/simulator';
 import { AirPathView } from './airPath';
 import { JobProgress } from './progress';
 import { EngineView } from './EngineView';
-import { deg, num, pct, signed } from './format';
+import { deg, HP_PER_KW, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved, type Saved, toSave } from './savedEngine';
 import { forget, readStored, store } from './storage';
-import { changed, designed, nextStep, repaired, withEcu } from './edits';
+import { changed, designed, nextStep, repaired, setParam, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
@@ -57,7 +57,6 @@ const TAB_GROUPS: { id: string; tabs: Tab[] }[] = [
 const TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 /** Pedal step for the turbo response: from part load (no boost asked), for a few seconds. */
 const LAG_FROM_PEDAL = 0.25, LAG_SECONDS = 3;
-const HP_PER_W = 1 / 735.5;
 
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
@@ -388,7 +387,7 @@ export function App() {
   // Experiments start from the original engine so they give the same result every time.
   const withChanges = (changes: [string, number][]) => {
     const n: UiState = JSON.parse(JSON.stringify(original));
-    for (const [k, v] of changes) (param(k).set as (s: UiState, v: number) => void)(n, v);
+    for (const [k, v] of changes) setParam(n, param(k), v);
     setUi(n);
     return n;
   };
@@ -930,7 +929,7 @@ function Headline({ r, prev, invalid, knockEdge }: { r: CycleResult; prev: Cycle
   // Value and unit: the unit small on the same line, so a long one does not wrap the figure.
   const tiles: { id: string; value: string; unit?: string; sub?: string; hint?: string; delta: React.ReactNode }[] = [
     { id: 'torque', value: num(r.torque, 1), unit: 'N·m', delta: <Delta value={d((x) => x.torque)} digits={1} unit="N·m" better="up" /> },
-    { id: 'power', value: num(r.power / 1000, 1), unit: 'kW', sub: t('results.hp', { value: num(r.power * HP_PER_W, 0) }), delta: <Delta value={d((x) => x.power / 1000)} digits={1} unit="kW" better="up" /> },
+    { id: 'power', value: num(r.power / 1000, 1), unit: 'kW', sub: t('results.hp', { value: num((r.power / 1000) * HP_PER_KW, 0) }), delta: <Delta value={d((x) => x.power / 1000)} digits={1} unit="kW" better="up" /> },
     { id: 'brakeEfficiency', value: effOk ? pct(r.brakeEfficiency) : '—', unit: effOk ? '%' : undefined, hint: t('results.efficiencyHint'), delta: <Delta value={effOk ? d((x) => x.brakeEfficiency * 100) : undefined} digits={1} unit={t('units.points')} better="up" /> },
     { id: 'bsfc', value: bsfcOk ? num(r.bsfc, 0) : '—', unit: bsfcOk ? 'g/kWh' : undefined, hint: t('results.bsfcHint'), delta: <Delta value={r.bsfc > 0 && prev && prev.bsfc > 0 ? d((x) => x.bsfc) : undefined} digits={0} unit="g/kWh" better="down" /> },
   ];

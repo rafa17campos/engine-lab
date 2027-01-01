@@ -17,6 +17,9 @@ export function num(v: number, digits = 0): string {
   return /^-0([.,]0*)?$/.test(out) ? out.slice(1) : out.replace('-', '−');
 }
 
+/** Metric horsepower (CV, PS) in a kilowatt. */
+export const HP_PER_KW = 1 / 0.7355;
+
 /** Signed number for changes, e.g. "+3,1" or "−0,4". */
 export const signed = (v: number, digits = 0) => (v > 0 ? '+' : '') + num(v, digits);
 

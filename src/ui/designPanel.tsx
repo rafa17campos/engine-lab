@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
 import { Assessment, hasProblems, problemsLeft, repair, RepairStep, replay } from '../core/repair';
-import { num, problemName } from './format';
+import { HP_PER_KW, num, problemName } from './format';
 import { finishTyping, NumField } from './numField';
 import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
-import { HP_PER_KW } from './tabs';
 import type { useSimulation } from './useSimulation';
 
 /** Power a first-time user would ask for, by use, kW. */

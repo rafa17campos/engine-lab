@@ -6,7 +6,7 @@ import { twcWindow } from '../core/emissions';
 import { LadderStep } from '../core/ideal';
 import { CycleResult } from '../core/simulator';
 import { Band, LineChart, Series } from './charts/LineChart';
-import { deg, num, pct, tempBoth } from './format';
+import { deg, HP_PER_KW, num, pct, tempBoth } from './format';
 import { EventsTable, Inspector } from './inspector';
 import { WaveCheck } from './waves/waveCheck';
 import type { PullPosition, SoundPoint } from './sound';
@@ -17,7 +17,6 @@ const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)', C4
 const ANGLE_TICKS = [-180, -90, 0, 90, 180, 270, 360, 450, 540];
 const DEAD_CENTRES = [0, 180, 360];
 const fmtAngle = (v: number) => deg(v);
-export const HP_PER_KW = 1 / 0.7355;
 
 /* ---------------------------------------------------------------- Cycle */
 
