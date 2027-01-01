@@ -14,6 +14,13 @@ export interface ChatEvents {
   onTool: (call: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => void;
 }
 
+/**
+ * The conversation, each time it reaches a point it can go on from: the question asked, every tool call
+ * of a step answered, the reply finished. A turn that fails or is stopped leaves it at the last of them,
+ * so the next one knows what was asked and what the tools already changed.
+ */
+export type OnHistory<H> = (history: H) => void;
+
 export const ANTHROPIC_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 
 /** Turns without a final answer before giving up (each one is a model call). */
@@ -32,8 +39,19 @@ export function systemPrompt(language: string): string {
   ].join('\n');
 }
 
+/** The conversation with a question more: in the message of the one before, if that one got no reply. */
+function ask<M extends { role: string; content?: unknown }>(history: M[], question: string): (M | { role: 'user'; content: string })[] {
+  const last = history.at(-1);
+  return last?.role === 'user' && typeof last.content === 'string'
+    ? [...history.slice(0, -1), { role: 'user', content: `${last.content}\n\n${question}` }]
+    : [...history, { role: 'user', content: question }];
+}
+
 /** Tool input checks the model's arguments; the tools also check their own. */
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/** What the calls that a stop leaves undone are answered with: a call without an answer is refused on the next turn. */
+const STOPPED = JSON.stringify({ error: 'stopped by the user before it finished' });
 
 /** A tool run that a stop interrupts (its simulations are cancelled and never answer). */
 function toolRun(name: string, input: Record<string, unknown>, ctx: ChatContext, signal: AbortSignal): Promise<string> {
@@ -44,19 +62,35 @@ function toolRun(name: string, input: Record<string, unknown>, ctx: ChatContext,
   });
 }
 
+/** One tool call answered, whatever happens to it, and shown. */
+async function answer(call: { id: string; name: string; input: unknown }, ctx: ChatContext, ev: ChatEvents, signal: AbortSignal): Promise<{ result: string; error: boolean }> {
+  ev.onTool(call);
+  let result: string, error: boolean;
+  try {
+    result = isObject(call.input) ? await toolRun(call.name, call.input, ctx, signal) : JSON.stringify({ error: 'the input must be a JSON object' });
+    error = result.startsWith('{"error"');
+  } catch (e) {
+    result = signal.aborted ? STOPPED : JSON.stringify({ error: String((e as Error).message ?? e) });
+    error = true;
+  }
+  ev.onTool({ ...call, result, error });
+  return { result, error };
+}
+
 // ---- Anthropic --------------------------------------------------------------------------
 
 export type AnthropicHistory = Anthropic.Beta.BetaMessageParam[];
 
 export async function chatAnthropic(
-  key: string, model: string, history: AnthropicHistory, ctx: ChatContext, language: string, ev: ChatEvents, signal: AbortSignal,
-): Promise<AnthropicHistory> {
+  key: string, model: string, history: AnthropicHistory, question: string, ctx: ChatContext, language: string, ev: ChatEvents, onHistory: OnHistory<AnthropicHistory>, signal: AbortSignal,
+): Promise<void> {
   // The key is the user's own and stays in their browser: calling from the page is the point.
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   const tools: Anthropic.Beta.BetaTool[] = TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }));
   // Haiku has no server-side fallback when a safety classifier declines.
   const fallback = model.startsWith('claude-haiku') ? {} : { fallbacks: 'default' as const, betas: ['server-side-fallback-2026-07-01'] as Anthropic.Beta.AnthropicBeta[] };
-  const messages = [...history];
+  const messages: AnthropicHistory = ask(history, question);
+  onHistory([...messages]);
   let retries = 0;
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const stream = client.beta.messages.stream({
@@ -79,29 +113,22 @@ export async function chatAnthropic(
       if (err instanceof Anthropic.APIError || signal.aborted || retries++ >= 2) throw err;
       continue;
     }
-    if (message.stop_reason === 'refusal') throw new Error('refusal');
+    // The question goes too: with it in the conversation, every one after would be refused as well.
+    if (message.stop_reason === 'refusal') { onHistory(history); throw new Error('refusal'); }
     if (message.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: message.content }); continue; }
     const uses = message.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
     messages.push({ role: 'assistant', content: message.content });
-    if (!uses.length) return messages;
+    if (!uses.length) { onHistory(messages); return; }
     // A tool input cut off by the length limit can parse as a valid, truncated object.
     if (message.stop_reason === 'max_tokens') throw new Error('max_tokens');
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
     for (const u of uses) {
-      ev.onTool({ id: u.id, name: u.name, input: u.input });
-      let result: string, error = false;
-      try {
-        result = isObject(u.input) ? await toolRun(u.name, u.input, ctx, signal) : JSON.stringify({ error: 'input must be an object' });
-        error = result.startsWith('{"error"');
-      } catch (e) {
-        if (signal.aborted) throw e;
-        result = JSON.stringify({ error: String((e as Error).message ?? e) });
-        error = true;
-      }
-      ev.onTool({ id: u.id, name: u.name, input: u.input, result, error });
+      const { result, error } = await answer({ id: u.id, name: u.name, input: u.input }, ctx, ev, signal);
       results.push({ type: 'tool_result', tool_use_id: u.id, content: result, ...(error ? { is_error: true } : {}) });
     }
     messages.push({ role: 'user', content: results });
+    onHistory([...messages]);
+    signal.throwIfAborted();
   }
   throw new Error('too many steps');
 }
@@ -125,9 +152,10 @@ export async function openRouterModels(): Promise<string[]> {
 }
 
 export async function chatOpenRouter(
-  key: string, model: string, history: OpenRouterHistory, ctx: ChatContext, language: string, ev: ChatEvents, signal: AbortSignal,
-): Promise<OpenRouterHistory> {
-  const messages = [...history];
+  key: string, model: string, history: OpenRouterHistory, question: string, ctx: ChatContext, language: string, ev: ChatEvents, onHistory: OnHistory<OpenRouterHistory>, signal: AbortSignal,
+): Promise<void> {
+  const messages: OpenRouterHistory = ask(history, question);
+  onHistory([...messages]);
   const tools = TOOLS.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
   for (let turn = 0; turn < MAX_TURNS; turn++) {
     const res = await fetch(`${OPENROUTER}/chat/completions`, {
@@ -146,22 +174,15 @@ export async function chatOpenRouter(
     const msg = choice.message;
     if (msg.content) ev.onText(msg.content);
     messages.push({ role: 'assistant', content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) });
-    if (!msg.tool_calls?.length) return messages;
+    if (!msg.tool_calls?.length) { onHistory(messages); return; }
     for (const call of msg.tool_calls) {
-      let input: unknown, result: string, error = false;
+      let input: unknown;
       try { input = JSON.parse(call.function.arguments || '{}'); } catch { input = undefined; }
-      ev.onTool({ id: call.id, name: call.function.name, input });
-      try {
-        result = isObject(input) ? await toolRun(call.function.name, input, ctx, signal) : JSON.stringify({ error: 'arguments must be a JSON object' });
-        error = result.startsWith('{"error"');
-      } catch (e) {
-        if (signal.aborted) throw e;
-        result = JSON.stringify({ error: String((e as Error).message ?? e) });
-        error = true;
-      }
-      ev.onTool({ id: call.id, name: call.function.name, input, result, error });
+      const { result } = await answer({ id: call.id, name: call.function.name, input }, ctx, ev, signal);
       messages.push({ role: 'tool', tool_call_id: call.id, content: result });
     }
+    onHistory([...messages]);
+    signal.throwIfAborted();
   }
   throw new Error('too many steps');
 }

@@ -107,17 +107,20 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     if (!text.trim() || busy || !key || !model) return;
     // A conversation belongs to one provider (each keeps its own format): a switch starts afresh.
     if (history.current.provider !== provider) history.current = { provider, anthropic: [], openrouter: [] };
+    // The conversation this turn belongs to: another may be open by the time it ends.
+    const at = history.current;
+    const show = (f: (xs: Item[]) => Item[]) => { if (history.current === at) setItems(f); };
     setInput('');
     setItems((xs) => [...xs, { kind: 'user', text }, { kind: 'assistant', text: '' }]);
     setBusy(true);
     const ac = new AbortController();
     abort.current = ac;
     const ev = {
-      onText: (d: string) => setItems((xs) => {
+      onText: (d: string) => show((xs) => {
         const last = xs[xs.length - 1];
         return last?.kind === 'assistant' ? [...xs.slice(0, -1), { ...last, text: last.text + d }] : [...xs, { kind: 'assistant', text: d }];
       }),
-      onTool: (c: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => setItems((xs) => {
+      onTool: (c: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => show((xs) => {
         const i = xs.findIndex((x) => x.kind === 'tool' && x.id === c.id);
         // The reply goes on below the tool, in a new paragraph.
         if (i < 0) return [...xs.filter((x, k) => !(k === xs.length - 1 && x.kind === 'assistant' && !x.text)), { kind: 'tool', ...c }, { kind: 'assistant', text: '' }];
@@ -126,16 +129,13 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     };
     const lang = i18n.language;
     try {
-      if (provider === 'anthropic') {
-        history.current.anthropic = await chatAnthropic(key, model, [...history.current.anthropic, { role: 'user', content: text }], ctx, lang, ev, ac.signal);
-      } else {
-        history.current.openrouter = await chatOpenRouter(key, model, [...history.current.openrouter, { role: 'user', content: text }], ctx, lang, ev, ac.signal);
-      }
+      if (provider === 'anthropic') await chatAnthropic(key, model, at.anthropic, text, ctx, lang, ev, (h) => { at.anthropic = h; }, ac.signal);
+      else await chatOpenRouter(key, model, at.openrouter, text, ctx, lang, ev, (h) => { at.openrouter = h; }, ac.signal);
     } catch (e) {
-      if (!ac.signal.aborted) setItems((xs) => [...xs, { kind: 'error', text: errorText(e) }]);
+      if (!ac.signal.aborted) show((xs) => [...xs, { kind: 'error', text: errorText(e) }]);
     } finally {
-      setItems((xs) => xs.filter((x) => !(x.kind === 'assistant' && !x.text)));
-      persist();
+      show((xs) => xs.filter((x) => !(x.kind === 'assistant' && !x.text)));
+      if (history.current === at) persist();
       setBusy(false);
       abort.current = null;
     }
