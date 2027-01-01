@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { diagnoseGeometry } from '../src/core/diagnostics';
 import { changed, nextStep } from '../src/ui/edits';
 import { originalEngine } from '../src/ui/originalEngine';
 import { PRESETS } from '../src/core/engines/presets';
@@ -51,5 +52,69 @@ describe('a setting put back as the preset has it', () => {
     const s = changed(changed(changed(original, param('bore'), 90), param('cylinderCount'), '6'), param('cylinderCount'), '4');
     expect(param('bore').get(s)).toBe(90);
     expect(s.config.cylinders.firingOrder).toEqual(original.config.cylinders.firingOrder);
+  });
+
+  // Each: what is changed first, a control moved away and back, and what must be as before it was moved.
+  const there = (id: string, first: [string, string | number][], key: string, ...values: (string | number)[]) => {
+    const before = first.reduce((s, [k, v]) => changed(s, param(k), v), originalEngine(id));
+    return { before, after: values.reduce((s, v) => changed(s, param(key), v), before) };
+  };
+  it.each([
+    ['cosworth_ca2006', [['layout', 'inline']], 'cylinderCount', '6', '8'],
+    ['cosworth_ca2006', [['layout', 'inline']], 'cylinderCount', '3', '8'],
+    ['cosworth_ca2006', [['bankAngle', 120]], 'cylinderCount', '6', '8'],
+    ['cosworth_ca2006', [['bankAngle', 120]], 'cylinderCount', '3', '5', '8'],
+    ['cosworth_ca2006', [['bankAngle', 120]], 'layout', 'boxer', 'inline', 'v'],
+    ['cosworth_tj2005', [['bankAngle', 72]], 'cylinderCount', '8', '10'],
+    ['honda_ra121e', [['bankAngle', 75]], 'cylinderCount', '6', '12'],
+    ['mazda_skyactiv_20', [['intakeDiameter', 30]], 'valveLayout', '2', '4'],
+    ['mazda_skyactiv_20', [['wallConductance', 5]], 'wallMode', 'fixed', 'balance'],
+  ] as [string, [string, string | number][], string, ...(string | number)[]][])('%s with %j comes back from %s as the user had it', (id, first, key, ...values) => {
+    const { before, after } = there(id, first, key, ...values);
+    expect(text(before)).not.toBe(text(originalEngine(id)));
+    expect(text(after)).toBe(text(before));
+  });
+
+  it('so does the trim of a compressor', () => {
+    expect(param('compressorTrim').get(there('vw_14tsi', [['compressorTrim', 50]], 'compressorType', 'wide', 'highFlow').after)).toBe(50);
+  });
+
+  it('valves for another bore are not the preset’s, which do not fit', () => {
+    const { after } = there('mazda_skyactiv_20', [['bore', 70]], 'valveLayout', '2', '4');
+    expect(param('valveLayout').get(after)).toBe('4');
+    expect(diagnoseGeometry(after.config).map((d) => d.id)).not.toContain('valvesDontFit');
+  });
+
+  it('what is changed while away stays', () => {
+    const away = changed(originalEngine('cosworth_ca2006'), param('cylinderCount'), '6');
+    expect(param('bankAngle').get(changed(changed(away, param('bankAngle'), 60), param('cylinderCount'), '8'))).toBe(60);
+    const two = changed(originalEngine('mazda_skyactiv_20'), param('valveLayout'), '2');
+    const own = changed(changed(two, param('intakeLift'), 7), param('valveLayout'), '4');
+    expect(own.config.intakeValve.diameter).not.toBe(originalEngine('mazda_skyactiv_20').config.intakeValve.diameter);
+  });
+
+  it('a turbo tried and taken off leaves nothing behind, in whatever order', () => {
+    const original = originalEngine('mazda_skyactiv_20');
+    for (const steps of [
+      [['bore', 90], ['turbo', 'yes'], ['turbo', 'no'], ['bore', 86]],
+      [['turbo', 'yes'], ['bore', 90], ['turbo', 'no'], ['bore', 86]],
+      [['turbo', 'yes'], ['cylinderCount', '6'], ['turbo', 'no'], ['cylinderCount', '4']],
+    ] as [string, string | number][][]) {
+      // The bore of the preset is the one its control shows.
+      const end = steps.reduce((s, [k, v]) => changed(s, param(k), k === 'bore' && v === 86 ? param('bore').get(original) : v), original);
+      expect(text(end), JSON.stringify(steps)).toBe(text(original));
+    }
+  });
+
+  it('a turbo set to one’s own stays when something else is put back', () => {
+    const s = [['turbo', 'yes'], ['compressorDiameter', 55], ['turbo', 'no'], ['bore', 90], ['bore', 86]].reduce((x, [k, v]) => changed(x, param(k as string), v), originalEngine('mazda_skyactiv_20'));
+    expect(param('compressorDiameter').get(s)).toBe(55);
+  });
+
+  it('what has no control, in an engine from a file, stays too', () => {
+    const s = originalEngine('mazda_skyactiv_20');
+    s.config.cylinders.firingOrder = [1, 2, 4, 3];
+    const moved = changed(changed(s, param('altitude'), 1000), param('altitude'), 0);
+    expect(moved.config.cylinders.firingOrder).toEqual([1, 2, 4, 3]);
   });
 });

@@ -55,7 +55,7 @@ function isOtherFuel(o: OtherFuel | undefined): o is OtherFuel {
 
 /** An engine as it is saved, in the browser or in a file, with the version of the model it was saved with. */
 export type Saved<T extends UiState = UiState> = T & { /** MAP_PHYSICS then; missing in what was saved before it was kept (up to 21). */ physics?: number };
-export const toSave = <T extends UiState>(ui: T): Saved<T> => ({ ...ui, physics: MAP_PHYSICS });
+export const toSave = <T extends UiState>({ aside: _, ...ui }: T): Saved<Omit<T, 'aside'> & UiState> => ({ ...ui, physics: MAP_PHYSICS });
 
 /** The first version with a diesel's default EGR falling with speed. */
 const EGR_BY_SPEED = 22;

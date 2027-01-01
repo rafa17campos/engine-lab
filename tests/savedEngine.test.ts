@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { EcuConfig, Map2D } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
+import { changed } from '../src/ui/edits';
+import { originalEngine } from '../src/ui/originalEngine';
 import { PARAMS, SelectDef, UiState } from '../src/ui/params';
 import { openSaved, toSave } from '../src/ui/savedEngine';
 import { EMPTY, parseSimple, written } from '../src/ui/simple/simpleState';
@@ -130,4 +132,10 @@ it('an engine with damaged ECU maps does not open: no engine runs on them', () =
     f(s.config.ecu!);
     expect(openSaved(JSON.parse(JSON.stringify(s)))).toBeUndefined();
   }
+});
+
+it('what the options of an edit left aside is not saved', () => {
+  const s = changed(originalEngine('mazda_skyactiv_20'), PARAMS.find((p) => p.key === 'cylinderCount')!, '6');
+  expect(s.aside).toBeDefined();
+  expect(toSave(s)).not.toHaveProperty('aside');
 });
