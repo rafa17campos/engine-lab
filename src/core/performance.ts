@@ -68,9 +68,13 @@ export function performanceSheet(e: EngineConfig, map: EngineMap, v: Vehicle): P
   const dt = PERFORMANCE.dt;
   const grip = (v.traction ?? PERFORMANCE.traction) * v.mass * g;
 
-  /** Full pedal from a speed in a gear until `stop` says so; changes up unless told not to. */
+  /**
+   * Full pedal from a speed in a gear until `stop` says so; changes up unless told not to. From a
+   * standstill the clutch slips until the wheels catch up with the engine; on the move it is locked,
+   * and the engine turns at the speed the gear gives, however low.
+   */
   const run = (u0: number, gear0: number, spool0: number, stop: (t: number, u: number, x: number) => boolean, changeUp: boolean) => {
-    let t = 0, u = u0, x = 0, k = gear0, spool = spool0, gap = 0;
+    let t = 0, u = u0, x = 0, k = gear0, spool = spool0, gap = 0, locked = u0 > 0;
     while (t < PERFORMANCE.maxTime) {
       if (stop(t, u, x)) return { t, u };
       let force = 0;
@@ -83,7 +87,8 @@ export function performanceSheet(e: EngineConfig, map: EngineMap, v: Vehicle): P
       } else {
         if (changeUp && k < G.length - 1 && rpmAt(u, k) >= shiftRpm[k]) { k++; gap = PERFORMANCE.shiftTime; continue; }
         const wheel = rpmAt(u, k);
-        const slipping = wheel < launchRpm;
+        const slipping = !locked && wheel < launchRpm;
+        locked = !slipping;
         const n = slipping ? launchRpm : wheel;
         const lag = immediatePedal(map, n);
         const p = Math.min(1, Math.max(lag.pedal, spool));

@@ -895,7 +895,8 @@ learned map instead (`src/core/engineMap.ts`,
 - **Performance** (`performance.ts`), in milliseconds from the map: 0–100 km/h, the standing
   400 m, 80–120 km/h in each of the top three gears (from a steady 80, the turbo at the
   cruising pedal), top speed and the steepest climb each gear holds. Full pedal with the
-  map's turbo lag, launch with the clutch slipping at the speed of most torque, changes up
+  map's turbo lag, launch with the clutch slipping at the speed of most torque (once it grips it
+  stays locked: in 80–120 the engine pulls with the torque of its own speed), changes up
   at the best points with 0.3 s of no drive, and the tyres passing at most a share of the
   weight (0.6 for a car, 0.9 for a motorcycle: wheelspin and wheelie). The vehicles are
   generic (compact, city car, diesel saloon, motorcycle, two Formula 1 cars with tyre grip
