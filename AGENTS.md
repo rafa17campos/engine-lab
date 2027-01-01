@@ -17,9 +17,9 @@ npm run build:wasm   # Rust -> src/core/wasm (rustup target add wasm32-unknown-u
 npm run build        # build:wasm + tsc + vite build
 ```
 
-A few tests run the full model for many cycles. On a busy machine they can exceed the
-60 s vitest timeout (`tests/drive.test.ts` gearboxes, `tests/turbo.test.ts` diesel at
-idle). If one of them times out, run that file on its own before you treat it as a
+A few tests run the full model for many cycles. On a busy machine they can take over a
+minute (`tests/drive.test.ts` gearboxes, `tests/turbo.test.ts` diesel at idle); the limit,
+in `vite.config.ts`, is four. If one of them times out, run that file on its own before you treat it as a
 failure.
 
 ## Where things live
