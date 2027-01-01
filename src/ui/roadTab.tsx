@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { defaultVehicle, Vehicle } from '../core/drive';
@@ -244,7 +244,6 @@ export function RoadTab({ road, config }: { road: ReturnType<typeof useRoad>; co
   const setClimb = (p: Partial<RouteSpec['climb']>) => setRoute({ ...route, climb: { ...route.climb, ...p } });
   const setCruise = (p: Partial<RouteSpec['cruise']>) => setRoute({ ...route, cruise: { ...route.cruise, ...p } });
   const setCircuit = (p: Partial<RouteSpec['circuit']>) => setRoute({ ...route, circuit: { ...route.circuit, ...p } });
-  const [hoverX, setHoverX] = useState<number | null>(null);
   const listen = useListen(road, config, result?.results[strategy]);
   const diesel = !!FUELS[config.fuel.id].compressionIgnition;
   const density = FUELS[config.fuel.id].liquidDensity ?? 745;
@@ -262,21 +261,11 @@ export function RoadTab({ road, config }: { road: ReturnType<typeof useRoad>; co
   const onCircuit = result?.route.id === 'circuit';
   const byDistance = result?.route.id === 'climb' || result?.route.id === 'cruise' || onCircuit;
   const phaseName = (name: string) => (name.startsWith('lap:') ? t('road.circuit.lapN', { n: name.slice(4) }) : t(`road.phases.${name}`));
-  const s = r?.samples ?? [];
-  const xs = useMemo(() => s.map((p) => (byDistance ? p.x / 1000 : p.t)), [r]); // eslint-disable-line react-hooks/exhaustive-deps
-  const line = (id: string, label: string, color: string, f: (p: RoadSample) => number, dashed = false): Series => ({ id, label, color, x: xs, y: s.map(f), dashed });
-  const common = {
-    xLabel: t(byDistance ? 'road.distance' : 'road.time'),
-    xDomain: [0, xs.length ? xs[xs.length - 1] : 1] as [number, number],
-    syncX: hoverX,
-    onHoverX: setHoverX,
-    hideXLabel: true,
-    height: 150,
-    // Click a chart to hear the drive from there.
-    markerIndex: listen.marker,
-    onPick: status === 'ready' ? (i: number) => listen.play(s[i]?.t ?? 0) : undefined,
-    pickHint: t('road.listen.pick'),
-  };
+  const samples = r?.samples;
+  // Click a chart to hear the drive from there. The same function from render to render, for the charts.
+  const playFrom = useRef(listen.play);
+  playFrom.current = listen.play;
+  const pick = useCallback((i: number) => playFrom.current(samples?.[i]?.t ?? 0), [samples]);
 
   return (
     <div className="tab-body road-tab">
@@ -406,21 +395,46 @@ export function RoadTab({ road, config }: { road: ReturnType<typeof useRoad>; co
             <span className="hint">{status === 'ready' ? t('road.listen.help') : t('road.listen.needMap')}</span>
             {listen.error && <span className="warn-text">⚠ {listen.error}</span>}
           </div>
-          <div className="stack">
-            <LineChart {...common} title={t('road.speedTitle')} unit="km/h" series={[line('v', t('road.actual'), C1, (p) => p.v * 3.6), ...(onCircuit ? [] : [line('target', t('road.target'), C2, (p) => p.target * 3.6, true)])]} />
-            {byDistance && !onCircuit && <LineChart {...common} title={t('road.altitudeTitle')} unit="m" series={[line('alt', t('road.altitude'), C1, (p) => p.altitude)]} />}
-            <LineChart {...common} title={t('road.rpmTitle')} unit="rpm" series={[line('rpm', 'rpm', C1, (p) => p.rpm)]} />
-            <LineChart {...common} title={t('road.gearTitle')} series={[line('gear', t('road.gear'), C1, (p) => p.gear)]} height={110} />
-            <LineChart {...common} title={t('road.fuelTitle')} unit="l/h" series={[line('fuel', t('road.fuelRate'), C1, (p) => (p.fuelRate * 3600) / density)]} />
-            <LineChart {...common} hideXLabel={false} title={t('road.pedalTitle')} unit="%" yDomain={[0, 100]} series={[line('pedal', t('road.pedal'), C1, (p) => p.pedal * 100)]} />
-          </div>
+          <RoadCharts samples={r.samples} byDistance={byDistance} onCircuit={onCircuit} density={density} marker={listen.marker} onPick={status === 'ready' ? pick : undefined} />
 
-          {map && <OperatingMap map={map} samples={s} density={density} />}
+          {map && <OperatingMap map={map} samples={r.samples} density={density} />}
         </>
       )}
     </div>
   );
 }
+
+/**
+ * The drive along the route. Drawn again only when something in it changes: the app renders on every
+ * frame of its animation, and these are thousands of points.
+ */
+const RoadCharts = memo(function RoadCharts({ samples: s, byDistance, onCircuit, density, marker, onPick }: { samples: RoadSample[]; byDistance: boolean; onCircuit: boolean; density: number; marker?: number; onPick?: (i: number) => void }) {
+  const { t } = useTranslation();
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const xs = useMemo(() => s.map((p) => (byDistance ? p.x / 1000 : p.t)), [s, byDistance]);
+  const line = (id: string, label: string, color: string, f: (p: RoadSample) => number, dashed = false): Series => ({ id, label, color, x: xs, y: s.map(f), dashed });
+  const common = {
+    xLabel: t(byDistance ? 'road.distance' : 'road.time'),
+    xDomain: [0, xs.length ? xs[xs.length - 1] : 1] as [number, number],
+    syncX: hoverX,
+    onHoverX: setHoverX,
+    hideXLabel: true,
+    height: 150,
+    markerIndex: marker,
+    onPick,
+    pickHint: t('road.listen.pick'),
+  };
+  return (
+    <div className="stack">
+      <LineChart {...common} title={t('road.speedTitle')} unit="km/h" series={[line('v', t('road.actual'), C1, (p) => p.v * 3.6), ...(onCircuit ? [] : [line('target', t('road.target'), C2, (p) => p.target * 3.6, true)])]} />
+      {byDistance && !onCircuit && <LineChart {...common} title={t('road.altitudeTitle')} unit="m" series={[line('alt', t('road.altitude'), C1, (p) => p.altitude)]} />}
+      <LineChart {...common} title={t('road.rpmTitle')} unit="rpm" series={[line('rpm', 'rpm', C1, (p) => p.rpm)]} />
+      <LineChart {...common} title={t('road.gearTitle')} series={[line('gear', t('road.gear'), C1, (p) => p.gear)]} height={110} />
+      <LineChart {...common} title={t('road.fuelTitle')} unit="l/h" series={[line('fuel', t('road.fuelRate'), C1, (p) => (p.fuelRate * 3600) / density)]} />
+      <LineChart {...common} hideXLabel={false} title={t('road.pedalTitle')} unit="%" yDomain={[0, 100]} series={[line('pedal', t('road.pedal'), C1, (p) => p.pedal * 100)]} />
+    </div>
+  );
+});
 
 /** Performance figures from the learned map, for the car as set above. */
 function Performance({ perf }: { perf: PerformanceSheet }) {
@@ -491,7 +505,7 @@ const W = 720, H = 360, M = { l: 54, r: 14, t: 12, b: 40 };
  * map) with the points where it ran during the route: the picture of why a gear or a
  * driving style uses more or less fuel.
  */
-function OperatingMap({ map, samples, density }: { map: EngineMap; samples: RoadSample[]; density: number }) {
+const OperatingMap = memo(function OperatingMap({ map, samples, density }: { map: EngineMap; samples: RoadSample[]; density: number }) {
   const { t } = useTranslation();
   const tMax = Math.max(...map.points.map((row) => row[row.length - 1].torque)) * 1.05;
   const rpmLo = map.rpms[0], rpmHi = map.rpms[map.rpms.length - 1];
@@ -548,4 +562,4 @@ function OperatingMap({ map, samples, density }: { map: EngineMap; samples: Road
       <div className="hint">{t('road.mapHelp', { lo: num(lo, 0), hi: num(cap, 0), density: num(density, 0) })}</div>
     </figure>
   );
-}
+});
