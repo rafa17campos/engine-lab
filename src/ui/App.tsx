@@ -190,7 +190,7 @@ export function App() {
   const out = sim.output;
   const r = out?.result;
   const [pinned, setPinned] = useState<UiState | null>(null);
-  useEffect(() => setPinned(null), [ui.presetId, placed]);
+  useEffect(() => setPinned(null), [ui.presetId]);
   const reference = pinned ?? original;
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
   const sameAsReference = useMemo(() => JSON.stringify(referenceNow) === JSON.stringify(config), [referenceNow, config]);
@@ -331,7 +331,7 @@ export function App() {
   const calibration = useCalibration(sim);
   const drive = useDrive(sim, ui.presetId, placed, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
-  const road = useRoad(sim, ui.presetId, placed, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
+  const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
   // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
   const showsLearning = tab === 'road' || (tab === 'drive' && driveView(drive, road.status) === 'live');
   const told = useTold(road, simple.on ? (resting ? 'driving' : 'engine') : showsLearning ? 'complete' : null);

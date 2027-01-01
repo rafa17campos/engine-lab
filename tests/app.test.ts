@@ -164,6 +164,7 @@ describe('another engine in the place of the one loaded', () => {
     await before(app);
     await app.tab('road');
     await app.typeIn(app.field('Mass'), '1234');
+    await app.key(app.field('Mass'), 'Enter');
     await app.tab('drive');
     await app.typeIn(app.field('Mass'), '4321');
     await app.click(app.button('Compute the test'));
@@ -172,18 +173,19 @@ describe('another engine in the place of the one loaded', () => {
     return { app, job };
   };
 
-  it.each(Object.keys(WAYS))('%s: its drive test stops, and the vehicles are the ones of the new engine', async (way) => {
+  it.each(Object.keys(WAYS))('%s: its drive test stops, and the vehicles stay while the preset does', async (way) => {
     const { app, job } = await start();
     await WAYS[way](app);
     expect(job.cancelled).toBe(true);
+    const stays = app.engine().presetId === PETROL;
     await app.tab('drive');
-    expect(app.field('Mass').value).not.toBe('4321');
+    expect(app.field('Mass').value === '4321').toBe(stays);
     app.button('Compute the test');
     await app.tab('road');
-    expect(app.field('Mass').value).not.toBe('1234');
+    expect(app.field('Mass').value === '1234').toBe(stays);
   });
 
-  it('one of the visitor\'s own, from its card: the same', async () => {
+  it('one of the visitor\'s own, from its card: the drive test stops too', async () => {
     const { app, job } = await start(async (app) => {
       await bore(app);
       await app.click(app.button(/Simple mode/));
@@ -195,18 +197,18 @@ describe('another engine in the place of the one loaded', () => {
     await app.click(app.button(/Complete mode/));
     expect(app.engine().config.cylinders.bore).toBeCloseTo(PRESETS[PETROL].cylinders.bore * 1.02, 9);
     expect(job.cancelled).toBe(true);
-    await app.tab('drive');
-    expect(app.field('Mass').value).not.toBe('4321');
   });
 
-  it.each(Object.keys(WAYS))('%s: it is compared with its original, not with the one pinned before', async (way) => {
+  it('the one pinned as the reference stays for the original, and not for another preset', async () => {
     const app = await appScreen();
     await app.preset(PETROL);
     await change(app);
     await app.computed();
     await app.click(app.button('Use this engine as the reference'));
+    await WAYS['the original again'](app);
+    await app.computed();
     app.button('Back to the original engine');
-    await WAYS[way](app);
+    await WAYS['another preset'](app);
     await app.computed();
     expect(app.text()).not.toContain('Back to the original engine');
   });

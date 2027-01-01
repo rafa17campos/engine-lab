@@ -35,7 +35,7 @@ export interface Learned { key: string; ok: boolean }
  * The simple mode wants only the `map`, to drive in real time, and until then `nothing`: no map is
  * fetched and no route driven until they are wanted.
  */
-export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, /** Counts the engines put in place (`App`). */ placed: number, config: EngineConfig, use: 'all' | 'map' | 'nothing' = 'all') {
+export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string, config: EngineConfig, use: 'all' | 'map' | 'nothing' = 'all') {
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
   const [route, setRoute] = useState<RouteSpec>(DEFAULT_ROUTE);
   const [map, setMap] = useState<EngineMap | null>(null);
@@ -57,7 +57,7 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   useEffect(() => {
     setVehicle(defaultVehicle(presetId));
     setResult(null);
-  }, [presetId, placed]);
+  }, [presetId]);
 
   // A map for this engine: already in hand, kept in the browser, or shipped with the site.
   useEffect(() => {

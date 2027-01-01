@@ -78,10 +78,13 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
     sim.drive.cancel();
     sound.current?.stopPull();
     setView(null);
-    setVehicle(defaultVehicle(presetId));
-    setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
     setData(null);
   }, [presetId, placed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The car stays while the preset does: to try the original, or a variant of it, in the same one.
+  useEffect(() => {
+    setVehicle(defaultVehicle(presetId));
+    setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
+  }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * `map`: this engine's learned map, if there is one: its top row is the full-pedal torque
