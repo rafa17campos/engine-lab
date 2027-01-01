@@ -56,6 +56,15 @@ export const SEVERITY_ORDER: Severity[] = ['impossible', 'stall', 'damage', 'war
 export const isNote = (s: Severity) => s === 'warning' || s === 'info';
 
 /** Checks that need only the geometry (instant, no simulation). */
+/** More of the bore than this, and the valves do not fit in the head. */
+export const VALVES_FIT = 0.95;
+/** Fraction of the bore used by the tightest row of valves. */
+export function valveFit({ cylinders: { bore: B }, intakeValve: iv, exhaustValve: ev }: Pick<EngineConfig, 'cylinders' | 'intakeValve' | 'exhaustValve'>): number {
+  if (iv.count === 1 && ev.count === 1) return (iv.diameter + ev.diameter) / B;
+  if (iv.count === 2 && ev.count === 2) return Math.max(2 * iv.diameter, 2 * ev.diameter, iv.diameter + ev.diameter) / B;
+  return Math.sqrt((iv.count * iv.diameter ** 2 + ev.count * ev.diameter ** 2) / (0.6 * B * B)) * 0.92;
+}
+
 export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   const out: Diagnostic[] = [];
   const c = e.cylinders;
@@ -64,16 +73,11 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   if (rodRatio <= 1.05) out.push({ id: 'rodTooShort', severity: 'impossible', values: { ratio: rodRatio } });
   else if (rodRatio < 2.8) out.push({ id: 'rodShort', severity: 'warning', values: { ratio: rodRatio } });
 
-  const B = c.bore;
-  const iv = e.intakeValve, ev = e.exhaustValve;
-  let fit: number; // fraction of the bore used by the tightest row of valves
-  if (iv.count === 1 && ev.count === 1) fit = (iv.diameter + ev.diameter) / B;
-  else if (iv.count === 2 && ev.count === 2) fit = Math.max(2 * iv.diameter, 2 * ev.diameter, iv.diameter + ev.diameter) / B;
-  else fit = Math.sqrt((iv.count * iv.diameter ** 2 + ev.count * ev.diameter ** 2) / (0.6 * B * B)) * 0.92;
-  if (fit > 0.95) out.push({ id: 'valvesDontFit', severity: 'impossible', values: { fit: fit * 100 } });
+  const fit = valveFit(e);
+  if (fit > VALVES_FIT) out.push({ id: 'valvesDontFit', severity: 'impossible', values: { fit: fit * 100 } });
   else if (fit > 0.9) out.push({ id: 'valvesTight', severity: 'warning', values: { fit: fit * 100 } });
 
-  for (const [id, v] of [['intakeLiftHigh', iv], ['exhaustLiftHigh', ev]] as const) {
+  for (const [id, v] of [['intakeLiftHigh', e.intakeValve], ['exhaustLiftHigh', e.exhaustValve]] as const) {
     const { warn, keep } = usefulLift(v);
     if (v.maxLift > warn * v.diameter) out.push({ id, severity: 'warning', values: { ratio: v.maxLift / v.diameter, limit: keep } });
   }

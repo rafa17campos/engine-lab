@@ -1,6 +1,7 @@
 import { cloneConfig, COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu, EcuConfig, ecuForFuel } from '../core/ecu';
+import { valveFit, VALVES_FIT } from '../core/diagnostics';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
@@ -86,8 +87,6 @@ export interface SelectDef {
   moves?: {
     of: (c: EngineConfig) => object;
     put: (c: EngineConfig, was: any) => void;
-    /** Whether it is still good for this engine, with what it depends on. */
-    fits?: (c: EngineConfig, original: EngineConfig) => boolean;
   };
   /** A line under the control: a translation key and its values. */
   note?: (s: UiState) => [string, Record<string, string>] | undefined;
@@ -240,6 +239,7 @@ export const PARAMS: ParamDef[] = [
     set: (s, v) => setLayout(s.config, { ...layoutOf(s), crank: v as Layout['crank'] }),
     textKey: (s) => (s.config.cylinders.count === 8 ? 'crankV8' : 'crank'),
     optionKey: (s, o) => (s.config.cylinders.count === 8 && o === 'shared' ? 'options.flatPlane' : `options.${o}`),
+    moves: layoutMoves,
     visible: (s) => isV(s),
     note: (s) => ['params.layout.intervals', { gaps: [...new Set(firingIntervals(firingOffsets(s.config)).map((g) => Math.round(g)))].sort((a, b) => a - b).join(' / ') }],
   },
@@ -252,10 +252,12 @@ export const PARAMS: ParamDef[] = [
     kind: 'select', key: 'valveLayout', group: 'head', options: ['2', '3', '4', '5'],
     get: (s) => String(s.config.intakeValve.count + s.config.exhaustValve.count), set: (s, v) => setValveLayout(s.config, Number(v)),
     moves: {
-      of: (c) => VALVES.map((k) => ({ count: c[k].count, diameter: c[k].diameter, maxLift: c[k].maxLift })),
-      put: (c, was) => VALVES.forEach((k, i) => Object.assign(c[k], was[i])),
-      // In another bore, those sized for it.
-      fits: (c, original) => c.cylinders.bore === original.cylinders.bore,
+      // With the bore they are in: in another, they are sized for it.
+      of: (c) => ({ bore: c.cylinders.bore, valves: VALVES.map((k) => ({ count: c[k].count, diameter: c[k].diameter, maxLift: c[k].maxLift })) }),
+      put: (c, { valves: [intakeValve, exhaustValve] }) => {
+        // Some in a bore made smaller before do not fit: then those sized for it stay.
+        if (valveFit({ cylinders: c.cylinders, intakeValve, exhaustValve }) <= VALVES_FIT) Object.assign(c, { intakeValve: { ...c.intakeValve, ...intakeValve }, exhaustValve: { ...c.exhaustValve, ...exhaustValve } });
+      },
     },
   },
   slider('intakeOpen', 'head', -20, 70, 1, '°', (s) => s.config.intakeValve.open, (s, v) => (s.config.intakeValve.open = v)),

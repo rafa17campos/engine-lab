@@ -60,7 +60,7 @@ export function setParam(s: UiState, p: ParamDef, v: number | string): void {
     const { [p.key]: _, ...others } = s.aside ?? {};
     if (from.option !== v) s.aside = { ...others, [p.key]: { option: from.option, was: from.was, left: moves.of(s.config) } };
     else {
-      if (!moves.fits || moves.fits(s.config, original.config)) moves.put(s.config, from.was);
+      moves.put(s.config, from.was);
       s.aside = others;
     }
   }

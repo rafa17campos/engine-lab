@@ -68,6 +68,9 @@ describe('a setting put back as the preset has it', () => {
     ['cosworth_tj2005', [['bankAngle', 72]], 'cylinderCount', '8', '10'],
     ['honda_ra121e', [['bankAngle', 75]], 'cylinderCount', '6', '12'],
     ['mazda_skyactiv_20', [['intakeDiameter', 30]], 'valveLayout', '2', '4'],
+    ['mazda_skyactiv_20', [['bore', 84]], 'valveLayout', '2', '4'],
+    ['mazda_skyactiv_20', [['bore', 90], ['intakeDiameter', 36.5]], 'valveLayout', '2', '5', '4'],
+    ['cosworth_tj2005', [['bankAngle', 91]], 'crank', 'shared', 'even'],
     ['mazda_skyactiv_20', [['wallConductance', 5]], 'wallMode', 'fixed', 'balance'],
   ] as [string, [string, string | number][], string, ...(string | number)[]][])('%s with %j comes back from %s as the user had it', (id, first, key, ...values) => {
     const { before, after } = there(id, first, key, ...values);
@@ -84,6 +87,15 @@ describe('a setting put back as the preset has it', () => {
     const { after } = there('mazda_skyactiv_20', [['bore', 70]], 'valveLayout', '2', '4');
     expect(param('valveLayout').get(after)).toBe('4');
     expect(diagnoseGeometry(after.config).map((d) => d.id)).not.toContain('valvesDontFit');
+  });
+
+  it('nor those of a bore changed while away', () => {
+    const away = changed(changed(originalEngine('mazda_skyactiv_20'), param('valveLayout'), '2'), param('bore'), 75);
+    const back = changed(away, param('valveLayout'), '4');
+    expect(param('intakeDiameter').get(back)).not.toBe(param('intakeDiameter').get(originalEngine('mazda_skyactiv_20')));
+    // And in its own again, they are its own.
+    const there = changed(away, param('bore'), param('bore').get(originalEngine('mazda_skyactiv_20')));
+    expect(text(changed(there, param('valveLayout'), '4'))).toBe(text(originalEngine('mazda_skyactiv_20')));
   });
 
   it('what is changed while away stays', () => {
