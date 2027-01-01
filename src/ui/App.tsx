@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { displacedVolume, EngineConfig } from '../core/config';
@@ -29,10 +29,10 @@ import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
 import { DesignPanel, useDesign } from './designPanel';
-import { LoadBoundary, NotLoaded } from './LoadBoundary';
+import { LoadBoundary, part } from './LoadBoundary';
 // The chat (and the Anthropic SDK with it) loads only when opened.
-const ChatPanel = lazy(() => import('./chat/ChatPanel'));
-const WavesTab = lazy(() => import('./waves/wavesTab'));
+const ChatPanel = part(() => import('./chat/ChatPanel'));
+const WavesTab = part(() => import('./waves/wavesTab'));
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
@@ -577,7 +577,7 @@ export function App() {
       </header>
 
       {chatOpen && (
-        <LoadBoundary fallback={<aside className="chat-panel" aria-label={t('chat.title')}><NotLoaded onClose={() => setChatOpen(false)} /></aside>}>
+        <LoadBoundary fallback={(notice) => <aside className="chat-panel" aria-label={t('chat.title')}>{notice}</aside>} onClose={() => setChatOpen(false)}>
           <Suspense fallback={null}>
             <ChatPanel sim={sim} ui={ui} setUi={setUi} onClose={() => setChatOpen(false)} />
           </Suspense>
@@ -791,7 +791,7 @@ export function App() {
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}
-                  {tab === 'waves' && <LoadBoundary fallback={<NotLoaded />}><Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense></LoadBoundary>}
+                  {tab === 'waves' && <LoadBoundary><Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense></LoadBoundary>}
                   {tab === 'emissions' && <EmissionsTab result={r} />}
                 </div>
               </StaleZone>
