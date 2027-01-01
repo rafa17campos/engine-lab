@@ -64,6 +64,9 @@ export function useRepair(sim: ReturnType<typeof useSimulation>) {
   return { run, start, cancel, busy: !!run?.searching, discard: () => setRun(null) };
 }
 
+/** An engine whatever point it is at: the search runs it over its whole range at full pedal. */
+const engineKey = (e: EngineConfig) => JSON.stringify({ ...e, operating: undefined });
+
 /** Problems that matter (not the notes that are only information), by how bad. */
 function tally(a: Assessment, speeds: number) {
   const findings = a.findings.filter(ofEngine);
@@ -91,6 +94,8 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
 }) {
   const { t } = useTranslation();
   const run = rep.run;
+  // The steps were tried one after the other on that engine: on another, they are untried.
+  const stale = !!run && engineKey(run.config) !== engineKey(config);
   const state = (a: Assessment) => {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
@@ -114,6 +119,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
         )}
       </div>
       {run?.error && <p className="warn-text">⚠ {run.error}</p>}
+      {stale && <p className="warn-text">⚠ {t('repair.stale')}</p>}
       {run && run.steps.length > 0 && (
         <ol className="repair-steps">
           {run.steps.map((s, i) => (
@@ -130,7 +136,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
               {!rep.busy && run.final && i < run.steps.length - 1 && (
                 <>
                   <Unsettled of={s.after} />
-                  <button onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
+                  <button disabled={stale} onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
                 </>
               )}
             </li>
@@ -147,7 +153,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
           <Unsettled of={run.final} />
           {run.steps.length > 0 && (
             <div className="calibrate-actions">
-              <button className="primary" onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>
+              <button className="primary" disabled={stale} onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>
               <button onClick={rep.discard}>{t('repair.discard')}</button>
             </div>
           )}
