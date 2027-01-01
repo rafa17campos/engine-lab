@@ -27,6 +27,9 @@ export const figures = (values: Record<string, number> = {}): Record<string, str
 export const problemName = (t: TFunction, id: string, values?: Record<string, number>): string =>
   t(`repair.problem.${id}`, { defaultValue: t(`diag.items.${id}`, { defaultValue: id, ...figures(values) }) });
 
+/** A gear by its place: "3rd", "3ª". */
+export const gearName = (t: TFunction, gear: number): string => t('drive.gearName', { count: gear, ordinal: true });
+
 /** Temperature with Celsius first, e.g. "298 °C · 571 K". */
 export const tempBoth = (kelvin: number) => `${num(kelvin - 273.15, 0)} °C · ${num(kelvin, 0)} K`;
 

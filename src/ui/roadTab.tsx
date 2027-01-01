@@ -8,7 +8,7 @@ import { RoadResult, RoadSample, SHIFT_STRATEGIES, ShiftStrategy } from '../core
 import { performanceSheet, PerformanceSheet } from '../core/performance';
 import { FUELS } from '../core/thermo/fuels';
 import { LineChart, Series } from './charts/LineChart';
-import { num } from './format';
+import { gearName, num } from './format';
 
 /** A lap time as m:ss.s. */
 const lapTime = (sec: number) => { const m = Math.floor(sec / 60); const r = sec - 60 * m; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`; };
@@ -450,7 +450,7 @@ function Performance({ perf }: { perf: PerformanceSheet }) {
         <Tile label={t('road.perf.top')} value={`${num(perf.topSpeed.speed * 3.6, 0)} km/h`} sub={t(`road.perf.topBy.${perf.topSpeed.by}`, { gear: perf.topSpeed.gear, rpm: num(perf.topSpeed.rpm, 0) })} />
       </div>
       <div className="table-scroll"><table className="energy-table road-perf-table">
-        <thead><tr><th>{t('road.perf.gear')}</th>{gears.map((g) => <th key={g}>{g}ª</th>)}</tr></thead>
+        <thead><tr><th>{t('road.perf.gear')}</th>{gears.map((g) => <th key={g}>{gearName(t, g)}</th>)}</tr></thead>
         <tbody>
           <tr>
             <td>{t('road.perf.elasticity')}</td>

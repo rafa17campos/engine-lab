@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { CVT, defaultVehicle, DRIVE, ecoLine, DriveSample, DriveSpec, fullLoadRpms, Gearbox, GEARBOXES, needsFullLoad, PedalPoint, ShiftMode, ShiftPlan, ShiftSpec, Vehicle } from '../core/drive';
 import { Band, LineChart, Series } from './charts/LineChart';
-import { num } from './format';
+import { gearName, num } from './format';
 import type { EngineMap } from '../core/engineMap';
 import { EngineSound, SoundPoint } from './sound';
 import type { useSimulation } from './useSimulation';
@@ -412,7 +412,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
             <label>
               {t(drive.shift.box === 'fixed' ? 'drive.gear' : drive.shift.box === 'cvt' ? 'drive.shift.startSpeed' : 'drive.shift.startGear')}
               <select value={v.gear} onChange={(e) => set({ gear: Number(e.target.value) })}>
-                {v.gears.map((g, i) => <option key={i} value={i}>{t('drive.gearN', { n: i + 1, ratio: num(g, 1), kmh: num(((1000 * Math.PI) / 30) * v.wheelRadius / g * 3.6, 0) })}</option>)}
+                {v.gears.map((g, i) => <option key={i} value={i}>{t('drive.gearN', { gear: gearName(t, i + 1), ratio: num(g, 1), kmh: num(((1000 * Math.PI) / 30) * v.wheelRadius / g * 3.6, 0) })}</option>)}
               </select>
             </label>
             <NumField label={t('drive.mass')} value={v.mass} min={50} max={5000} step={10} unit="kg" onChange={(x) => set({ mass: x })} />
@@ -502,7 +502,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
           <Gauge label={t('drive.rpm')} value={num(now.rpm, 0)} />
           {data!.spec.vehicle.mode === 'car' && <Gauge label={t('drive.speed')} value={`${num(now.speed * 3.6, 0)} km/h`} />}
           {data!.spec.vehicle.mode === 'car' && (now.gear > 0
-            ? <Gauge label={t('drive.gear')} value={`${now.gear}ª`} sub={now.clutch !== 'locked' ? t(`drive.clutch.${now.clutch}`) : undefined} />
+            ? <Gauge label={t('drive.gear')} value={gearName(t, now.gear)} sub={now.clutch !== 'locked' ? t(`drive.clutch.${now.clutch}`) : undefined} />
             : <Gauge label={t('drive.ratio')} value={`×${num(now.ratio, 1)}`} />)}
           <Gauge label={t('drive.engineTorque')} value={`${num(now.torque, 0)} N·m`} />
           {turbo && <Gauge label={t('drive.boost')} value={`${num(now.boost / 1e5, 2)} bar`} />}
