@@ -122,8 +122,8 @@ export function climb(c: ClimbSpec): DistanceRoute {
     const grade = (c.gradient / 100) * (1 + 0.3 * Math.sin(2 * Math.PI * 3 * x));
     up.push(up[i - 1] + grade * dx);
   }
-  // Keep the mean gradient exact.
-  const scale = ((c.gradient / 100) * len) / (up[n] - c.startAltitude);
+  // Keep the mean gradient exact (on the flat there is none to keep).
+  const scale = c.gradient ? ((c.gradient / 100) * len) / (up[n] - c.startAltitude) : 1;
   for (let i = 0; i <= n; i++) up[i] = c.startAltitude + (up[i] - c.startAltitude) * scale;
   const limitUp = up.map(() => kmh(c.speed));
   const pin = Math.round(25 / dx);

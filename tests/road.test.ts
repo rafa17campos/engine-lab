@@ -21,6 +21,11 @@ describe('routes', () => {
     expect(routeLength(r) / 1000).toBeCloseTo(11.0, 1);
   });
 
+  it('a climb with no gradient is flat', () => {
+    const r = climb({ length: 2, gradient: 0, startAltitude: 1000, speed: 70, hairpins: 0, hairpinSpeed: 30, descend: false });
+    expect(new Set(r.altitude)).toEqual(new Set([1000]));
+  });
+
   it('a climb rises by its length times its mean gradient, and comes back down', () => {
     const r = climb({ length: 10, gradient: 7, startAltitude: 1000, speed: 70, hairpins: 5, hairpinSpeed: 30, descend: true });
     expect(Math.max(...r.altitude)).toBeCloseTo(1700, 0);
