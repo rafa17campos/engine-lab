@@ -71,6 +71,10 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
   // Real time or full model, once chosen; until then, real time if the engine has a map.
   const [view, setView] = useState<DriveView | null>(null);
   useEffect(() => {
+    // A test still being computed, or heard, is of the engine before.
+    sim.prep.cancel();
+    sim.drive.cancel();
+    sound.current?.stopPull();
     setView(null);
     setVehicle(defaultVehicle(presetId));
     setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
