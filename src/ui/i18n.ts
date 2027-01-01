@@ -476,6 +476,7 @@ const en = {
     },
   },
   settle: {
+    slow: 'This point is taking long to settle. It goes on until it does, or until you stop it.',
     title: 'Settling: cycle {{n}} ({{engine}} s of engine running) · {{seconds}} s',
     eta: 'At this pace it settles in about {{seconds}} s more ({{engine}} s of engine running).',
     stillGoing: 'No clear sign of where it ends: it may never settle. It keeps going until you stop it.',
@@ -2050,6 +2051,7 @@ const es: typeof en = {
     },
   },
   settle: {
+    slow: 'Este punto tarda en asentarse. Sigue hasta que lo haga o hasta que lo pares.',
     title: 'Asentándose: ciclo {{n}} ({{engine}} s de motor en marcha) · {{seconds}} s',
     eta: 'A este ritmo se asienta en unos {{seconds}} s más ({{engine}} s de motor en marcha).',
     stillGoing: 'No se ve hacia dónde va: puede que no se asiente nunca. Sigue hasta que la pares.',
