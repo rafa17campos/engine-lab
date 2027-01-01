@@ -51,6 +51,16 @@ export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115
 /** Mixture limits, lambda: the richest and leanest without a note, the leanest that lights, and what the three-way catalyst takes. */
 export const MIXTURE = { veryRich: 0.78, lean: 1.2, veryLean: 1.4, catalyst: [0.985, 1.015] };
 
+/**
+ * The part-load mixtures the three-way catalyst takes, lambda; undefined without one. Richer is something to put
+ * right (`warning`) only from the setting: maps that go rich at part load are made so for power (the
+ * calibrations for it are), worth knowing (`info`) and nothing more.
+ */
+export function catalystLimits(e: EngineConfig): { rich: number; lean: number; richer: 'warning' | 'info' } | undefined {
+  const [rich, lean] = MIXTURE.catalyst;
+  return e.aftertreatment?.catalyst ? { rich, lean, richer: askedLambdas(e).partMapped ? 'info' : 'warning' } : undefined;
+}
+
 export const SEVERITY_ORDER: Severity[] = ['impossible', 'stall', 'damage', 'warning', 'info'];
 /** A note rather than a problem: the engine runs and holds up. */
 export const isNote = (s: Severity) => s === 'warning' || s === 'info';
@@ -89,8 +99,8 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   }
   // From the setting, the mixture is the same everywhere. From the ECU's maps, a cell of them is only a note:
   // whether it stops the engine depends on the point, and `diagnoseResult` says.
-  const { part, all, mapped } = askedLambdas(e);
-  const note = (id: string, lambda: number, severity: Severity = 'warning') => out.push({ id, severity: mapped && severity === 'stall' ? 'warning' : severity, values: { lambda }, ...(mapped ? { inMap: true as const } : {}) });
+  const { part, all, mapped: anyMap, partMapped } = askedLambdas(e);
+  const note = (id: string, lambda: number, severity: Severity = 'warning', mapped = anyMap) => out.push({ id, severity: mapped && severity === 'stall' ? 'warning' : severity, values: { lambda }, ...(mapped ? { inMap: true as const } : {}) });
   const rich = Math.min(...all), lean = Math.max(...all);
   if (rich < MIXTURE.veryRich) note('veryRich', rich);
   // The Wiebe model always burns the charge; real spark ignition fails on very lean mixtures,
@@ -98,12 +108,11 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   if (lean > MIXTURE.veryLean) note('veryLean', lean, 'stall');
   else if (lean > MIXTURE.lean) note('lean', lean);
   // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1. What counts is
-  // part load, where cars are driven: at full pedal they all go rich for power. Maps that go rich at part load
-  // too are made so for power (the calibrations for it are): worth knowing, and nothing to put right.
+  // part load, where cars are driven: at full pedal they all go rich for power.
   const at = e.aftertreatment;
-  const partRich = Math.min(...part), partLean = Math.max(...part);
-  if (at?.catalyst && partRich < MIXTURE.catalyst[0]) note('catalystRich', partRich, mapped ? 'info' : 'warning');
-  if (at?.catalyst && partLean > MIXTURE.catalyst[1]) note('catalystLean', partLean);
+  const partRich = Math.min(...part), partLean = Math.max(...part), cat = catalystLimits(e);
+  if (cat && partRich < cat.rich) note('catalystRich', partRich, cat.richer, partMapped);
+  if (cat && partLean > cat.lean) note('catalystLean', partLean, 'warning', partMapped);
   if (at?.filter && at.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: at.sootLoad } });
   return out;
 }

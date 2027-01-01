@@ -70,6 +70,16 @@ describe('advice on the mixture', () => {
     expect([c.lambda!.z[0][0], c.lambda!.z[0][1], c.enrich!.z]).toEqual([1, 0.95, [0.95, 0.82]]);
   });
 
+  it('with a map for full pedal only, part load goes by the setting', () => {
+    const e = engine((x) => { delete x.ecu!.lambda; x.ecu!.enrich = { x: [1000, 6000], z: [0.9, 0.85] }; x.fuel.equivalenceRatio = 1.25; });
+    expect(notes(e)).toEqual([{ id: 'catalystRich', severity: 'warning', values: { lambda: 0.8 } }]);
+    const c = remedy(e)!;
+    expect(c.values.from).toBe(0.8);
+    expect(c.config.fuel.equivalenceRatio).toBe(1);
+    expect(c.config.ecu!.enrich).toEqual(e.ecu!.enrich);
+    expect(ids(c.config)).toEqual([]);
+  });
+
   it('with the ECU off, or on without a mixture map, it is the setting', () => {
     for (const f of [(x: EngineConfig) => { x.ecu!.enabled = false; }, (x: EngineConfig) => { delete x.ecu!.lambda; delete x.ecu!.enrich; }]) {
       const e = engine((x) => { f(x); x.fuel.equivalenceRatio = 1 / 0.8; });

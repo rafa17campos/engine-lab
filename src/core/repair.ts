@@ -1,7 +1,7 @@
 import { cloneConfig, EngineConfig } from './config';
 import { usefulLift } from './valves';
-import { diagnoseGeometry, diagnoseRange, Diagnostic, MIXTURE, RangeFinding, Severity, unseen } from './diagnostics';
-import { askedLambdas, FULL_LOAD_CHARGE } from './ecu';
+import { catalystLimits, diagnoseGeometry, diagnoseRange, Diagnostic, MIXTURE, RangeFinding, Severity, unseen } from './diagnostics';
+import { FULL_LOAD_CHARGE } from './ecu';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
 
@@ -125,14 +125,13 @@ function setFullPedalLambda(c: EngineConfig, lambda: number) {
  * when too rich. The rest stay as they are. The value that moves the most, or null if none does.
  */
 function setStoichiometric(c: EngineConfig): { from: number; to: number } | null {
-  const ecu = c.ecu?.enabled ? c.ecu : undefined, m = ecu?.lambda, { mapped } = askedLambdas(c);
+  const ecu = c.ecu?.enabled ? c.ecu : undefined, m = ecu?.lambda, cat = catalystLimits(c);
   let most: { from: number; to: number } | null = null;
   const moved = (from: number, to: number) => {
     if (Math.abs(to - from) > (most ? Math.abs(most.to - most.from) : 1e-9)) most = { from, to };
     return to;
   };
-  // Rich for the catalyst is a note to act on only from the setting, as in `diagnoseGeometry`.
-  const [rich, lean] = c.aftertreatment?.catalyst ? [mapped ? MIXTURE.veryRich : MIXTURE.catalyst[0], MIXTURE.catalyst[1]] : [MIXTURE.veryRich, MIXTURE.lean];
+  const rich = cat?.richer === 'warning' ? cat.rich : MIXTURE.veryRich, lean = cat?.lean ?? MIXTURE.lean;
   const part = (v: number) => (v < rich || v > lean ? moved(v, 1) : v);
   const full = (v: number) => (v < MIXTURE.veryRich ? moved(v, 0.85) : v > MIXTURE.lean ? moved(v, 1) : v);
   if (m) m.z = m.z.map((row, j) => row.map(m.y[j] < FULL_LOAD_CHARGE ? part : full));
