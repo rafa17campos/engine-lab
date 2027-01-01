@@ -114,7 +114,7 @@ export function App() {
   /** The engine loaded was saved with damaged ECU maps, and has others now. */
   const [ecuLost, setEcuLost] = useState(lost);
   const [ui, setUiNow] = useState<Loaded>(start.ui);
-  /** How many engines have taken the place of another (a preset, a file, a design, one of the visitor's own): what was going on about the one before is not about it, though it can be of the same preset. */
+  /** How many engines have taken the place of another (a preset or the original again, a file, a design, a guide's, one of the visitor's own): what was going on about the one before is not about it, though it can be of the same preset. */
   const [placed, setPlaced] = useState(0);
   const placeNow = useCallback((engine: Loaded) => { setUiNow(engine); setPlaced((n) => n + 1); setEcuLost(false); }, []);
   const simple = useSimpleMode(start, ui, setUiNow, placeNow);
@@ -188,7 +188,7 @@ export function App() {
   const out = sim.output;
   const r = out?.result;
   const [pinned, setPinned] = useState<UiState | null>(null);
-  useEffect(() => setPinned(null), [ui.presetId]);
+  useEffect(() => setPinned(null), [ui.presetId, placed]);
   const reference = pinned ?? original;
   const referenceNow = useMemo(() => referenceAt(reference, config), [reference, config]);
   const sameAsReference = useMemo(() => JSON.stringify(referenceNow) === JSON.stringify(config), [referenceNow, config]);
@@ -329,7 +329,7 @@ export function App() {
   const calibration = useCalibration(sim);
   const drive = useDrive(sim, ui.presetId, placed, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
-  const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
+  const road = useRoad(sim, ui.presetId, placed, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
   // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
   const showsLearning = tab === 'road' || (tab === 'drive' && driveView(drive, road.status) === 'live');
   const told = useTold(road, simple.on ? (resting ? 'driving' : 'engine') : showsLearning ? 'complete' : null);
@@ -399,7 +399,7 @@ export function App() {
   const withChanges = (changes: [string, number][]) => {
     const n: UiState = JSON.parse(JSON.stringify(original));
     for (const [k, v] of changes) setParam(n, param(k), v);
-    setUi(n);
+    place(n);
     return n;
   };
   const allExperiments: { id: string; run: () => void }[] = [
@@ -565,7 +565,7 @@ export function App() {
               ))}
             </select>
           </label>
-          <button onClick={() => setUi(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
+          <button onClick={() => place(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
           <button onClick={() => { design.reset(); setDesignOpen((o) => !o); }} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
           <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen} title={t('chat.help')}>💬 {t('chat.button')}</button>
           <button onClick={() => exportState(ui)} title={t('app.exportHelp')}>⤓ {t('app.export')}</button>

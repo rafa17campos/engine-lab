@@ -3,6 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { PRESETS } from '../src/core/engines/presets';
 import { appScreen } from './appScreen';
+import { madeUp } from './madeUp';
+
+/** What is asked of the sound: a browser's, which this page has not. */
+const heard = vi.hoisted(() => [] as string[]);
+vi.mock('../src/ui/sound', async (original) => ({
+  ...(await original<object>()),
+  EngineSound: class { constructor() { return new Proxy(this, { get: (_, k) => () => { heard.push(String(k)); return null; } }); } },
+}));
 
 // The whole app, with workers that run no engine (`appScreen`).
 beforeEach(() => localStorage.clear());
@@ -64,9 +72,64 @@ describe('a number still being typed counts for what the button starts', () => {
 });
 
 describe('another engine in the place of the one loaded', () => {
-  const start = async () => {
+  /** Gives the searches and the chat the points they ask for, until they ask for no more. */
+  const points = async (app: App) => {
+    for (const given = new Set<unknown>(); ;) {
+      const next = app.jobs.find((j) => j.kind === 'diagPoint' && !given.has(j) && !j.cancelled);
+      if (!next) return;
+      given.add(next);
+      await next.answer({ kind: 'diagPoint', rpm: next.rpm, result: madeUp(next.config, next.rpm) });
+      await app.settle();
+    }
+  };
+  const bore = async (app: App) => { await open(app, PETROL, (c) => { c.cylinders.bore *= 1.02; }); };
+  const change = (app: App) => app.type(app.all('.control').find((c) => c.textContent!.startsWith('Bore'))!.querySelector<HTMLInputElement>('input[type=range]')!, '85');
+
+  // All but the first keep the preset, or can: that is no way to tell them from a change.
+  const WAYS: Record<string, (app: App) => Promise<void>> = {
+    'another preset': (app) => app.preset('honda_ra121e'),
+    'the same preset, from a file': bore,
+    'the original again': async (app) => { await change(app); await app.click(app.button('↺ Original engine')); },
+    'the one of a guide': (app) => app.click(app.button(/^Too much compression/)),
+    'a design': async (app) => {
+      await app.click(app.button(/^✎/));
+      await app.click(app.button('Design'));
+      await app.settle();
+      await points(app);
+      await app.click(app.button('Use this engine'));
+    },
+    'a design of the chat': async (app) => {
+      const calls = [['design_engine', { use: 'sport', power_kw: 110 }], ['use_design', { design_id: 'design-1' }]] as const;
+      let step = 0;
+      vi.stubGlobal('fetch', async (url: string) => {
+        if (!url.endsWith('/chat/completions')) return Response.json({ data: [] });
+        const call = calls[step++];
+        return Response.json({ choices: [{ message: { role: 'assistant', content: call ? null : 'There it is.', tool_calls: call ? [{ id: call[0], type: 'function', function: { name: call[0], arguments: JSON.stringify(call[1]) } }] : undefined } }] });
+      });
+      for (const [k, v] of Object.entries({ provider: 'openrouter', 'key.openrouter': 'k', 'model.openrouter': 'x/y' })) localStorage.setItem(`engine-lab-chat.${k}`, v);
+      await app.click(app.button(/^💬/));
+      await vi.waitFor(() => { if (!app.all('.chat-input textarea').length) throw new Error('no chat yet'); });
+      await app.type(app.all<HTMLTextAreaElement>('.chat-input textarea')[0], 'Design one');
+      await app.click(app.button('Send'));
+      await app.settle();
+      await points(app);
+      await app.settle();
+      expect(app.text()).toContain('There it is.');
+    },
+    'a card of the simple mode': async (app) => {
+      await change(app);
+      await app.click(app.button(/Simple mode/));
+      await app.click(app.all('.simple-card:not(.own)').find((x) => x.textContent!.includes('🚗'))!);
+      await app.click(app.button(/Complete mode/));
+    },
+  };
+
+  const start = async (before: (app: App) => Promise<void> = async () => {}) => {
     const app = await appScreen();
     await app.preset(PETROL);
+    await before(app);
+    await app.tab('road');
+    await app.typeIn(app.field('Mass'), '1234');
     await app.tab('drive');
     await app.typeIn(app.field('Mass'), '4321');
     await app.click(app.button('Compute the test'));
@@ -75,28 +138,78 @@ describe('another engine in the place of the one loaded', () => {
     return { app, job };
   };
 
-  it('of another preset: the drive test stops, and its vehicle is the one of the new engine', async () => {
+  it.each(Object.keys(WAYS))('%s: its drive test stops, and the vehicles are the ones of the new engine', async (way) => {
     const { app, job } = await start();
-    await app.preset('honda_ra121e');
+    await WAYS[way](app);
     expect(job.cancelled).toBe(true);
+    await app.tab('drive');
     expect(app.field('Mass').value).not.toBe('4321');
     app.button('Compute the test');
+    await app.tab('road');
+    expect(app.field('Mass').value).not.toBe('1234');
   });
 
-  it('of the same preset, from a file: the same', async () => {
-    const { app, job } = await start();
-    await open(app, PETROL, (c) => { c.cylinders.bore *= 1.02; });
+  it('one of the visitor\'s own, from its card: the same', async () => {
+    const { app, job } = await start(async (app) => {
+      await bore(app);
+      await app.click(app.button(/Simple mode/));
+      await app.click(app.button(/Complete mode/));
+      await app.click(app.button('↺ Original engine'));
+    });
+    await app.click(app.button(/Simple mode/));
+    await app.click(app.all('.simple-card.own')[0]);
+    await app.click(app.button(/Complete mode/));
     expect(app.engine().config.cylinders.bore).toBeCloseTo(PRESETS[PETROL].cylinders.bore * 1.02, 9);
     expect(job.cancelled).toBe(true);
+    await app.tab('drive');
     expect(app.field('Mass').value).not.toBe('4321');
-    app.button('Compute the test');
+  });
+
+  it.each(Object.keys(WAYS))('%s: it is compared with its original, not with the one pinned before', async (way) => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await change(app);
+    await app.computed();
+    await app.click(app.button('Use this engine as the reference'));
+    app.button('Back to the original engine');
+    await WAYS[way](app);
+    await app.computed();
+    expect(app.text()).not.toContain('Back to the original engine');
   });
 
   it('a change to the one loaded stops nothing', async () => {
     const { app, job } = await start();
-    await app.type(app.all<HTMLInputElement>('.controls input[type=range]')[0], '40');
+    await change(app);
     expect(job.cancelled).toBe(false);
     expect(app.field('Mass').value).toBe('4321');
+  });
+
+  it('the full-pedal sweep before a test that changes gear stops too', async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('drive');
+    await app.type(app.field('Gearbox'), 'manual');
+    await app.click(app.button('Compute the test'));
+    const sweep = last(app, 'fullLoad');
+    expect(sweep.cancelled).toBe(false);
+    await bore(app);
+    expect(sweep.cancelled).toBe(true);
+  });
+
+  it('and so does the sound of the test of the one before', async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('drive');
+    await app.click(app.button('Compute the test'));
+    const job = last(app, 'drive');
+    const sample = { t: 0, dt: 0.1, rpm: 2000, pedal: 1, speed: 5, torque: 100, power: 2e4, gear: 1 };
+    await job.answer({ kind: 'progress', cycles: [{ sample, sound: {} }, { sample: { ...sample, t: 0.1 }, sound: {} }] });
+    await job.answer({ kind: 'drive' });
+    await app.click(app.button(/Play at real speed/));
+    expect(heard).toContain('playSequence');
+    heard.length = 0;
+    await bore(app);
+    expect(heard).toContain('stopPull');
   });
 });
 
@@ -203,6 +316,14 @@ describe('an engine saved with damaged ECU maps', () => {
     await open(app, PETROL, (c) => { c.ecu!.spark!.z[0] = []; });
     expect(app.text()).toContain(LOST);
     await open(app, PETROL);
+    expect(app.text()).not.toContain(LOST);
+  });
+
+  it('or until it goes back to the original', async () => {
+    const app = await appScreen();
+    await open(app, PETROL, (c) => { c.cylinders.bore *= 1.02; c.ecu!.spark!.z[0] = []; });
+    expect(app.text()).toContain(LOST);
+    await app.click(app.button('↺ Original engine'));
     expect(app.text()).not.toContain(LOST);
   });
 });

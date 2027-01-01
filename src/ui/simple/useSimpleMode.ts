@@ -92,13 +92,14 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     if (!removed) return;
     const x = putBack(state, removed, ui);
     setSaved(x.state);
-    setUi(x.ui);
+    if (x.ui !== ui) place(x.ui);
     setRemoved(null);
-  }, [setUi, state, removed, ui]);
+  }, [place, state, removed, ui]);
 
-  const put = (x: { state: SimpleState; ui: Loaded } | null) => { if (x) { setSaved(x.state); setUi(x.ui); } };
-  const runExperiment = (id: string) => put(putOn(state, ui, id));
-  const undoExperiment = () => put(takeOffExperiment(state, ui));
+  const put = (x: { state: SimpleState; ui: Loaded } | null, set: (engine: Loaded) => void) => { if (x) { setSaved(x.state); set(x.ui); } };
+  // On one of the visitor's own, it starts from the card: another engine.
+  const runExperiment = (id: string) => put(putOn(state, ui, id), own ? place : setUi);
+  const undoExperiment = () => put(takeOffExperiment(state, ui), setUi);
 
   return { on, show, title, wheel, drive, fromComplete, placeFromComplete, state, unsaved, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
 }
