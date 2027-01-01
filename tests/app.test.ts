@@ -134,6 +134,48 @@ describe('a run that fails says why, on its own engine only', () => {
   });
 });
 
+describe('the guided experiment of the cams', () => {
+  const start = async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.click(app.button(/^Mild cams vs racing cams/));
+    const sweeps = app.jobs.filter((j) => j.kind === 'sweep');
+    return { app, sweeps, end: async () => { for (const j of sweeps) await j.answer({ kind: 'done', results: [] }); } };
+  };
+
+  it('goes on to the racing cams once the mild ones are measured', async () => {
+    const { app, sweeps, end } = await start();
+    const mild = app.engine().config;
+    await end();
+    expect(app.engine().config.intakeValve.open).toBeGreaterThan(mild.intakeValve.open);
+    expect(app.jobs.filter((j) => j.kind === 'sweep').length).toBeGreaterThan(sweeps.length);
+  });
+
+  it('leaves alone another engine loaded meanwhile', async () => {
+    const { app, sweeps, end } = await start();
+    await app.preset('honda_ra121e');
+    const engine = app.engine();
+    await end();
+    expect(app.engine()).toEqual(engine);
+    expect(app.jobs.filter((j) => j.kind === 'sweep')).toHaveLength(sweeps.length);
+  });
+});
+
+describe('the cells of an ECU map', () => {
+  it('the arrows move the one chosen, and it takes the nearest value that makes sense', async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('ecu');
+    const before = app.engine().config.ecu.spark.z as number[][];
+    const map = app.all('.map-table')[0];
+    for (const key of ['ArrowDown', ...Array(30).fill('ArrowDown'), ...Array(30).fill('ArrowLeft'), 'ArrowRight']) await app.key(map, key);
+    await app.type(app.all<HTMLInputElement>('.map-editor input')[0], '999');
+    await app.key(app.all('.map-editor input')[0], 'Enter');
+    const after = app.engine().config.ecu.spark.z as number[][];
+    expect(after).toEqual(before.map((row, j) => row.map((v, i) => (j === 0 && i === 1 ? 60 : v))));
+  });
+});
+
 describe('an engine saved with damaged ECU maps', () => {
   const LOST = 'The ECU maps of this engine were damaged';
   const save = () => {

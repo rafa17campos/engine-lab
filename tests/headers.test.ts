@@ -1,20 +1,34 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 
 const text = (path: string) => new TextDecoder().decode(readFileSync(new URL(path, import.meta.url)));
+/** The file as Cloudflare reads it: under each address, the headers indented below it. */
+const rules = () => {
+  const rules: Record<string, Record<string, string>> = {};
+  let at = '';
+  for (const line of text('../public/_headers').split('\n')) {
+    if (!line.trim() || line.startsWith('#')) continue;
+    if (!/^\s/.test(line)) { at = line.trim(); rules[at] = {}; continue; }
+    const [name, ...value] = line.trim().split(': ');
+    rules[at][name] = value.join(': ');
+  }
+  return rules;
+};
 
-describe('headers of the published site', () => {
-  const policy = Object.fromEntries(
-    /Content-Security-Policy: (.*)/.exec(text('../public/_headers'))![1].split(';').map((d) => { const [name, ...values] = d.trim().split(' '); return [name, values]; }),
-  );
-
-  it('lets the chat reach its providers, and the page nobody else', () => {
-    const openRouter = new URL(/const OPENROUTER = '(.*)'/.exec(text('../src/ui/chat/providers.ts'))![1]).origin;
-    expect(policy['connect-src'].sort()).toEqual(["'self'", 'https://api.anthropic.com', openRouter].sort());
-  });
-
-  it('runs the code of the site and its WebAssembly, and nothing written into the page', () => {
-    expect(policy['script-src']).toEqual(["'self'", "'wasm-unsafe-eval'"]);
-    expect(policy['default-src']).toEqual(["'none'"]);
+/**
+ * The chat reaches its providers, and the page nobody else; the code of the site and its WebAssembly run,
+ * and nothing written into the page. Whatever is added here is something more that the page may do.
+ */
+it('every page and file of the published site comes with the whole policy, and with nothing else', () => {
+  const openRouter = new URL(/const OPENROUTER = '(.*)'/.exec(text('../src/ui/chat/providers.ts'))![1]).origin;
+  expect(rules()).toEqual({
+    '/*': {
+      'Content-Security-Policy': [
+        "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self'", "style-src 'self'", "img-src 'self'",
+        `connect-src 'self' https://api.anthropic.com ${openRouter}`, "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'",
+      ].join('; '),
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+    },
   });
 });

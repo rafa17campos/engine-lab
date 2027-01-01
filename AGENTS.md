@@ -48,13 +48,14 @@ failure.
   (`tests/simpleGrid.test.ts`). After a physics or preset change that breaks a text, change the text
   or the experiment. It shares the loaded engine with the complete mode: code there that puts another
   engine in its place (not an edit) starts from `originalEngine`, so that the visitor's own engine is
-  kept (`simpleState.ts`). Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
+  kept (`simpleState.ts`), and goes through `place` and not `setUi` (`App.tsx`), so that a test of the one before stops. Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
   added to the panel for the complete mode goes behind `!plain`. It never drives an engine without
   that very engine's map.
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
   Each script says what it does in its header comment.
-- `tests/`: vitest. CI splits the files over four machines by the seconds listed in
+- `tests/`: vitest. Those of the screen run in jsdom (first line `// @vitest-environment jsdom`) with `screen.ts`,
+  or with `appScreen.ts` for the whole app: its workers run no engine and wait for the test to answer. CI splits the files over four machines by the seconds listed in
   `tests/shardByTime.ts`: add a line there for a new file that takes more than half a minute.
 
 ## Rules

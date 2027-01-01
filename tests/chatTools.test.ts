@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cloneConfig } from '../src/core/config';
+import { mapKey } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
 import type { CycleResult } from '../src/core/simulator';
 import { live } from '../src/ui/chat/live';
@@ -71,6 +72,15 @@ describe('the chat’s tools within one reply', () => {
     s.draw();
     expect(set.applied).toEqual([{ key: 'compressionRatio', value: s.ui.config.cylinders.compressionRatio }, { key: 'bore', value: 70 }]);
   });
+});
+
+it.each([
+  [[['turbo', 'yes'], ['turbo', 'no']]],
+  [[['turbo', 'yes'], ['bore', 90], ['turbo', 'no'], ['bore', 83.5]]],
+])('settings changed and put back leave the engine as it came, as from the controls of the page: %j', async (changes) => {
+  const { s, call } = screen('mazda_skyactiv_20');
+  for (const [key, value] of changes) { await call('set_parameters', { changes: [{ key, value }] }); s.draw(); }
+  expect(mapKey(s.ui.config)).toBe(mapKey(PRESETS.mazda_skyactiv_20));
 });
 
 describe('a tool that waits', () => {
