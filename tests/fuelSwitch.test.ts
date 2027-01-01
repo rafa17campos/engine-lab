@@ -161,7 +161,7 @@ describe('switching the fuel', () => {
     fuel.set(s, 'gasoline');
     s.extras = { frictionScale: 1.5, altitude: 2000 };
     const config = cloneConfig(PRESETS.vw_15etsi);
-    const ctx = { ui: () => s, designs: new Map([['design-1', { config, template: 'vw_15etsi' }]]), setUi: (f: (s: UiState) => UiState) => { s = f(s); } } as unknown as Parameters<typeof runTool>[2];
+    const ctx = { ui: () => s, designs: new Map([['design-1', { config, template: 'vw_15etsi' }]]), setUi: (f: (s: UiState) => UiState) => { s = f(s); }, place: (x: UiState) => { s = x; } } as unknown as Parameters<typeof runTool>[2];
     await runTool('use_design', { design_id: 'design-1' }, ctx);
     expect(s).toEqual({ presetId: 'vw_15etsi', config, extras: { frictionScale: 1, altitude: 0 } });
     fuel.set(s, 'diesel');

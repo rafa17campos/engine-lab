@@ -130,7 +130,7 @@ describe('what the simple mode remembers', () => {
     const chat = async (tool: string, input: Record<string, unknown>) => {
       const before = track(EMPTY, edited);
       let ui = toComplete(before, edited);
-      const ctx = { ui: () => ui, setUi: (f: (s: Loaded) => Loaded) => { ui = f(ui); }, designs: new Map([['design-1', { config: bore(99).config, template: 'yamaha_sr500' }]]) } as unknown as ChatContext;
+      const ctx = { ui: () => ui, setUi: (f: (s: Loaded) => Loaded) => { ui = f(ui); }, place: (x: Loaded) => { ui = x; }, designs: new Map([['design-1', { config: bore(99).config, template: 'yamaha_sr500' }]]) } as unknown as ChatContext;
       await runTool(tool, input, ctx);
       return track(before, ui);
     };
