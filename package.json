@@ -4,13 +4,14 @@
   "scripts": {
     "dev": "vite",
     "build:wasm": "scripts/build-wasm.sh",
-    "build": "scripts/build-wasm.sh && tsc && vite build",
+    "build": "scripts/build-wasm.sh && npm run typecheck && vite build",
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc && tsc -p scripts"
   },
   "license": "AGPL-3.0-only",
   "type": "module",
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

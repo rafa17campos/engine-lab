@@ -12,9 +12,9 @@ npm install
 npm run dev          # Vite dev server, http://localhost:5173
 npm test             # vitest: physics checks, presets, road model, Rust/TS parity
 npx vitest run tests/road.test.ts      # one file; prefer this while iterating
-npm run typecheck    # tsc
+npm run typecheck    # tsc, the app and tests and then scripts/
 npm run build:wasm   # Rust -> src/core/wasm (rustup target add wasm32-unknown-unknown)
-npm run build        # build:wasm + tsc + vite build
+npm run build        # build:wasm + typecheck + vite build
 ```
 
 A few tests run the full model for many cycles. On a busy machine they can take over a
