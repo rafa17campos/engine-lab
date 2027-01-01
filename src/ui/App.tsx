@@ -13,7 +13,7 @@ import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved, type Saved, toSave } from './savedEngine';
 import { forget, readStored, store } from './storage';
-import { changed, designed, repaired, withEcu } from './edits';
+import { changed, designed, nextStep, repaired, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
@@ -110,6 +110,8 @@ export function App() {
   const [ui, setUiNow] = useState<Loaded>(start.ui);
   const simple = useSimpleMode(start, ui, setUiNow);
   const setUi = simple.fromComplete;
+  const uiNow = useRef(ui);
+  uiNow.current = ui;
   const importInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>('cycle');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -394,8 +396,9 @@ export function App() {
         const mild = withChanges([['intakeOpen', 5], ['intakeClose', 35], ['exhaustOpen', 35], ['exhaustClose', 5]]);
         runSweep(effectiveConfig(mild), (s) => {
           setBaseline(s);
-          const wild = JSON.parse(JSON.stringify(mild)) as UiState;
-          for (const [k, v] of [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]] as const) (param(k).set as (s: UiState, v: number) => void)(wild, v);
+          // The user may have gone on to something else while the sweep ran.
+          const wild = nextStep(uiNow.current, mild, [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]]);
+          if (!wild) return;
           setUi(wild);
           runSweep(effectiveConfig(wild), undefined, undefined, true);
         }, undefined, true);

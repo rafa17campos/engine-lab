@@ -4,6 +4,7 @@ import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
 import { Assessment, hasProblems, ofEngine, Points, problemsLeft, repair, RepairStep } from '../core/repair';
+import { engineKey } from './edits';
 import { figures, num, problemName } from './format';
 import type { useSimulation } from './useSimulation';
 
@@ -63,9 +64,6 @@ export function useRepair(sim: ReturnType<typeof useSimulation>) {
   const cancel = () => { live.current++; sim.repair.cancel(); setRun((r) => (r ? { ...r, searching: undefined, stuck: true, final: r.steps[r.steps.length - 1]?.after } : r)); };
   return { run, start, cancel, busy: !!run?.searching, discard: () => setRun(null) };
 }
-
-/** An engine whatever point it is at: the search runs it over its whole range at full pedal. */
-const engineKey = (e: EngineConfig) => JSON.stringify({ ...e, operating: undefined });
 
 /** Problems that matter (not the notes that are only information), by how bad. */
 function tally(a: Assessment, speeds: number) {
