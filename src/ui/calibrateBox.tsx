@@ -7,7 +7,7 @@ import { num } from './format';
 import { clock, LearnProgress, timeLeft } from './progress';
 import { mapKey } from '../core/engineMap';
 import { loadCalibration } from './calibrationCache';
-import { CalibrationRun, forgetRun, restoreRun, saveRun, workDone } from './calibrationRun';
+import { CalibrationRun, forgetRun, restoreRun, saveRun, shownRun, workDone } from './calibrationRun';
 import { isQuick, usePrecision } from './precision';
 import { CALIBRATION_POOL_SIZE, type useSimulation } from './useSimulation';
 
@@ -135,32 +135,34 @@ export function useCalibration(sim: ReturnType<typeof useSimulation>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, error]);
 
-  /** A stock engine: its calibration for the goal may come with the site, ready to see. */
+  /** The one that comes with the site for the engine and the goal on screen, if it has it. Apart from the user's own, which it never replaces. */
+  const [shipped, setShipped] = useState<CalibrationRun | null>(null);
   const loadShipped = (config: EngineConfig) => {
-    if (sim.calibrate.busy || !config.ecu?.enabled) return;
-    // A run of the user's own, finished or half done, is never replaced behind their back.
-    if (run && !run.shipped && (run.phase !== 'done' || (mapKey(run.config) === mapKey(config) && run.goal === goal))) return;
-    const key = mapKey(config);
+    if (!config.ecu?.enabled) return;
     let live = true;
-    loadCalibration(key, goal).then((c) => {
+    loadCalibration(mapKey(config), goal).then((c) => {
       if (!live) return;
-      if (!c) { setRunState((r) => (r?.shipped ? null : r)); return; }
-      const n = c.cells.length + c.boosts.length;
-      setRunState({ config, goal, quick: false, phase: 'done', boosts: c.boosts, cells: c.cells, checked: [], done: n, total: n, startedAt: 0, ecu: c.ecu, shipped: c.seconds });
+      const n = c ? c.cells.length + c.boosts.length : 0;
+      setShipped(c && { config, goal, quick: false, phase: 'done', boosts: c.boosts, cells: c.cells, checked: [], done: n, total: n, startedAt: 0, ecu: c.ecu, shipped: c.seconds });
     });
     return () => { live = false; };
   };
-  return { run, goal, setGoal, start, resume, cancel, loadShipped, busy, discard: () => setRun(null) };
+  return {
+    goal, setGoal, start, resume, cancel, loadShipped, busy,
+    shown: (key: string) => shownRun(run, shipped, key, goal),
+    discard: (r: CalibrationRun) => (r === shipped ? setShipped(null) : setRun(null)),
+  };
 }
 
 /** Automatic calibration of the ECU maps for a goal, with the result to compare and apply. */
 export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeof useCalibration>; config: EngineConfig; onApply: (ecu: EcuConfig) => void }) {
   const { t } = useTranslation();
-  const run = cal.run;
+  const key = mapKey(config);
+  const run = cal.shown(key);
   const [precision] = usePrecision();
   // Half done, it goes on in the mode it started in, whatever the app is in now.
   const quick = run && run.phase !== 'done' ? run.quick : precision === 'quick';
-  const stale = !!run && mapKey(run.config) !== mapKey(config);
+  const stale = !!run && mapKey(run.config) !== key;
   // Tick the clock while it runs.
   const [, tick] = useState(0);
   useEffect(() => {
@@ -174,7 +176,6 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
   const goal = goals.includes(cal.goal) ? cal.goal : goals[0];
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (goal !== cal.goal && !cal.busy) cal.setGoal(goal); }, [goal]);
-  const key = mapKey(config);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => cal.loadShipped(config), [key, cal.goal]);
   return (
@@ -210,14 +211,14 @@ export function CalibrationBox({ cal, config, onApply }: { cal: ReturnType<typeo
           })}</p>
           <div className="calibrate-actions">
             <button className="primary" onClick={cal.resume}>▶ {t('calibrate.resume')}</button>
-            <button onClick={cal.discard}>{t('calibrate.discard')}</button>
+            <button onClick={() => cal.discard(run)}>{t('calibrate.discard')}</button>
           </div>
         </div>
       )}
       {run?.error && <p className="warn-text">⚠ {run.error}</p>}
       {run?.shipped !== undefined && run.phase === 'done' && <p className="hint">{t('calibrate.shipped', { minutes: num(run.shipped / 60, 0) })}</p>}
       {run?.phase === 'done' && run.quick && <p className="hint">{t('calibrate.madeQuick')}</p>}
-      {run?.phase === 'done' && run.ecu && <CalibrationResult run={run} stale={stale} onApply={() => { onApply(run.ecu!); cal.discard(); }} onDiscard={cal.discard} />}
+      {run?.phase === 'done' && run.ecu && <CalibrationResult run={run} stale={stale} onApply={() => { onApply(run.ecu!); cal.discard(run); }} onDiscard={() => cal.discard(run)} />}
     </section>
   );
 }
