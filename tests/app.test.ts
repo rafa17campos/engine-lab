@@ -99,3 +99,37 @@ describe('another engine in the place of the one loaded', () => {
     expect(app.field('Mass').value).toBe('4321');
   });
 });
+
+describe('a run that fails says why, on its own engine only', () => {
+  const WHY = 'RuntimeError: unreachable';
+  for (const [tab, run, kind] of [['dyno', 'Run dyno sweep', 'sweep'], ['spark', 'Run spark sweep', 'spark']]) {
+    it(tab, async () => {
+      const app = await appScreen();
+      await app.preset(PETROL);
+      await app.tab(tab);
+      await app.click(app.button(run));
+      await last(app, kind).answer({ kind: 'error', message: WHY });
+      expect(app.all('[role=alert]').map((x) => x.textContent).join()).toContain(WHY);
+      await app.preset('honda_ra121e');
+      expect(app.text()).not.toContain(WHY);
+      await app.preset(PETROL);
+      expect(app.text()).toContain(WHY);
+    });
+  }
+
+  it('the drive test, and the sweep before one that changes gear', async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('drive');
+    await app.click(app.button('Compute the test'));
+    await last(app, 'drive').answer({ kind: 'error', message: WHY });
+    expect(app.text()).toContain(WHY);
+    app.button('Compute again');
+    await app.type(app.field('Gearbox'), 'manual');
+    await app.click(app.button('Compute again'));
+    expect(app.text()).not.toContain(WHY);
+    await last(app, 'fullLoad').answer({ kind: 'error', message: WHY });
+    expect(app.text()).toContain(WHY);
+    app.button('Compute again');
+  });
+});

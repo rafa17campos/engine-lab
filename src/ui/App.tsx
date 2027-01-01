@@ -35,6 +35,7 @@ const ChatPanel = part(() => import('./chat/ChatPanel'));
 const WavesTab = part(() => import('./waves/wavesTab'));
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
+import { mapKey } from '../core/engineMap';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
 import { typedNumber } from './typing';
 import { EngineSound, PullPosition, SoundPoint, soundPoint } from './sound';
@@ -57,6 +58,9 @@ const TAB_GROUPS: { id: string; tabs: Tab[] }[] = [
 const TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 /** Pedal step for the turbo response: from part load (no boost asked), for a few seconds. */
 const LAG_FROM_PEDAL = 0.25, LAG_SECONDS = 3;
+
+/** Why a sweep failed, and of which engine: with another one loaded, it says nothing. */
+interface JobError { message: string; engine: string }
 
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
@@ -257,7 +261,7 @@ export function App() {
     if (lim) setMaxRpm(lim);
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
-  const [sweepError, setSweepError] = useState<string | null>(null);
+  const [sweepError, setSweepError] = useState<JobError | null>(null);
   const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
@@ -288,10 +292,12 @@ export function App() {
         setSweep(s);
         onDone?.(s);
       },
-      (message) => { guided.current.sweep = false; setProgress(null); setSweepError(message); },
+      (message) => { guided.current.sweep = false; setProgress(null); setSweepError({ message, engine: mapKey(cfg) }); },
       quick,
     );
   };
+
+  const errorOf = (e: JobError | null) => (e && e.engine === mapKey(config) ? e.message : null);
 
   const cancelSweep = () => { guided.current.sweep = false; sim.sweep.cancel(); setProgress(null); };
 
@@ -334,7 +340,7 @@ export function App() {
   const cancelAnalysis = () => { guided.current.analysis = false; sim.analysis.cancel(); setSparkProgress(null); setLagBusy(false); };
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
-  const [sparkError, setSparkError] = useState<string | null>(null);
+  const [sparkError, setSparkError] = useState<JobError | null>(null);
   const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
     cancelAnalysis();
     guided.current.analysis = byGuide;
@@ -354,7 +360,7 @@ export function App() {
         guided.current.analysis = false;
         setSparkProgress(null);
         if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
-        else setSparkError(m.message);
+        else setSparkError({ message: m.message, engine: mapKey(cfg) });
       }
     });
   };
@@ -771,7 +777,7 @@ export function App() {
                       sweep={sweep}
                       baseline={baseline}
                       progress={progress}
-                      error={sweepError}
+                      error={errorOf(sweepError)}
                       stale={!!sweep && sweep.configKey !== configKey(config)}
                       rpm={config.operating.rpm}
                       maxRpm={maxRpm}
@@ -787,7 +793,7 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={sparkError} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
+                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
                     <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
