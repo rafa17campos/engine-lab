@@ -15,6 +15,8 @@ export interface OwnEngine {
   stock: boolean;
   /** Saved before this mode took notes: nobody knows whether the visitor changed it, or a new version did. */
   old: boolean;
+  /** Saved with damaged ECU maps, and opened with the ones it had to begin with; until it is changed. */
+  ecuLost?: true;
 }
 
 /**
@@ -126,7 +128,7 @@ function update(state: SimpleState, at: number, ui: Loaded): SimpleState {
   const o = state.own[at];
   if (o.engine === ui) return state;
   const same = sameEngine(o.engine, ui);
-  const entry: OwnEngine = { id: o.id, rev: same ? o.rev : unique(), engine: ui, stock: isStock(ui), old: same ? o.old : print(ui) === state.old };
+  const entry: OwnEngine = { id: o.id, rev: same ? o.rev : unique(), engine: ui, stock: isStock(ui), old: same ? o.old : print(ui) === state.old, ...(same && o.ecuLost ? { ecuLost: true } : {}) };
   return { ...state, own: state.own.map((x, i) => (i === at ? entry : x)) };
 }
 
@@ -313,11 +315,11 @@ export function asToday(state: SimpleState, ui: Loaded): Loaded {
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isPoint = (x: unknown): x is { rpm: number; throttle: number } => isObject(x) && Number.isFinite(x.rpm) && Number.isFinite(x.throttle);
 
-/** A saved engine, with what was added since from its preset; null if it is not one. */
-function engineOf(x: unknown): UiState | null {
+/** A saved engine, with what was added since from its preset; null if it is not one. `lostEcu`: as in `openSaved`. */
+function engineOf(x: unknown, lostEcu: () => void): UiState | null {
   if (!isObject(x) || typeof x.presetId !== 'string' || !Object.hasOwn(PRESETS, x.presetId) || !isObject(x.config)) return null;
   try {
-    const s = openSaved({ ...x, extras: isObject(x.extras) ? x.extras : {} } as unknown as UiState);
+    const s = openSaved({ ...x, extras: isObject(x.extras) ? x.extras : {} } as unknown as UiState, lostEcu);
     if (s && !isPoint(s.config.operating)) s.config.operating = originalEngine(x.presetId).config.operating;
     return s ?? null;
   } catch {
@@ -358,12 +360,13 @@ export function parseSimple(text: string | null): SimpleState {
   list.forEach((o, i) => {
     // Before they had a number, the list was of engines, and `open` a place in it.
     const numbered = isObject(o) && Number.isInteger(o.id) && !own.some((x) => x.id === o.id);
-    const engine = engineOf(isObject(o) && 'engine' in o ? o.engine : o);
+    let ecuLost = isObject(o) && o.ecuLost === true;
+    const engine = engineOf(isObject(o) && 'engine' in o ? o.engine : o, () => { ecuLost = true; });
     if (!engine) { if (unread.length < MAX_UNREAD && isUnread(o)) unread.push(o); return; }
     const id = numbered ? ((o as Record<string, unknown>).id as number) : next++;
     if (s.open === (numbered ? id : i)) open = id;
     const stock = isObject(o) && o.stock === true;
-    own.push({ id, rev: isObject(o) && Number.isInteger(o.rev) ? (o.rev as number) : 0, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true });
+    own.push({ id, rev: isObject(o) && Number.isInteger(o.rev) ? (o.rev as number) : 0, engine: stock ? as(engine.presetId, engine) : engine, stock, old: isObject(o) && o.old === true, ...(ecuLost && !stock ? { ecuLost } : {}) });
   });
   return { own, open, removed: ids(s.removed), ...parseAbout(s), unread };
 }

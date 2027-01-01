@@ -428,6 +428,19 @@ describe('reading what was saved of the simple mode', () => {
     expect(new Set(parseSimple(JSON.stringify({ own: [good(1), good(1)], open: 1 })).own.map((o) => o.id)).size).toBe(2);
   });
 
+  it('keeps an engine with damaged ECU maps, with the original ones, and knows it until it is changed', () => {
+    const own = engine('vw_15etsi', (e) => { e.cylinders.bore = 0.08; }), damaged: Loaded = JSON.parse(JSON.stringify(own));
+    damaged.config.ecu!.spark!.z[0] = [];
+    const s = parseSimple(JSON.stringify({ own: [good(2), { ...good(5), engine: damaged }], open: 5 }));
+    expect(s.own.map((o) => [o.id, o.rev, o.ecuLost])).toEqual([[2, 20, undefined], [5, 50, true]]);
+    expect(s.own[1].engine.config).toEqual(own.config);
+    expect(s).toMatchObject({ open: 5, unread: [] });
+    expect(parseSimple(written(s))).toEqual(s);
+    const on = (e: Loaded) => track(s, { ...e, mine: 5 }).own[1];
+    expect(on({ ...own, config: { ...own.config, operating: { rpm: 4321, throttle: 0.3 } } }).ecuLost).toBe(true);
+    expect(on(engine('vw_15etsi', (e) => { e.cylinders.bore = 0.079; }))).not.toHaveProperty('ecuLost');
+  });
+
   it('writes back the engines of presets it does not have, within reason', () => {
     const unknown = (id: number, more = '') => ({ id, rev: id, engine: { presetId: 'from_tomorrow', config: { cylinders: 3, more } } });
     const s = parseSimple(JSON.stringify({ own: [unknown(7), good(2), null, { id: 9 }, unknown(8, 'x'.repeat(60_000))], open: 7 }));
