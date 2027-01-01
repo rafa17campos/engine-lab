@@ -185,7 +185,7 @@ class Context {
   state = 'running';
   currentTime = 0;
   sampleRate = 8000;
-  sources: { stopped: boolean }[] = [];
+  sources: { stopped: boolean; onended?: () => void }[] = [];
   closed = false;
   destination = {};
   constructor() { Context.last = this; Context.made.push(this); }
@@ -263,6 +263,21 @@ describe('the app\'s own sound while driving', () => {
     await settled();
     expect(Context.last.sources).toHaveLength(1);
     expect(ended).toBe(1);
+  });
+
+  it('a run that takes the place of another ends it, for whoever asked for it, and the steady sound waits for the last', () => {
+    vi.stubGlobal('AudioContext', Context);
+    const s = new EngineSound(), ended: string[] = [];
+    s.play(p[1], e);
+    s.playPull([p[1], p[2]], e, () => ended.push('pull'));
+    s.playSequence([p[1], p[2]], [0, 0.05], 0.1, e, () => ended.push('run'));
+    expect(ended).toEqual(['pull']);
+    expect(s.clipTime()).toBe(0);
+    const { sources } = Context.last;
+    expect(sources).toHaveLength(3);
+    sources[2].onended!();
+    expect(ended).toEqual(['pull', 'run']);
+    expect(sources).toHaveLength(4);
   });
 });
 
