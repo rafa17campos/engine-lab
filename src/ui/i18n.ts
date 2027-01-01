@@ -336,7 +336,7 @@ const en = {
     decisions: 'Decisions',
     checked: 'Corrected after simulating it',
     draft: 'Simulated: {{power}} kW and {{torque}} N·m at full pedal (asked for {{target}} kW).',
-    result: 'The engine: {{count}} cylinders, {{litres}} L, {{power}} kW ({{hp}} CV) and {{torque}} N·m, revs to {{limit}} rpm (asked for {{target}} kW).',
+    result: 'The engine: {{count}} cylinders, {{litres}} L, {{power}} kW ({{hp}} hp) and {{torque}} N·m, revs to {{limit}} rpm (asked for {{target}} kW).',
     healthy: 'No problems at full pedal across the range.',
     left: 'Left: {{list}}. The design only tries changes for what would stop or break the engine.',
     use_: 'Use this engine',

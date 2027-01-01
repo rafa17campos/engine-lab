@@ -62,11 +62,11 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
   const defaultShiftRpm = () => Math.round(((revLimit ?? 6000) * 0.75) / 100) * 100;
   const [shift, setShift] = useState<ShiftSpec>(() => ({ box: 'fixed', mode: 'optimal', rpm: defaultShiftRpm(), time: 0.3, torqueCut: true, blip: true }));
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
-  const latest = useRef(vehicle);
-  latest.current = vehicle;
   const [duration, setDuration] = useState(8);
   const [pedal, setPedal] = useState<PedalPoint[]>(() => pedalPreset('floor', 8));
   const [startRpm, setStartRpm] = useState(1500);
+  const latest = useRef({ vehicle, shift, startRpm });
+  latest.current = { vehicle, shift, startRpm };
   const [data, setData] = useState<DriveData | null>(null);
   // Real time or full model, once chosen; until then, real time if the engine has a map.
   const [view, setView] = useState<DriveView | null>(null);
@@ -82,9 +82,9 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
    * (which saves the sweep), and the CVT's line of least fuel comes from it.
    */
   const run = (config: EngineConfig, map?: EngineMap | null) => {
-    // The vehicle as it is once a number still being typed counts, not as it was when the button was drawn.
+    // The settings as they are once a number still being typed counts, not as they were when the button was drawn.
     finishTyping();
-    const vehicle = latest.current;
+    const { vehicle, shift, startRpm } = latest.current;
     // A map that finishes learning meanwhile must not take the test off the screen.
     setView('full');
     const car = vehicle.mode === 'car';
@@ -383,10 +383,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
               </label>
             )}
             {geared(drive.shift.box) && drive.shift.mode === 'rpm' && (
-              <label>
-                {t('drive.shift.at')}
-                <input type="number" className="num-input" min={1000} max={25000} step={100} value={drive.shift.rpm} onChange={(e) => Number(e.target.value) >= 1000 && drive.setShift({ ...drive.shift, rpm: Number(e.target.value) })} /> rpm
-              </label>
+              <NumField label={t('drive.shift.at')} value={drive.shift.rpm} min={1000} max={25000} step={100} unit="rpm" onChange={(rpm) => drive.setShift({ ...drive.shift, rpm })} />
             )}
             {boxTimes(drive.shift.box).length > 1 && (
               <label title={t(`drive.shift.timeHelp.${drive.shift.box}`)}>
@@ -413,10 +410,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
               </select>
             </label>
             <NumField label={t('drive.mass')} value={v.mass} min={50} max={5000} step={10} unit="kg" onChange={(x) => set({ mass: x })} />
-            <label>
-              {t('drive.startRpm')}
-              <input type="number" className="num-input" min={800} max={20000} step={100} value={drive.startRpm} onChange={(e) => Number(e.target.value) >= 800 && drive.setStartRpm(Number(e.target.value))} /> rpm
-            </label>
+            <NumField label={t('drive.startRpm')} value={drive.startRpm} min={800} max={20000} step={100} unit="rpm" onChange={drive.setStartRpm} />
           </>
         )}
         <label>

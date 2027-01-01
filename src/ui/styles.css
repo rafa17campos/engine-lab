@@ -646,7 +646,7 @@ button.link.small { font-size: 12.5px; }
 .design h2, .design h3 { margin: 4px 0 0; }
 .design p { margin: 0; line-height: 1.5; max-width: 110ch; }
 .design-form { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.design-form label { display: flex; gap: 8px; align-items: center; }
+.design-form label, .design-power { display: flex; gap: 8px; align-items: center; }
 .design-form input[type='number'] { width: 7em; }
 .design-decisions { margin: 0; padding-left: 22px; line-height: 1.5; max-width: 110ch; }
 .design-decisions li { margin-bottom: 4px; }
