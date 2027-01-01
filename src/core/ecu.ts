@@ -196,6 +196,15 @@ export function defaultEgrMap(x: number[], diesel: boolean): Map2D {
 /** Highest EGR rate target the ECU takes. */
 export const EGR_MAX_RATE = 0.6;
 
+/** The lowest and the highest value a cell of each map takes, as it is stored. */
+export const MAP_RANGE = {
+  spark: [-30, 60], lambda: [0.6, 2.5], enrich: [0.6, 2.5], boost: [0, 4e5], injection: [-20, 40],
+  smoke: [1, 3], egr: [0, EGR_MAX_RATE], camIntake: [0, 70], camExhaust: [0, 70],
+} satisfies Partial<Record<keyof EcuConfig, [number, number]>>;
+export type EcuMapId = keyof typeof MAP_RANGE;
+/** A map's value, or the nearest that it takes. */
+export const inMapRange = (id: EcuMapId, v: number) => Math.min(Math.max(v, MAP_RANGE[id][0]), MAP_RANGE[id][1]);
+
 /** Pedal range over which the full-pedal enrichment blends in. */
 export const ENRICH_PEDAL = { from: 0.85, to: 0.95 };
 

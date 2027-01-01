@@ -2,14 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalibrationBox, useCalibration } from './calibrateBox';
 import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
-import { defaultEgrMap, EcuConfig, flatCamMap, Map1D, Map2D } from '../core/ecu';
+import { defaultEgrMap, EcuConfig, type EcuMapId, flatCamMap, inMapRange, Map1D, Map2D } from '../core/ecu';
 import { FUELS } from '../core/thermo/fuels';
 import { CycleResult } from '../core/simulator';
 import { num } from './format';
 import { Intro } from './intro';
+import { moveSelection, type Selection } from './mapEdit';
+import { NumField } from './numField';
 import { originalEcu, UiState } from './params';
-
-export type MapId = 'spark' | 'lambda' | 'enrich' | 'boost' | 'injection' | 'smoke' | 'egr' | 'camIntake' | 'camExhaust';
+import { typedNumber } from './typing';
 
 interface MapSpec {
   /** Shown value = stored × scale. */
@@ -20,7 +21,7 @@ interface MapSpec {
   rows?: 'charge' | 'pedal';
 }
 
-const SPECS: Record<MapId, MapSpec> = {
+const SPECS: Record<EcuMapId, MapSpec> = {
   spark: { scale: 1, step: 1, digits: 1, rows: 'charge' },
   lambda: { scale: 1, step: 0.01, digits: 2, rows: 'charge' },
   enrich: { scale: 1, step: 0.01, digits: 2 },
@@ -32,8 +33,8 @@ const SPECS: Record<MapId, MapSpec> = {
   camExhaust: { scale: 1, step: 2, digits: 0, rows: 'pedal' },
 };
 
-export function availableMaps(ecu: EcuConfig | undefined): MapId[] {
-  return (['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as MapId[]).filter((m) => ecu?.[m]);
+export function availableMaps(ecu: EcuConfig | undefined): EcuMapId[] {
+  return (['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as EcuMapId[]).filter((m) => ecu?.[m]);
 }
 
 /** Every map as a grid of rows (1D maps: one row). */
@@ -51,15 +52,15 @@ function nearest(axis: number[], v: number): number {
   return best;
 }
 
-interface Selection { i0: number; j0: number; i1: number; j1: number }
 const inSel = (s: Selection | null, i: number, j: number) =>
   !!s && i >= Math.min(s.i0, s.i1) && i <= Math.max(s.i0, s.i1) && j >= Math.min(s.j0, s.j1) && j <= Math.max(s.j0, s.j1);
 
-export function EcuTab({ config, ui, result, onChange, onEnable, calibration, liveConfig }: {
+export function EcuTab({ config, computed, ui, result, onChange, onEnable, calibration }: {
+  /** The engine as set now: its maps are the ones shown, edited and calibrated. */
   config: EngineConfig;
-  /** The automatic calibration, and the engine as set now (the one it calibrates). */
+  /** The one the result is of: another, while the last change is being computed. */
+  computed: EngineConfig;
   calibration: ReturnType<typeof useCalibration>;
-  liveConfig: EngineConfig;
   /** The engine as edited: its original calibration is what "reset" goes back to. */
   ui: UiState;
   result: CycleResult;
@@ -70,7 +71,7 @@ export function EcuTab({ config, ui, result, onChange, onEnable, calibration, li
   const ecu = config.ecu;
   const original = useMemo(() => originalEcu(ui), [ui]);
   const maps = availableMaps(ecu);
-  const [mapId, setMapId] = useState<MapId>('spark');
+  const [mapId, setMapId] = useState<EcuMapId>('spark');
   const id = maps.includes(mapId) ? mapId : maps[0];
   if (!ecu?.enabled || !id) {
     return (
@@ -89,7 +90,7 @@ export function EcuTab({ config, ui, result, onChange, onEnable, calibration, li
         <p>{t(diesel ? 'ecu.base.diesel' : 'ecu.base.petrol')}</p>
         <p>{t('ecu.base.limits')}</p>
       </details>
-      <LivePanel result={result} config={config} />
+      <LivePanel result={result} config={computed} />
       <div className="ecu-settings">
         {!diesel && (
           <label className="check">
@@ -97,13 +98,7 @@ export function EcuTab({ config, ui, result, onChange, onEnable, calibration, li
             {t('ecu.knockControl')}
           </label>
         )}
-        <label>
-          {t('ecu.revLimit')}{' '}
-          <input
-            type="number" min={1000} max={25000} step={100} value={ecu.revLimit} className="num-input"
-            onChange={(e) => { const v = Number(e.target.value); if (v >= 1000) onChange({ ...ecu, revLimit: v }); }}
-          /> rpm
-        </label>
+        <NumField label={t('ecu.revLimit')} value={ecu.revLimit} min={1000} max={25000} step={100} unit="rpm" onChange={(v) => onChange({ ...ecu, revLimit: v })} />
         {original && JSON.stringify(original) !== JSON.stringify(ecu) && (
           <button className="link" onClick={() => onChange(original)}>↺ {t('ecu.resetAll')}</button>
         )}
@@ -132,11 +127,11 @@ export function EcuTab({ config, ui, result, onChange, onEnable, calibration, li
         id={id}
         map={ecu[id]!}
         original={original?.[id]}
-        at={{ rpm: result.rpm, row: SPECS[id].rows === 'pedal' ? config.operating.throttle : result.ecu?.charge ?? 0 }}
+        at={{ rpm: result.rpm, row: SPECS[id].rows === 'pedal' ? computed.operating.throttle : result.ecu?.charge ?? 0 }}
         onChange={(m) => onChange({ ...ecu, [id]: m })}
         onRemove={(id === 'enrich' || id === 'egr' || id === 'camIntake' || id === 'camExhaust') && !original?.[id] ? () => onChange({ ...ecu, [id]: undefined }) : undefined}
       />
-      <CalibrationBox cal={calibration} config={liveConfig} onApply={onChange} />
+      <CalibrationBox cal={calibration} config={config} onApply={onChange} />
     </div>
   );
 }
@@ -184,7 +179,7 @@ function topRow(m: Map2D): Map1D {
 }
 
 function MapEditor({ id, map, original, at, onChange, onRemove }: {
-  id: MapId;
+  id: EcuMapId;
   map: Map1D | Map2D;
   original?: Map1D | Map2D;
   at: { rpm: number; row: number };
@@ -196,6 +191,7 @@ function MapEditor({ id, map, original, at, onChange, onRemove }: {
   const g = asGrid(map);
   const [sel, setSel] = useState<Selection | null>(null);
   const dragging = useRef(false);
+  const table = useRef<HTMLTableElement>(null);
   const [value, setValue] = useState('');
   useEffect(() => {
     const up = () => (dragging.current = false);
@@ -214,38 +210,46 @@ function MapEditor({ id, map, original, at, onChange, onRemove }: {
 
   const apply = (f: (v: number) => number) => {
     if (!sel) return;
-    const z = g.z.map((row, j) => row.map((v, i) => (inSel(sel, i, j) ? f(shown(v)) / spec.scale : v)));
+    const z = g.z.map((row, j) => row.map((v, i) => (inSel(sel, i, j) ? inMapRange(id, f(shown(v)) / spec.scale) : v)));
     onChange(fromGrid(map, z));
   };
   const round = (v: number) => Math.round(v / spec.step) * spec.step;
   const nudge = (k: number) => apply((v) => round(v + k * spec.step));
   const setAll = () => {
-    const v = Number(value.replace(',', '.'));
-    if (Number.isFinite(v)) apply(() => v);
+    const v = typedNumber(value);
+    if (v !== undefined) apply(() => v);
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement) return;
     if (e.key === '+' || e.key === '=') { e.preventDefault(); nudge(1); }
     if (e.key === '-') { e.preventDefault(); nudge(-1); }
+    const moved = e.target === table.current && moveSelection(sel, e.key, e.shiftKey, { i: mi, j: mj }, g.x.length, g.y.length);
+    if (moved) {
+      e.preventDefault();
+      setSel(moved);
+      table.current!.tBodies[0].rows[g.y.length - 1 - moved.j1].cells[moved.i1 + 1].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   };
   // Rows: highest charge/pedal at the top, like a map drawn with load going up.
   const rowOrder = g.y.map((_, j) => j).reverse();
   const heat = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5);
   const rowLabel = (y: number) => (spec.rows === 'charge' || spec.rows === 'pedal' ? `${num(y * 100, 0)} %` : '');
+  const place = (i: number, j: number) => `${num(g.x[i], 0)} rpm${spec.rows ? ` · ${rowLabel(g.y[j])}` : ''}`;
+  const count = sel ? (Math.abs(sel.i1 - sel.i0) + 1) * (Math.abs(sel.j1 - sel.j0) + 1) : 0;
 
   return (
     <div className="map-editor" onKeyDown={onKey}>
       <div className="map-tools">
-        <span className="hint">{sel ? t('ecu.selected', { count: (Math.abs(sel.i1 - sel.i0) + 1) * (Math.abs(sel.j1 - sel.j0) + 1) }) : t('ecu.selectHint')}</span>
+        <span className="hint" role="status">{!sel ? t('ecu.selectHint') : count > 1 ? t('ecu.selected', { count }) : `${place(sel.i1, sel.j1)}: ${num(shown(g.z[sel.j1]?.[sel.i1]), spec.digits)}`}</span>
         <button onClick={() => nudge(-1)} disabled={!sel} aria-label={t('ecu.minus')}>− {num(spec.step, spec.digits)}</button>
         <button onClick={() => nudge(1)} disabled={!sel} aria-label={t('ecu.plus')}>+ {num(spec.step, spec.digits)}</button>
         <input className="num-input" value={value} placeholder={t('ecu.value')} aria-label={t('ecu.value')} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && setAll()} />
-        <button onClick={setAll} disabled={!sel || value === ''}>{t('ecu.set')}</button>
+        <button onClick={setAll} disabled={!sel || typedNumber(value) === undefined}>{t('ecu.set')}</button>
         {changedFromOriginal && <button className="link" onClick={() => original && onChange(original)}>↺ {t('ecu.reset')}</button>}
         {onRemove && <button className="link" onClick={onRemove}>✕ {t('ecu.removeMap')}</button>}
       </div>
       <div className="map-scroll">
-        <table className="map-table" tabIndex={0} aria-label={t(`ecu.maps.${id}.name`)}>
+        <table ref={table} className="map-table" tabIndex={0} aria-label={t(`ecu.maps.${id}.name`)}>
           <thead>
             <tr>
               <th className="corner">{spec.rows ? t(`ecu.rows.${spec.rows}`) : ''} \ rpm</th>
@@ -269,7 +273,7 @@ function MapEditor({ id, map, original, at, onChange, onRemove }: {
                         setSel(e.shiftKey && sel ? { ...sel, i1: i, j1: j } : { i0: i, j0: j, i1: i, j1: j });
                       }}
                       onMouseEnter={() => dragging.current && setSel((p) => (p ? { ...p, i1: i, j1: j } : p))}
-                      title={`${num(g.x[i], 0)} rpm${spec.rows ? ` · ${rowLabel(g.y[j])}` : ''}`}
+                      title={place(i, j)}
                     >
                       {num(s, spec.digits)}
                     </td>

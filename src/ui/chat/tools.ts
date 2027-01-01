@@ -6,7 +6,7 @@ import { FUELS } from '../../core/thermo/fuels';
 import { Points, problemsLeft, repair, replay } from '../../core/repair';
 import { CycleResult } from '../../core/simulator';
 import { CalibrationGoal, calibrationGoals, CellOutcome, isDieselConfig, limitsFor } from '../../core/calibrate';
-import { defaultEcu, EcuConfig, EGR_MAX_RATE, Map1D, Map2D } from '../../core/ecu';
+import { defaultEcu, EcuConfig, type EcuMapId, inMapRange, Map1D, Map2D } from '../../core/ecu';
 import { mapKey } from '../../core/engineMap';
 import { loadCalibration, ShippedCalibration } from '../calibrationCache';
 import { PRESETS } from '../../core/engines/presets';
@@ -38,18 +38,17 @@ export interface ChatContext {
 }
 
 /** ECU maps the chat can read and change, with the factor from stored to shown units and the row axis. */
-const ECU_MAPS = ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as const;
-type EcuMapId = (typeof ECU_MAPS)[number];
-const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge' | 'pedal'; min: number; max: number }> = {
-  spark: { unit: 'deg BTDC', factor: 1, rows: 'charge', min: -30, max: 60 },
-  lambda: { unit: 'lambda', factor: 1, rows: 'charge', min: 0.6, max: 2.5 },
-  enrich: { unit: 'lambda at full pedal', factor: 1, min: 0.6, max: 2.5 },
-  boost: { unit: 'bar gauge at full pedal (the pedal scales it; on a diesel, what goes over the turbo boost of the engine only comes in from 85 to 95 % pedal)', factor: 1e-5, min: 0, max: 4 },
-  injection: { unit: 'deg BTDC, start of injection', factor: 1, rows: 'pedal', min: -20, max: 40 },
-  smoke: { unit: 'richest lambda the smoke limiter allows', factor: 1, min: 1, max: 3 },
-  egr: { unit: '% of the charge (rate target)', factor: 100, rows: 'pedal', min: 0, max: EGR_MAX_RATE * 100 },
-  camIntake: { unit: 'deg crank, intake advance', factor: 1, rows: 'pedal', min: 0, max: 70 },
-  camExhaust: { unit: 'deg crank, exhaust retard', factor: 1, rows: 'pedal', min: 0, max: 70 },
+const ECU_MAPS = ['spark', 'lambda', 'enrich', 'boost', 'injection', 'smoke', 'egr', 'camIntake', 'camExhaust'] as const satisfies readonly EcuMapId[];
+const MAP_UNITS: Record<EcuMapId, { unit: string; factor: number; rows?: 'charge' | 'pedal' }> = {
+  spark: { unit: 'deg BTDC', factor: 1, rows: 'charge' },
+  lambda: { unit: 'lambda', factor: 1, rows: 'charge' },
+  enrich: { unit: 'lambda at full pedal', factor: 1 },
+  boost: { unit: 'bar gauge at full pedal (the pedal scales it; on a diesel, what goes over the turbo boost of the engine only comes in from 85 to 95 % pedal)', factor: 1e-5 },
+  injection: { unit: 'deg BTDC, start of injection', factor: 1, rows: 'pedal' },
+  smoke: { unit: 'richest lambda the smoke limiter allows', factor: 1 },
+  egr: { unit: '% of the charge (rate target)', factor: 100, rows: 'pedal' },
+  camIntake: { unit: 'deg crank, intake advance', factor: 1, rows: 'pedal' },
+  camExhaust: { unit: 'deg crank, exhaust retard', factor: 1, rows: 'pedal' },
 };
 const grid = (m: Map1D | Map2D): number[][] => ('y' in m ? m.z : [m.z]);
 
@@ -403,7 +402,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
         }));
         if (!hit) return fail('no cell within those rpm and row ranges');
       }
-      const clamped = z.map((row) => row.map((x) => Math.min(Math.max(x, u.min / u.factor), u.max / u.factor)));
+      const clamped = z.map((row) => row.map((x) => inMapRange(id, x)));
       const next = ('y' in m ? { ...m, z: clamped } : { ...m, z: clamped[0] }) as Map1D & Map2D;
       ctx.setUi((s) => {
         const n: UiState = JSON.parse(JSON.stringify(s));

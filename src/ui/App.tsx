@@ -35,6 +35,7 @@ const WavesTab = lazy(() => import('./waves/wavesTab'));
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
+import { typedNumber } from './typing';
 import { EngineSound, PullPosition, SoundPoint, soundPoint } from './sound';
 import { CycleStrip, DiagnosticsPanel, GeometrySummary, indexOfAngle } from './inspector';
 import { diagnoseGeometry, diagnoseResult, SEVERITY_ORDER } from '../core/diagnostics';
@@ -740,12 +741,12 @@ export function App() {
                   {tab === 'cycle' && <CycleTab config={out?.config ?? config} result={r} markerIndex={index} onPickIndex={pickIndex} onPickAngle={pickAngle} />}
                   {tab === 'ecu' && (
                     <EcuTab
-                      config={out?.config ?? config}
+                      config={config}
+                      computed={out?.config ?? config}
                       ui={ui}
                       result={r}
                       onChange={setEcu}
                       calibration={calibration}
-                      liveConfig={config}
                       onEnable={() => setEcu(ui.config.ecu ? { ...ui.config.ecu, enabled: true } : defaultEcu(ui.config))}
                     />
                   )}
@@ -856,8 +857,8 @@ function Control({ def, ui, original, onChange }: { def: ParamDef; ui: UiState; 
   const at = (x: number) => `calc(8px + (100% - 16px) * ${Math.min(Math.max(f(x), 0), 1)})`;
   const commit = (raw: string) => {
     setEditing(false);
-    const x = Number(raw.replace(',', '.').replace('−', '-'));
-    if (Number.isFinite(x)) onChange(def, Math.min(Math.max(x, def.min), def.max));
+    const x = typedNumber(raw);
+    if (x !== undefined) onChange(def, Math.min(Math.max(x, def.min), def.max));
   };
   return (
     <div className={`control${locked ? ' locked' : ''}`}>
