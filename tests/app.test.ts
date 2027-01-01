@@ -59,15 +59,47 @@ describe('a number still being typed counts for what the button starts', () => {
     expect(last(app, 'drive').spec).toMatchObject({ startRpm: 800 });
   });
 
-  it('a setting of the engine, for the drive test', async () => {
-    const app = await appScreen();
-    await app.preset(PETROL);
-    await app.tab('drive');
+  /** The bore, typed and not yet finished. */
+  const typeBore = async (app: App, mm: string) => {
     const bore = app.all('.control').find((c) => c.textContent!.startsWith('Bore'))!;
     await app.click(bore.querySelector<HTMLElement>('button.value')!);
-    await app.typeIn(bore.querySelector<HTMLInputElement>('.value-edit')!, '80');
-    await app.click(app.button('Compute the test'));
-    expect(last(app, 'drive').config.cylinders.bore).toBeCloseTo(0.08, 9);
+    await app.typeIn(bore.querySelector<HTMLInputElement>('.value-edit')!, mm);
+  };
+
+  it.each([
+    ['the drive test', 'drive', 'Compute the test'],
+    ['the map to drive on', 'drive', 'Learn the engine'],
+    ['the map of the routes', 'road', 'Learn the engine'],
+    ['the dyno', 'dyno', 'Run dyno sweep'],
+    ['the spark sweep', 'spark', 'Run spark sweep'],
+    ['the turbo response', 'turbo', /^Floor the pedal/],
+    ['the diagnosis', 'doctor', 'Diagnose at full pedal'],
+  ] as const)('a setting of the engine, for %s', async (_, tab, button) => {
+    const app = await appScreen();
+    await app.preset(tab === 'turbo' ? 'vw_14tsi' : PETROL);
+    await app.tab(tab);
+    await app.settle();
+    await typeBore(app, '80');
+    await app.click(app.button(button));
+    expect(app.jobs.length).toBeGreaterThan(0);
+    for (const j of app.jobs) expect(j.config.cylinders.bore).toBeCloseTo(0.08, 9);
+  });
+
+  it('a setting of the engine, for the repair: it does not start from the diagnosis of the one before', async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('doctor');
+    await app.click(app.button('Diagnose at full pedal'));
+    for (let i = 0; i < app.jobs.length; i++) await app.jobs[i].answer({ kind: 'diagPoint', rpm: app.jobs[i].rpm, result: { ...madeUp(app.jobs[i].config, app.jobs[i].rpm), pMax: 200e5 } });
+    const diagnosed = app.jobs.length;
+    await typeBore(app, '80');
+    await app.click(app.button('Find fixes'));
+    await app.settle();
+    const asked = app.jobs.slice(diagnosed);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const j of asked) expect(j.config.cylinders.bore).toBeCloseTo(0.08, 9);
+    // The engine itself first, which nobody has diagnosed.
+    expect(new Set(asked.map((j) => JSON.stringify({ ...j.config, operating: null }))).size).toBe(1);
   });
 });
 

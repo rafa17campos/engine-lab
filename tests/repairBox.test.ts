@@ -12,7 +12,7 @@ it('the changes found for an engine cannot be applied to another', () => {
   const searched = cloneConfig(PRESETS.vw_14tsi), state = assess(searched, []);
   const step = { remedy: 'lowerCompression', values: { from: 10, to: 9 }, targets: [], tried: [], before: state, after: state };
   const repair = { run: { config: searched, steps: [step], final: state }, busy: false, start() {}, cancel() {}, discard() {} } as unknown as Parameters<typeof RepairBox>[0]['repair'];
-  const html = (config: EngineConfig) => renderToStaticMarkup(createElement(RepairBox, { repair, config, onApply: () => {} }));
+  const html = (config: EngineConfig) => renderToStaticMarkup(createElement(RepairBox, { repair, config, onStart: () => {}, onApply: () => {} }));
   const applies = (x: string) => /<button class="primary"( disabled="")?>Apply/.exec(x)![1] === undefined;
 
   const atAnotherPoint = cloneConfig(searched), other = cloneConfig(searched);

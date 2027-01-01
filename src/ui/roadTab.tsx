@@ -20,7 +20,7 @@ import { mapFor, mapInHand, type MapStatus, mapStatus, saveMap } from './mapCach
 import { RoadSound } from './roadSound';
 import { EngineSound, SoundPoint } from './sound';
 import { keptSoundPoints, makeSoundPoints } from './live/soundPoints';
-import { NumField } from './numField';
+import { NumField, useFinished } from './numField';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
 import { LearnProgress } from './progress';
@@ -74,10 +74,11 @@ export function useRoad(sim: ReturnType<typeof useSimulation>, presetId: string,
   const learning = sim.learn.busy ? learner : null;
   const status: MapStatus = mapStatus(map, key, checked === key, learning);
 
+  const finished = useFinished({ config, key });
   const learn = () => {
+    const { config: c, key } = finished();
     // Learned again and failing, it still has the one it had: there is no news for the rest of the app.
     const had = map?.key === key;
-    const c = config;
     const jobs = mapJobs(c);
     const weights = jobs.map(jobWeight);
     const total = weights.reduce((a, w) => a + w, 0);

@@ -12,6 +12,7 @@ import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved, type Saved, toSave } from './savedEngine';
+import { useFinished } from './numField';
 import { forget, readStored, store } from './storage';
 import { changed, designed, nextStep, repaired, setParam, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
@@ -147,6 +148,7 @@ export function App() {
   const sim = useSimulation();
   const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = useMemo(() => initialState(ui.presetId), [ui.presetId]);
+  const finished = useFinished(config);
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
@@ -264,7 +266,7 @@ export function App() {
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
   const [sweepError, setSweepError] = useState<JobError | null>(null);
-  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
+  const runSweep = (cfg: EngineConfig, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
     // Quick: a point every 250 rpm (500 past 9000), checked to keep the peaks within a few %.
@@ -343,7 +345,7 @@ export function App() {
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
   const [sparkError, setSparkError] = useState<JobError | null>(null);
-  const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
+  const runSpark = (cfg: EngineConfig, byGuide = false) => {
     cancelAnalysis();
     guided.current.analysis = byGuide;
     const advances: number[] = [];
@@ -371,7 +373,7 @@ export function App() {
   const [lag, setLag] = useState<LagData | null>(null);
   const [lagBusy, setLagBusy] = useState(false);
   const [lagStarted, setLagStarted] = useState(0);
-  const runLag = (cfg: EngineConfig = config) => {
+  const runLag = (cfg: EngineConfig) => {
     cancelAnalysis();
     const key = JSON.stringify(cfg);
     const pts: LagData['points'] = [];
@@ -787,8 +789,8 @@ export function App() {
                       rpm={config.operating.rpm}
                       maxRpm={maxRpm}
                       setMaxRpm={setMaxRpm}
-                      onRun={() => runSweep()}
-                      onRunFull={() => runSweep(sweep?.config ?? config, undefined, false)}
+                      onRun={() => runSweep(finished())}
+                      onRunFull={() => runSweep(sweep?.config ?? finished(), undefined, false)}
                       onCancel={cancelSweep}
                       onPin={() => setBaseline(sweep)}
                       onClearPin={() => setBaseline(null)}
@@ -798,10 +800,10 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
+                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark(finished())} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
-                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
+                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag(finished())} onCancel={cancelAnalysis} />
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}

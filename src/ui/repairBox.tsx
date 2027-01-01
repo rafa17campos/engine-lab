@@ -82,11 +82,12 @@ export function Unsettled({ of: { unsettled } }: { of: Assessment }) {
   return unsettled.length ? <p className="warn-text">{t('repair.unsettled', { rpms: unsettled.map((r) => num(r, 0)).join(', ') })}</p> : null;
 }
 
-export function RepairBox({ repair: rep, config, points, onApply }: {
+export function RepairBox({ repair: rep, config, points, onStart, onApply }: {
   repair: ReturnType<typeof useRepair>;
   config: EngineConfig;
-  /** The diagnosis of this same engine, if there is one: the search starts from it. */
+  /** The diagnosis of this same engine, if there is one. */
   points?: Points;
+  onStart: () => void;
   /** The remedies, in order, to apply to the engine being edited. */
   onApply: (remedies: string[]) => void;
 }) {
@@ -109,7 +110,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
       <div className="calibrate-actions">
         {rep.busy
           ? <button onClick={rep.cancel}>■ {t('repair.cancel')}</button>
-          : <button className="primary" onClick={() => rep.start(config, points)}>{t(run ? 'repair.rerun' : 'repair.run')}</button>}
+          : <button className="primary" onClick={onStart}>{t(run ? 'repair.rerun' : 'repair.run')}</button>}
         {run?.searching && (
           <span className="hint" role="status">
             {t('repair.progress', { step: run.searching.step, count: run.searching.changes, done: run.searching.done, total: run.searching.total })}
