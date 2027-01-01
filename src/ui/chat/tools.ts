@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next';
 import { compressorOf, displacedVolume, EngineConfig } from '../../core/config';
-import { diagnoseGeometry, diagnoseRange, knockAtEdge, RangeFinding } from '../../core/diagnostics';
+import { diagnoseGeometry, diagnoseRange, knockAtEdge, RangeFinding, unseen } from '../../core/diagnostics';
 import { DESIGN_USES, DesignUse, designAndCheck, designTemplate } from '../../core/design';
 import { FUELS } from '../../core/thermo/fuels';
 import { Points, problemsLeft, repair, replay } from '../../core/repair';
@@ -331,7 +331,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       if (!loaded()) return fail(REPLACED);
       const findings = diagnoseRange(config, points);
       return JSON.stringify({
-        geometry: diagnoseGeometry(config).map((d) => ({ id: d.id, severity: d.severity, values: d.values })),
+        geometry: unseen(diagnoseGeometry(config), findings).map((d) => ({ id: d.id, severity: d.severity, values: d.values, ...(d.inMap ? { only_in_some_cells_of_the_ecu_maps: true } : {}) })),
         findings: findings.map((f) => ({ id: f.id, severity: f.severity, worst_rpm: r1(f.worstRpm, 0), rpms: f.rpms.map((x) => r1(x, 0)), values: f.values, caused_by: f.causedBy, text: findingText(ctx.t, f) })),
         full_pedal: points.map((p) => ({ rpm: r1(p.rpm, 0), ...pointSummary(config, p.result) })),
       });
@@ -340,7 +340,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const seriousOnly = input.serious_only === true;
       const out = await repair(config, ctx.evaluate, () => {}, 6, undefined, seriousOnly);
       if (!loaded()) return fail(REPLACED);
-      const state = (a: typeof out.final) => ({ problems: [...a.geometry.map((d) => `${d.id} (${d.severity})`), ...a.findings.filter((f) => f.severity !== 'info').map((f) => `${f.id} (${f.severity}) at ${f.rpms.length} speeds`)], peak_power_kw: r1(a.peakPower / 1000), peak_torque_nm: r1(a.peakTorque) });
+      const state = (a: typeof out.final) => ({ problems: [...a.geometry.filter((d) => d.severity !== 'info').map((d) => `${d.id} (${d.severity})`), ...a.findings.filter((f) => f.severity !== 'info').map((f) => `${f.id} (${f.severity}) at ${f.rpms.length} speeds`)], peak_power_kw: r1(a.peakPower / 1000), peak_torque_nm: r1(a.peakTorque) });
       return JSON.stringify({
         steps: out.steps.map((s) => ({ remedy: s.remedy, change: ctx.t(`repair.remedy.${s.remedy}.name`, Object.fromEntries(Object.entries(s.values).map(([k, v]) => [k, r1(v, 2)]))), for: s.targets, why: ctx.t(`repair.remedy.${s.remedy}.why`), before: state(s.before), after: state(s.after) })),
         left: state(out.final),

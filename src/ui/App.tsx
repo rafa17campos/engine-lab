@@ -39,7 +39,7 @@ import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
 import { typedNumber } from './typing';
 import { EngineSound, PullPosition, SoundPoint, soundPoint } from './sound';
 import { CycleStrip, DiagnosticsPanel, GeometrySummary, indexOfAngle } from './inspector';
-import { diagnoseGeometry, diagnoseResult, SEVERITY_ORDER } from '../core/diagnostics';
+import { diagnoseGeometry, diagnoseResult, SEVERITY_ORDER, unseen } from '../core/diagnostics';
 
 /** Where the source is published (AGPL: offered to every user); set at build time. */
 const SOURCE_URL: string | undefined = import.meta.env.VITE_SOURCE_URL;
@@ -509,9 +509,8 @@ export function App() {
 
   // ---- only of the complete mode: the simple one renders on every frame as well, and has no use for it
   const modified = !sameState(ui, original);
-  const diagnostics = r
-    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
-    : [];
+  const here = r && out?.config ? diagnoseResult(out.config, r) : [];
+  const diagnostics = r ? [...unseen(diagnoseGeometry(config), here), ...here].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity)) : [];
   const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
   const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
   const total = displacedVolume(config) * config.cylinders.count;

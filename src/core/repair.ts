@@ -1,7 +1,7 @@
 import { cloneConfig, EngineConfig } from './config';
 import { usefulLift } from './valves';
-import { diagnoseGeometry, diagnoseRange, Diagnostic, RangeFinding, Severity } from './diagnostics';
-import { FULL_LOAD_CHARGE } from './ecu';
+import { diagnoseGeometry, diagnoseRange, Diagnostic, MIXTURE, RangeFinding, Severity, unseen } from './diagnostics';
+import { askedLambdas, FULL_LOAD_CHARGE } from './ecu';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
 
@@ -49,11 +49,11 @@ const problemFindings = (a: { findings: RangeFinding[] }, weights: Weights) => a
 
 /** How the engine stands, from the full-pedal points of the diagnosis. */
 export function assess(e: EngineConfig, points: { rpm: number; result: CycleResult }[], reference?: Assessment, weights: Weights = WEIGHT): Assessment {
-  const geometry = diagnoseGeometry(e);
   const findings = diagnoseRange(e, points);
+  const geometry = unseen(diagnoseGeometry(e), findings);
   let score = 0;
-  // A geometry problem is there at every speed.
-  for (const d of geometry) score += weights[d.severity] * points.length;
+  // A geometry problem is there at every speed; some cells of a map, only where it uses them.
+  for (const d of geometry) score += weights[d.severity] * (d.inMap ? 1 : points.length);
   for (const f of findings) {
     if (NOT_ENGINE.has(f.id) || f.id.startsWith('settle.')) continue;
     for (const rpm of f.rpms) score += weights[f.severityAt[rpm] ?? f.severity];
@@ -77,7 +77,7 @@ export function hasProblems(a: Assessment, weights: Weights = WEIGHT): boolean {
  */
 export const ofEngine = (f: RangeFinding): boolean => !NOT_ENGINE.has(f.id) && (!f.id.startsWith('settle.') || f.severity === 'damage');
 /** The problems and notes left. There can be some with `hasProblems` false: those the search has no change for. */
-export const problemsLeft = (a: Assessment): Diagnostic[] => [...a.geometry, ...a.findings.filter((f) => WEIGHT[f.severity] > 0 && ofEngine(f))];
+export const problemsLeft = (a: Assessment): Diagnostic[] => [...a.geometry.filter((d) => WEIGHT[d.severity] > 0), ...a.findings.filter((f) => WEIGHT[f.severity] > 0 && ofEngine(f))];
 
 // ---- remedies -------------------------------------------------------------------------------
 
@@ -120,17 +120,23 @@ function setFullPedalLambda(c: EngineConfig, lambda: number) {
   } else c.fuel.equivalenceRatio = Math.max(c.fuel.equivalenceRatio, 1 / lambda);
 }
 
-/** Part load at λ 1 and full load between 0.85 and 1, wherever the engine takes its mixture from; the value that moves the most, or null if none does. */
+/**
+ * Brings the mixtures with a note on them, wherever the engine takes its own from, to λ 1, or to 0.85 at full load
+ * when too rich. The rest stay as they are. The value that moves the most, or null if none does.
+ */
 function setStoichiometric(c: EngineConfig): { from: number; to: number } | null {
-  const ecu = c.ecu?.enabled ? c.ecu : undefined, m = ecu?.lambda;
+  const ecu = c.ecu?.enabled ? c.ecu : undefined, m = ecu?.lambda, { mapped } = askedLambdas(c);
   let most: { from: number; to: number } | null = null;
   const moved = (from: number, to: number) => {
     if (Math.abs(to - from) > (most ? Math.abs(most.to - most.from) : 1e-9)) most = { from, to };
     return to;
   };
-  const full = (v: number) => moved(v, Math.min(Math.max(v, 0.85), 1));
-  if (m) m.z = m.z.map((row, j) => row.map((v) => (m.y[j] < FULL_LOAD_CHARGE ? moved(v, 1) : full(v))));
-  else c.fuel.equivalenceRatio = 1 / moved(1 / c.fuel.equivalenceRatio, 1);
+  // Rich for the catalyst is a note to act on only from the setting, as in `diagnoseGeometry`.
+  const [rich, lean] = c.aftertreatment?.catalyst ? [mapped ? MIXTURE.veryRich : MIXTURE.catalyst[0], MIXTURE.catalyst[1]] : [MIXTURE.veryRich, MIXTURE.lean];
+  const part = (v: number) => (v < rich || v > lean ? moved(v, 1) : v);
+  const full = (v: number) => (v < MIXTURE.veryRich ? moved(v, 0.85) : v > MIXTURE.lean ? moved(v, 1) : v);
+  if (m) m.z = m.z.map((row, j) => row.map(m.y[j] < FULL_LOAD_CHARGE ? part : full));
+  else c.fuel.equivalenceRatio = 1 / part(1 / c.fuel.equivalenceRatio);
   if (ecu?.enrich) ecu.enrich.z = ecu.enrich.z.map(full);
   return most;
 }
@@ -333,7 +339,7 @@ export function candidates(e: EngineConfig, a: Assessment, weights: Weights = WE
 
 /** The problems a remedy was tried for that the engine has. */
 export function remedyTargets(remedy: string, a: Assessment): string[] {
-  const ids = [...a.geometry.map((d) => d.id), ...a.findings.map((f) => f.id)];
+  const ids = [...a.geometry.filter((d) => WEIGHT[d.severity] > 0).map((d) => d.id), ...a.findings.map((f) => f.id)];
   return REMEDIES[remedy].for.filter((id) => ids.includes(id));
 }
 

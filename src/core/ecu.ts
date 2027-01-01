@@ -240,13 +240,13 @@ export const FULL_LOAD_CHARGE = 0.8;
 
 /**
  * The mixtures a petrol engine is asked for, lambda, as `ecuCommand` reads them: the ECU's maps when it
- * is on, the fuel's setting where it is off or has no map. `part` at part load, `all` at any load.
+ * is on (`mapped`), the fuel's setting where it is off or has no map. `part` at part load, `all` at any load.
  */
-export function askedLambdas(e: EngineConfig): { part: number[]; all: number[] } {
+export function askedLambdas(e: EngineConfig): { part: number[]; all: number[]; mapped: boolean } {
   const ecu = e.ecu?.enabled ? e.ecu : undefined, m = ecu?.lambda;
   const rows = m?.z ?? [[1 / e.fuel.equivalenceRatio]];
   const part = m ? rows.filter((_, j) => m.y[j] < FULL_LOAD_CHARGE) : rows;
-  return { part: (part.length ? part : rows.slice(0, 1)).flat(), all: [...rows.flat(), ...(ecu?.enrich?.z ?? [])] };
+  return { part: (part.length ? part : rows.slice(0, 1)).flat(), all: [...rows.flat(), ...(ecu?.enrich?.z ?? [])], mapped: !!(m || ecu?.enrich) };
 }
 
 /**

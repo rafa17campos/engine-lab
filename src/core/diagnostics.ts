@@ -18,6 +18,8 @@ export interface Diagnostic {
   severity: Severity;
   /** Values for the message text. */
   values?: Record<string, number>;
+  /** It is about some cells of the ECU's maps, not about every point. */
+  inMap?: true;
 }
 
 /** Warning thresholds the calibration keeps a margin from: mean effective and peak pressure, bar. */
@@ -45,6 +47,9 @@ export function surgeMargin(e: EngineConfig, tb: TurboResult): number | undefine
 export const CHOKE_WARN = 1;
 
 export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115, diesel: 185 }, smokeLambda: 1.2 };
+
+/** Mixture limits, lambda: the richest and leanest without a note, the leanest that lights, and what the three-way catalyst takes. */
+export const MIXTURE = { veryRich: 0.78, lean: 1.2, veryLean: 1.4, catalyst: [0.985, 1.015] };
 
 export const SEVERITY_ORDER: Severity[] = ['impossible', 'stall', 'damage', 'warning', 'info'];
 /** A note rather than a problem: the engine runs and holds up. */
@@ -78,19 +83,23 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
     if (c.compressionRatio < 14) out.push({ id: 'dieselLowCr', severity: 'warning', values: { cr: c.compressionRatio } });
     return out;
   }
-  const { part, all } = askedLambdas(e);
+  // From the setting, the mixture is the same everywhere. From the ECU's maps, a cell of them is only a note:
+  // whether it stops the engine depends on the point, and `diagnoseResult` says.
+  const { part, all, mapped } = askedLambdas(e);
+  const note = (id: string, lambda: number, severity: Severity = 'warning') => out.push({ id, severity: mapped && severity === 'stall' ? 'warning' : severity, values: { lambda }, ...(mapped ? { inMap: true as const } : {}) });
   const rich = Math.min(...all), lean = Math.max(...all);
-  if (rich < 0.78) out.push({ id: 'veryRich', severity: 'warning', values: { lambda: rich } });
+  if (rich < MIXTURE.veryRich) note('veryRich', rich);
   // The Wiebe model always burns the charge; real spark ignition fails on very lean mixtures,
   // and well before that the burn varies from cycle to cycle (rough running).
-  if (lean > 1.4) out.push({ id: 'veryLean', severity: 'stall', values: { lambda: lean } });
-  else if (lean > 1.2) out.push({ id: 'lean', severity: 'warning', values: { lambda: lean } });
+  if (lean > MIXTURE.veryLean) note('veryLean', lean, 'stall');
+  else if (lean > MIXTURE.lean) note('lean', lean);
   // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1. What counts is
-  // part load, where cars are driven: at full pedal they all go rich for power.
+  // part load, where cars are driven: at full pedal they all go rich for power. Maps that go rich at part load
+  // too are made so for power (the calibrations for it are): worth knowing, and nothing to put right.
   const at = e.aftertreatment;
   const partRich = Math.min(...part), partLean = Math.max(...part);
-  if (at?.catalyst && partRich < 0.985) out.push({ id: 'catalystRich', severity: 'warning', values: { lambda: partRich } });
-  if (at?.catalyst && partLean > 1.015) out.push({ id: 'catalystLean', severity: 'warning', values: { lambda: partLean } });
+  if (at?.catalyst && partRich < MIXTURE.catalyst[0]) note('catalystRich', partRich, mapped ? 'info' : 'warning');
+  if (at?.catalyst && partLean > MIXTURE.catalyst[1]) note('catalystLean', partLean);
   if (at?.filter && at.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: at.sootLoad } });
   return out;
 }
@@ -119,6 +128,10 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   else if (r.burnedAtExhaustOpen < 0.9) out.push({ id: 'slowBurn', severity: 'warning', values: { burned: r.burnedAtExhaustOpen * 100 } });
 
   if (r.torque < 0) out.push({ id: dz ? 'negativeTorqueDiesel' : 'negativeTorque', severity: 'stall', values: { torque: r.torque } });
+
+  // The mixture the ECU's maps ask for here. That of the setting, the same everywhere, is in `diagnoseGeometry`.
+  const asked = !dz && r.ecu && askedLambdas(e).mapped ? 1 / r.ecu.phi : 1;
+  if (asked > MIXTURE.veryLean) out.push({ id: 'veryLean', severity: 'stall', values: { lambda: asked } });
 
   // With the ECU on, knock control retards the spark until it stops; knocking with all the
   // retard it has means nothing the ECU can do saves the engine. Heavy retard alone costs
@@ -258,7 +271,10 @@ export function diagnoseRange(e: EngineConfig, points: { rpm: number; result: Cy
   return [...found.values()].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || b.rpms.length - a.rpms.length);
 }
 
+/** What the geometry and the settings say, without what is already found at the points simulated. */
+export const unseen = (geometry: Diagnostic[], found: Diagnostic[]) => geometry.filter((d) => !found.some((f) => f.id === d.id));
+
 export function diagnose(e: EngineConfig, r?: CycleResult): Diagnostic[] {
-  const all = [...diagnoseGeometry(e), ...(r ? diagnoseResult(e, r) : [])];
-  return all.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
+  const here = r ? diagnoseResult(e, r) : [];
+  return [...unseen(diagnoseGeometry(e), here), ...here].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
 }

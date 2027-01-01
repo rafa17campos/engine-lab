@@ -1152,6 +1152,7 @@ const en = {
   },
   diag: {
     allGood: 'No problems: this engine would run and survive at this point.',
+    inMap: 'In some cells of the ECU\'s maps. {{text}}',
     tryLabel: 'Try:',
     showWhy: 'Why?',
     hideWhy: 'Hide',
@@ -2722,6 +2723,7 @@ const es: typeof en = {
   },
   diag: {
     allGood: 'Sin problemas: este motor funcionaría y aguantaría en este punto.',
+    inMap: 'En algunas celdas de los mapas de la centralita. {{text}}',
     tryLabel: 'Prueba:',
     showWhy: '¿Por qué?',
     hideWhy: 'Ocultar',
