@@ -92,8 +92,24 @@ jobs:
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
         run: |
-          for _ in $(seq 20); do
-            curl -fsS -m 10 "$SITE_URL/" | cmp -s - dist/index.html && exit 0
+          # Some of Cloudflare's servers go on with the version before for about a minute and a half.
+          # With dist/_headers, every page comes with its policy, and a file that is not there is a 404.
+          policy=""
+          if [ -f dist/_headers ]; then
+            policy="$(sed -n 's/^ *Content-Security-Policy: *//p' dist/_headers)"
+            [ -n "$policy" ] || { echo "dist/_headers has no policy" >&2; exit 1; }
+          fi
+          page="$(mktemp)"; headers="$(mktemp)"
+          while [ "$SECONDS" -lt 180 ]; do
+            if ! curl -fsS -m 10 -D "$headers" -o "$page" "$SITE_URL/" || ! cmp -s "$page" dist/index.html; then
+              wrong="it still serves another one"
+            elif [ -n "$policy" ] && ! tr -d '\r' < "$headers" | sed -n 's/^content-security-policy: *//Ip' | grep -qxF -- "$policy"; then
+              wrong="the page comes without the policy of dist/_headers"
+            elif [ -n "$policy" ] && [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$SITE_URL/assets/none-$GITHUB_SHA.js")" != 404 ]; then
+              wrong="a file that is not there does not answer 404"
+            else
+              exit 0
+            fi
             sleep 3
           done
-          echo "it still serves another one" >&2; exit 1
+          echo "$wrong" >&2; exit 1
