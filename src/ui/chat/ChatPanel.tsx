@@ -8,6 +8,7 @@ import { CycleResult } from '../../core/simulator';
 import type { UiState } from '../params';
 import { poolEvaluate } from '../repairBox';
 import type { useSimulation } from '../useSimulation';
+import { live } from './live';
 import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, openRouterModels, Provider } from './providers';
 import { chatTitle, currentChatId, deleteAllChats, deleteChat, History, Item, listChats, MAX_AGE_DAYS, newChatId, saveChat, SavedChat, setCurrentChat } from './saved';
 import { ChatContext } from './tools';
@@ -55,8 +56,9 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     if (!itemsRef.current.length) return;
     saveChat({ id: chatId.current, title: chatTitle(itemsRef.current), updated: Date.now(), items: itemsRef.current, history: history.current, designs: [...designs.current] });
   };
-  const uiRef = useRef(ui);
-  uiRef.current = ui;
+  // One for the panel's life: a turn goes on across renders.
+  const [engine] = useState(() => live(ui, (next) => setUi(() => next)));
+  engine.shown(ui);
   const log = useRef<HTMLDivElement>(null);
   // Follow new output only while the reader is at the bottom, so scrolling up to read is not undone.
   const pinned = useRef(true);
@@ -80,8 +82,8 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   }, [provider]);
 
   const ctx: ChatContext = {
-    ui: () => uiRef.current,
-    setUi,
+    ui: engine.get,
+    setUi: engine.edit,
     evaluate: poolEvaluate(sim.chat, () => !abort.current?.signal.aborted, () => {}),
     point: (config, rpm, throttle) => new Promise<CycleResult>((resolve, reject) => {
       sim.chat.run([{ kind: 'diagPoint' as const, config, rpm, throttle }], (_i, m) => resolve(m.result), () => {}, (msg) => reject(new Error(msg)));
