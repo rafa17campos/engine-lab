@@ -77,6 +77,8 @@ export interface SelectDef {
   optionsOf?: (s: UiState) => string[];
   /** Translation key of an option for this engine, when not `options.<value>`. */
   optionKey?: (s: UiState, option: string) => string;
+  /** What an option changes along with it, as it comes: brought back with the preset's own option. */
+  restore?: (s: UiState, original: EngineConfig) => void;
   /** A line under the control: a translation key and its values. */
   note?: (s: UiState) => [string, Record<string, string>] | undefined;
 }
@@ -106,6 +108,11 @@ const egrOf = (s: UiState) => s.config.egr ?? { opening: 0, diameter: 0.016, coo
 const CC = 1e6;
 const layoutOf = (s: UiState): Layout => s.config.cylinders.layout ?? { kind: 'v', bankAngle: 90, crank: 'even' };
 const isV = (s: UiState) => s.config.cylinders.layout?.kind === 'v' && canHaveBanks(s.config.cylinders.count);
+/** The cylinders' layout, with the order they fire in. */
+const restoreLayout = (s: UiState, { cylinders: { firingOrder, layout } }: EngineConfig) => {
+  // An option put back on another number of cylinders has no order of the preset's to go back to.
+  if (firingOrder.length === s.config.cylinders.count) Object.assign(s.config.cylinders, { firingOrder, layout });
+};
 /** Compression-ignition engine (diesel). */
 export const isDiesel = (s: UiState | EngineConfig) => !!FUELS[('config' in s ? s.config : s).fuel.id]?.compressionIgnition;
 const petrolOnly = (s: UiState) => !isDiesel(s);
@@ -202,11 +209,13 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'cylinderCount', group: 'block', options: ['1', '2', '3', '4', '5', '6', '8', '10', '12'], rawLabels: true,
     get: (s) => String(s.config.cylinders.count), set: (s, v) => setCylinderCount(s.config, Number(v)),
+    restore: restoreLayout,
   },
   {
     kind: 'select', key: 'layout', group: 'block', options: ['inline', 'v', 'boxer'],
     get: (s) => s.config.cylinders.layout?.kind ?? 'inline',
     set: (s, v) => setLayout(s.config, v === 'inline' ? undefined : { ...layoutOf(s), kind: v as Layout['kind'] }),
+    restore: restoreLayout,
     visible: (s) => canHaveBanks(s.config.cylinders.count),
   },
   {
@@ -231,6 +240,9 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'valveLayout', group: 'head', options: ['2', '3', '4', '5'],
     get: (s) => String(s.config.intakeValve.count + s.config.exhaustValve.count), set: (s, v) => setValveLayout(s.config, Number(v)),
+    restore: (s, o) => {
+      for (const k of ['intakeValve', 'exhaustValve'] as const) Object.assign(s.config[k], { count: o[k].count, diameter: o[k].diameter, maxLift: o[k].maxLift });
+    },
   },
   slider('intakeOpen', 'head', -20, 70, 1, '°', (s) => s.config.intakeValve.open, (s, v) => (s.config.intakeValve.open = v)),
   slider('intakeClose', 'head', -40, 100, 1, '°', (s) => s.config.intakeValve.close, (s, v) => (s.config.intakeValve.close = v)),
@@ -308,6 +320,7 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'compressorType', group: 'turbo', options: [...COMPRESSOR_FAMILIES],
     get: (s) => familyOf(s), set: (s, v) => setTurbo(s, { compressor: v as CompressorFamily, compressorTrim: COMPRESSOR_DATA[v as CompressorFamily].trim }),
+    restore: (s, o) => setTurbo(s, { compressorTrim: o.turbo?.compressorTrim }),
   },
   {
     ...slider('compressorTrim', 'turbo', 40, 80, 1, '', (s) => turboOf(s).compressorTrim ?? COMPRESSOR_DATA[familyOf(s)].trim, (s, v) => setTurbo(s, { compressorTrim: v })),
@@ -368,6 +381,7 @@ export const PARAMS: ParamDef[] = [
     kind: 'select', key: 'wallMode', group: 'model', options: ['balance', 'fixed'], visible: hasWallHeat,
     get: (s) => (s.config.heatTransfer.conductance ? 'balance' : 'fixed'),
     set: (s, v) => (s.config.heatTransfer = { ...s.config.heatTransfer, conductance: v === 'balance' ? WALL_DATA.conductance : 0 }),
+    restore: (s, o) => { s.config.heatTransfer.conductance = o.heatTransfer.conductance; },
   },
   { ...slider('wallConductance', 'model', 1.5, 8, 0.1, 'kW/m²K', (s) => (s.config.heatTransfer.conductance || WALL_DATA.conductance) / 1000, (s, v) => (s.config.heatTransfer.conductance = v * 1000), 1), visible: (s) => hasWallHeat(s) && !!s.config.heatTransfer.conductance },
   { ...slider('wallTemperature', 'model', 330, 650, 5, 'K', (s) => s.config.heatTransfer.wallTemperature, (s, v) => (s.config.heatTransfer.wallTemperature = v)), visible: (s) => hasWallHeat(s) && !s.config.heatTransfer.conductance },

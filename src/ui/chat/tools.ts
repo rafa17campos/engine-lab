@@ -10,7 +10,7 @@ import { defaultEcu, EcuConfig, type EcuMapId, inMapRange, Map1D, Map2D } from '
 import { mapKey } from '../../core/engineMap';
 import { loadCalibration, ShippedCalibration } from '../calibrationCache';
 import { PRESETS } from '../../core/engines/presets';
-import { designed } from '../edits';
+import { designed, setParam } from '../edits';
 import { figures } from '../format';
 import { effectiveConfig, PARAMS, UiState } from '../params';
 
@@ -295,13 +295,13 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
             const v = Number(ch.value);
             if (!Number.isFinite(v)) { errors.push(`${p.key}: not a number`); continue; }
             const clamped = Math.min(p.max, Math.max(p.min, v));
-            p.set(n, clamped);
+            setParam(n, p, clamped);
             done.push({ key: p.key, value: clamped });
           } else {
             const options = p.optionsOf?.(n) ?? p.options;
             const v = String(ch.value);
             if (!options.includes(v)) { errors.push(`${p.key}: one of ${options.join(', ')}`); continue; }
-            p.set(n, v);
+            setParam(n, p, v);
             done.push({ key: p.key, value: v });
           }
         }
