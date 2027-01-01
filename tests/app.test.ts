@@ -9,6 +9,16 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 type App = Awaited<ReturnType<typeof appScreen>>;
+/** Opens a file with an engine of this preset, `change`d. */
+async function open(app: App, presetId: string, change: (c: ReturnType<typeof cloneConfig>) => void = () => {}) {
+  const config = cloneConfig(PRESETS[presetId]);
+  change(config);
+  const input = app.all<HTMLInputElement>('input[type=file]')[0];
+  const body = JSON.stringify({ format: 'engine-sim.engine', version: 1, presetId, config, extras: { frictionScale: 1, altitude: 0 } });
+  Object.defineProperty(input, 'files', { configurable: true, value: [{ text: async () => body }] });
+  await app.fire(input, 'change');
+  await app.computed();
+}
 const last = (app: App, kind: string) => app.jobs.filter((j) => j.kind === kind).at(-1)!;
 const PETROL = 'mazda_skyactiv_20';
 
@@ -50,5 +60,42 @@ describe('a number still being typed counts for what the button starts', () => {
     await app.typeIn(bore.querySelector<HTMLInputElement>('.value-edit')!, '80');
     await app.click(app.button('Compute the test'));
     expect(last(app, 'drive').config.cylinders.bore).toBeCloseTo(0.08, 9);
+  });
+});
+
+describe('another engine in the place of the one loaded', () => {
+  const start = async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('drive');
+    await app.typeIn(app.field('Mass'), '4321');
+    await app.click(app.button('Compute the test'));
+    const job = last(app, 'drive');
+    expect([job.cancelled, job.config.cylinders.bore, app.field('Mass').value]).toEqual([false, PRESETS[PETROL].cylinders.bore, '4321']);
+    return { app, job };
+  };
+
+  it('of another preset: the drive test stops, and its vehicle is the one of the new engine', async () => {
+    const { app, job } = await start();
+    await app.preset('honda_ra121e');
+    expect(job.cancelled).toBe(true);
+    expect(app.field('Mass').value).not.toBe('4321');
+    app.button('Compute the test');
+  });
+
+  it('of the same preset, from a file: the same', async () => {
+    const { app, job } = await start();
+    await open(app, PETROL, (c) => { c.cylinders.bore *= 1.02; });
+    expect(app.engine().config.cylinders.bore).toBeCloseTo(PRESETS[PETROL].cylinders.bore * 1.02, 9);
+    expect(job.cancelled).toBe(true);
+    expect(app.field('Mass').value).not.toBe('4321');
+    app.button('Compute the test');
+  });
+
+  it('a change to the one loaded stops nothing', async () => {
+    const { app, job } = await start();
+    await app.type(app.all<HTMLInputElement>('.controls input[type=range]')[0], '40');
+    expect(job.cancelled).toBe(false);
+    expect(app.field('Mass').value).toBe('4321');
   });
 });

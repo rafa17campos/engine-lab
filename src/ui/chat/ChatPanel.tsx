@@ -38,10 +38,12 @@ const started = (provider: Provider): Conversation => ({ id: newChatId(), items:
 const said = (x: Item) => x.kind !== 'assistant' || !!x.text;
 
 /** A chat with a language model that uses the app's tools, on the user's own key (BYOK). */
-export default function ChatPanel({ sim, ui, setUi, onClose }: {
+export default function ChatPanel({ sim, ui, setUi, onPlace, onClose }: {
   sim: ReturnType<typeof useSimulation>;
   ui: UiState;
   setUi: (f: (s: UiState) => UiState) => void;
+  /** Another engine in the place of the one loaded. */
+  onPlace: (engine: UiState) => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -73,7 +75,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     if (items.length && !at.gone) saveChat({ id: at.id, title: chatTitle(items), updated: Date.now(), items, history: at.history, designs: [...at.designs] });
   };
   // One for the panel's life: a turn goes on across renders.
-  const [engine] = useState(() => live(ui, (next) => setUi(() => next)));
+  const [engine] = useState(() => live(ui, (next) => setUi(() => next), onPlace));
   engine.shown(ui);
   const log = useRef<HTMLDivElement>(null);
   // Follow new output only while the reader is at the bottom, so scrolling up to read is not undone.
@@ -101,6 +103,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   const context = (at: Conversation, signal: AbortSignal): ChatContext => ({
     ui: engine.get,
     setUi: (f) => { signal.throwIfAborted(); engine.edit(f); },
+    place: (x) => { signal.throwIfAborted(); engine.place(x); },
     evaluate: poolEvaluate(sim.chat, () => !signal.aborted, () => {}),
     point: (config, rpm, throttle) => new Promise<CycleResult>((resolve, reject) => {
       sim.chat.run([{ kind: 'diagPoint' as const, config, rpm, throttle }], (_i, m) => resolve(m.result), () => {}, (msg) => reject(new Error(msg)));

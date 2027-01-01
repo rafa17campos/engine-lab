@@ -1,5 +1,6 @@
 import type { EngineConfig } from '../core/config';
 import type { EcuConfig } from '../core/ecu';
+import { mapKey } from '../core/engineMap';
 import { replay } from '../core/repair';
 import { originalEngine } from './originalEngine';
 import { type Group, type Loaded, type ParamDef, PARAMS, type UiState } from './params';
@@ -81,11 +82,8 @@ export const repaired = (s: Loaded, remedies: string[]): Loaded => ({ ...s, conf
 /** A finished design, on the preset it started from. */
 export const designed = (template: string, config: EngineConfig): Loaded => ({ ...originalEngine(template), config });
 
-/** An engine whatever point it is at: what does not change with the speed and the pedal. */
-export const engineKey = (e: EngineConfig) => JSON.stringify({ ...e, operating: undefined });
-
 /** The next step of a guided experiment: these settings on the engine the last one left. Undefined if it is not that one any more. */
 export function nextStep(now: Loaded, last: UiState, settings: readonly (readonly [string, number])[]): Loaded | undefined {
-  if (engineKey(now.config) !== engineKey(last.config) || JSON.stringify(now.extras) !== JSON.stringify(last.extras)) return undefined;
+  if (mapKey(now.config) !== mapKey(last.config) || JSON.stringify(now.extras) !== JSON.stringify(last.extras)) return undefined;
   return settings.reduce((s, [key, v]) => changed(s, PARAMS.find((p) => p.key === key)!, v), now);
 }

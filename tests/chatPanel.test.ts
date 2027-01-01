@@ -34,7 +34,7 @@ beforeEach(() => {
     return Promise.resolve(Response.json({ choices: [{ message: { role: 'assistant', content: r.text ?? null, tool_calls } }] }));
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
+afterEach(() => vi.unstubAllGlobals());
 
 const engine = (id: string): UiState => ({ presetId: id, config: cloneConfig(PRESETS[id]), extras: { frictionScale: 1, altitude: 0 } });
 const sim = { chat: { run: () => {}, cancel: () => {} } } as unknown as ReturnType<typeof useSimulation>;
@@ -48,7 +48,7 @@ async function app() {
     return createElement('div', null,
       createElement('button', { onClick: () => setUi(engine('yamaha_sr500')) }, 'another engine'),
       createElement('button', { onClick: () => setOpen(true) }, 'open the chat'),
-      open && createElement(ChatPanel, { sim, ui, setUi, onClose: () => setOpen(false) }));
+      open && createElement(ChatPanel, { sim, ui, setUi, onPlace: setUi, onClose: () => setOpen(false) }));
   }
   const page = await screen(createElement(App));
   return {

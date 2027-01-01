@@ -50,7 +50,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const ctx = (): ChatContext => {
   const ui = { presetId: 'mazda_skyactiv_20', config: cloneConfig(PRESETS.mazda_skyactiv_20), extras: { frictionScale: 1, altitude: 0 } };
-  return { ui: () => ui, setUi: () => {}, evaluate: () => new Promise(() => {}), point: () => new Promise(() => {}), t: i18n.t, designs: new Map() };
+  return { ui: () => ui, setUi: () => {}, place: () => {}, evaluate: () => new Promise(() => {}), point: () => new Promise(() => {}), t: i18n.t, designs: new Map() };
 };
 const quiet: ChatEvents = { onText: () => {}, onTool: () => {} };
 const look: Call = { id: 'a', name: 'get_engine', input: {} };

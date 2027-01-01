@@ -20,7 +20,7 @@ function screen(id: string) {
   let arrive = () => {};
   const wait = <T,>(nothing: T) => () => new Promise<T>((r) => { arrive = () => r(nothing); });
   const point = { rpm: 2000, result: {} as CycleResult };
-  const ctx: ChatContext = { ui: engine.get, setUi: engine.edit, evaluate: wait([[point]]), point: wait(point.result), t: i18n.t, designs: new Map([['d', { config: PRESETS[id], template: id }]]) };
+  const ctx: ChatContext = { ui: engine.get, setUi: engine.edit, place: engine.place, evaluate: wait([[point]]), point: wait(point.result), t: i18n.t, designs: new Map([['d', { config: PRESETS[id], template: id }]]) };
   const call = async (name: string, input: Record<string, unknown> = {}) => JSON.parse(await runTool(name, input, ctx));
   return { s, call, arrive: () => arrive() };
 }

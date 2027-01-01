@@ -28,6 +28,8 @@ export interface ToolSpec {
 export interface ChatContext {
   ui: () => UiState;
   setUi: (f: (s: UiState) => UiState) => void;
+  /** Another engine in the place of the one loaded. */
+  place: (engine: UiState) => void;
   /** Full-pedal points over each engine's diagnosis speeds (worker pool). */
   evaluate: (configs: EngineConfig[]) => Promise<Points[]>;
   /** One operating point. */
@@ -469,7 +471,7 @@ export async function runTool(name: string, input: Record<string, unknown>, ctx:
       const d = ctx.designs.get(String(input.design_id));
       if (!d) return fail('unknown design_id');
       // Nothing of the engine it replaces: its other fuel, its friction and altitude (the design was worked out without).
-      ctx.setUi(() => designed(d.template, d.config));
+      ctx.place(designed(d.template, d.config));
       return JSON.stringify({ loaded: input.design_id });
     }
     default:

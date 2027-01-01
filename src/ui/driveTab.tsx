@@ -60,7 +60,8 @@ const geared = (b: Gearbox) => b !== 'fixed' && b !== 'cvt';
 export type DriveView = 'live' | 'full';
 
 /** The test's settings and results live in the app, so they survive switching tabs. */
-export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string, sound: React.MutableRefObject<EngineSound | null>, revLimit?: number) {
+/** `placed`: counts the engines put in the place of the one loaded, which can be of the same preset (`App`). */
+export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string, placed: number, sound: React.MutableRefObject<EngineSound | null>, revLimit?: number) {
   const defaultShiftRpm = () => Math.round(((revLimit ?? 6000) * 0.75) / 100) * 100;
   const [shift, setShift] = useState<ShiftSpec>(() => ({ box: 'fixed', mode: 'optimal', rpm: defaultShiftRpm(), time: 0.3, torqueCut: true, blip: true }));
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
@@ -80,7 +81,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
     setVehicle(defaultVehicle(presetId));
     setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
     setData(null);
-  }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [presetId, placed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * `map`: this engine's learned map, if there is one: its top row is the full-pedal torque

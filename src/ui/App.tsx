@@ -108,8 +108,11 @@ export function App() {
   // Read before the effects below save anything: someone with nothing saved starts in the simple mode.
   const [start] = useState(() => startApp(STORAGE, loadState()));
   const [ui, setUiNow] = useState<Loaded>(start.ui);
-  const simple = useSimpleMode(start, ui, setUiNow);
-  const setUi = simple.fromComplete;
+  /** How many engines have taken the place of another (a preset, a file, a design, one of the visitor's own): what was going on about the one before is not about it, though it can be of the same preset. */
+  const [placed, setPlaced] = useState(0);
+  const placeNow = useCallback((engine: Loaded) => { setUiNow(engine); setPlaced((n) => n + 1); }, []);
+  const simple = useSimpleMode(start, ui, setUiNow, placeNow);
+  const setUi = simple.fromComplete, place = simple.placeFromComplete;
   const uiNow = useRef(ui);
   uiNow.current = ui;
   const importInput = useRef<HTMLInputElement>(null);
@@ -316,7 +319,7 @@ export function App() {
 
   // ---- transient test
   const calibration = useCalibration(sim);
-  const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
+  const drive = useDrive(sim, ui.presetId, placed, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
   const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
   // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
@@ -547,7 +550,7 @@ export function App() {
           </div>
           <label className="preset">
             <span>{t('app.preset')}</span>
-            <select value={ui.presetId} onChange={(e) => setUi(initialState(e.target.value))}>
+            <select value={ui.presetId} onChange={(e) => place(initialState(e.target.value))}>
               {Object.keys(PRESETS).map((k) => (
                 <option key={k} value={k}>{t(`presets.${k}`).split(' · ')[0]}{k === ui.presetId && modified ? ` (${t('app.modified')})` : ''}</option>
               ))}
@@ -562,7 +565,7 @@ export function App() {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
-            try { setUi(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
+            try { place(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
           }} />
           <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) forget(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
           <button onClick={() => setAboutOpen((o) => !o)} aria-expanded={aboutOpen}>{t('about.button')}</button>
@@ -579,14 +582,14 @@ export function App() {
       {chatOpen && (
         <LoadBoundary fallback={(notice) => <aside className="chat-panel" aria-label={t('chat.title')}>{notice}</aside>} onClose={() => setChatOpen(false)}>
           <Suspense fallback={null}>
-            <ChatPanel sim={sim} ui={ui} setUi={setUi} onClose={() => setChatOpen(false)} />
+            <ChatPanel sim={sim} ui={ui} setUi={setUi} onPlace={place} onClose={() => setChatOpen(false)} />
           </Suspense>
         </LoadBoundary>
       )}
 
       {designOpen && (
         <DesignPanel design={design} onClose={() => { design.reset(); setDesignOpen(false); }}
-          onUse={(c, template) => setUi(designed(template, c))} />
+          onUse={(c, template) => place(designed(template, c))} />
       )}
 
       {aboutOpen && (

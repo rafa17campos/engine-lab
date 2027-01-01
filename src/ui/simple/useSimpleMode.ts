@@ -18,7 +18,7 @@ export const startApp = (engineStorage: string, ui: UiState): Start => resume({ 
  * Whether the app shows the simple mode, and what its screen does to the engine loaded, which both
  * modes share.
  */
-export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetStateAction<Loaded>>) {
+export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetStateAction<Loaded>>, /** Another engine in its place. */ place: (engine: Loaded) => void) {
   const [on, setOn] = useState(start.on);
   const [saved, setSaved] = useState(start.state);
   const [removed, setRemoved] = useState<Removed | null>(null);
@@ -57,6 +57,7 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   const onNow = useRef(on);
   /** Changes the engine for the complete mode. */
   const fromComplete = useMemo(() => whileComplete((): boolean => onNow.current, setUi), [setUi]);
+  const placeFromComplete = useMemo(() => whileComplete((): boolean => onNow.current, place), [place]);
 
   /** Driving the engine on screen, in the place of the rest; null while not. */
   const [wheel, drive] = useState<Wheel | null>(null);
@@ -78,15 +79,15 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
     window.scrollTo(0, 0);
   }, [setUi, state]);
 
-  const pickEngine = useCallback((id: string) => setUi(originalEngine(id)), [setUi]);
-  const pickOwn = useCallback((id: number) => { const o = state.own.find((x) => x.id === id); if (o) setUi(ownToLoad(o)); }, [setUi, state]);
+  const pickEngine = useCallback((id: string) => place(originalEngine(id)), [place]);
+  const pickOwn = useCallback((id: number) => { const o = state.own.find((x) => x.id === id); if (o) place(ownToLoad(o)); }, [place, state]);
   const removeOwn = useCallback((id: number) => {
     const x = takeOff(state, id);
     if (!x) return;
     setRemoved(x.removed);
     setSaved(x.state);
-    if (x.removed.instead) setUi(x.removed.instead);
-  }, [setUi, state]);
+    if (x.removed.instead) place(x.removed.instead);
+  }, [place, state]);
   const undoRemove = useCallback(() => {
     if (!removed) return;
     const x = putBack(state, removed, ui);
@@ -99,6 +100,6 @@ export function useSimpleMode(start: Start, ui: Loaded, setUi: Dispatch<SetState
   const runExperiment = (id: string) => put(putOn(state, ui, id));
   const undoExperiment = () => put(takeOffExperiment(state, ui));
 
-  return { on, show, title, wheel, drive, fromComplete, state, unsaved, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
+  return { on, show, title, wheel, drive, fromComplete, placeFromComplete, state, unsaved, own, experiment, removed, pickEngine, pickOwn, removeOwn, undoRemove, runExperiment, undoExperiment };
 }
 export type SimpleModeState = ReturnType<typeof useSimpleMode>;

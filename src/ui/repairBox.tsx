@@ -3,8 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
+import { mapKey } from '../core/engineMap';
 import { Assessment, hasProblems, ofEngine, Points, problemsLeft, repair, RepairStep } from '../core/repair';
-import { engineKey } from './edits';
 import { figures, num, problemName } from './format';
 import type { useSimulation } from './useSimulation';
 
@@ -93,7 +93,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
   const { t } = useTranslation();
   const run = rep.run;
   // The steps were tried one after the other on that engine: on another, they are untried.
-  const stale = !!run && engineKey(run.config) !== engineKey(config);
+  const stale = !!run && mapKey(run.config) !== mapKey(config);
   const state = (a: Assessment) => {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
