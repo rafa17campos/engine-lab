@@ -1,6 +1,7 @@
 import { act, createElement } from 'react';
 import { vi } from 'vitest';
 import type { EngineConfig } from '../src/core/config';
+import type { CycleResult } from '../src/core/simulator';
 import { madeUp } from './madeUp';
 import { screen } from './screen';
 
@@ -9,9 +10,9 @@ export interface Job { kind: string; config: EngineConfig; rpm?: number; throttl
 
 /**
  * The whole app on a page, with workers that run no engine: each point gets
- * made-up figures, and the rest of the jobs wait in `jobs` for the test to answer them.
+ * made-up figures (`point`), and the rest of the jobs wait in `jobs` for the test to answer them.
  */
-export async function appScreen(mode = 'complete') {
+export async function appScreen(mode = 'complete', point: (e: EngineConfig) => CycleResult = madeUp) {
   const jobs: Job[] = [];
   class FakeWorker extends EventTarget {
     onmessage: ((ev: { data: object }) => void) | null = null;
@@ -19,7 +20,7 @@ export async function appScreen(mode = 'complete') {
     postMessage(m: { id: number; kind: string; config: EngineConfig; rpm?: number }) {
       const send = (x: object) => { if (!this.gone) this.onmessage?.({ data: { id: m.id, ...x } }); };
       const worker = this;
-      if (m.kind === 'point') queueMicrotask(() => act(() => send({ kind: 'point', result: madeUp(m.config), state: {}, ladder: [] })));
+      if (m.kind === 'point') queueMicrotask(() => act(() => send({ kind: 'point', result: point(m.config), state: {}, ladder: [] })));
       else jobs.push({ ...m, answer: (x) => act(async () => send(x)), get cancelled() { return worker.gone; } });
     }
     terminate() { this.gone = true; }

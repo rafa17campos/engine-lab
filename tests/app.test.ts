@@ -97,9 +97,11 @@ describe('a number still being typed counts for what the button starts', () => {
     await app.settle();
     const asked = app.jobs.slice(diagnosed);
     expect(asked.length).toBeGreaterThan(0);
-    for (const j of asked) expect(j.config.cylinders.bore).toBeCloseTo(0.08, 9);
-    // The engine itself first, which nobody has diagnosed.
-    expect(new Set(asked.map((j) => JSON.stringify({ ...j.config, operating: null }))).size).toBe(1);
+    // The engine itself first, which nobody has diagnosed, and not yet a change to it.
+    const typed = cloneConfig(app.jobs[0].config);
+    typed.cylinders.bore = asked[0].config.cylinders.bore;
+    expect(typed.cylinders.bore).toBeCloseTo(0.08, 9);
+    for (const j of asked) expect({ ...j.config, operating: null }).toEqual({ ...typed, operating: null });
   });
 });
 
@@ -343,6 +345,18 @@ describe('an engine saved with damaged ECU maps', () => {
     });
   }
 
+  it('and so does one of the visitor\'s own, on its card', async () => {
+    const config = cloneConfig(PRESETS[PETROL]);
+    config.cylinders.bore *= 1.02;
+    const own = { id: 1, rev: 1, engine: { presetId: PETROL, config, extras: { frictionScale: 1, altitude: 0 } }, stock: false, old: false };
+    const damaged = structuredClone({ ...own, id: 2, rev: 2 });
+    damaged.engine.config.ecu!.spark!.z[0] = [];
+    localStorage.setItem('engine-lab-simple', JSON.stringify({ own: [own, damaged], open: null }));
+    const app = await appScreen('simple');
+    expect(app.all('.simple-card.own').map((x) => x.textContent!.includes('ECU maps were damaged'))).toEqual([false, true]);
+    expect(app.all('.simple-card.own')[0].textContent).not.toContain('undefined');
+  });
+
   it('and one from a file, until another is loaded', async () => {
     const app = await appScreen();
     await open(app, PETROL, (c) => { c.ecu!.spark!.z[0] = []; });
@@ -357,5 +371,23 @@ describe('an engine saved with damaged ECU maps', () => {
     expect(app.text()).toContain(LOST);
     await app.click(app.button('↺ Original engine'));
     expect(app.text()).not.toContain(LOST);
+  });
+});
+
+describe('the list of what is wrong with the engine', () => {
+  const list = async (lambda: number) => {
+    const app = await appScreen('complete', (e) => { const r = madeUp(e); return { ...r, emissions: { ...r.emissions, lambda }, ecu: { ...r.ecu!, phi: 1 / lambda } }; });
+    await open(app, PETROL, (c) => { c.ecu!.lambda!.z[0][0] = 1.5; });
+    // The worst one is always in view; the rest, if there are more, behind a button.
+    for (const more of app.all('.diag-slot > button')) await app.click(more);
+    return app.all('.diag-text').map((x) => x.textContent!).filter((x) => x.includes('1.5'));
+  };
+
+  it('says of a mixture that only some cells of the ECU ask for that it is only in some', async () => {
+    expect(await list(1)).toEqual([expect.stringMatching(/^In some cells of the ECU's maps\. ./)]);
+  });
+
+  it('and once, as what it is, where the engine runs on it', async () => {
+    expect(await list(1.5)).toEqual([expect.not.stringContaining('In some cells')]);
   });
 });

@@ -185,3 +185,45 @@ it('a conversation that another tab has gone on with is saved apart, once', asyn
   expect(listChats().map((c) => [c.title, c.items.length])).toEqual([['Hello', 6], ['The other tab', 2]]);
   expect(localStorage.getItem('engine-lab-chat.current')).toBe(listChats()[0].id);
 });
+
+/** What the chat shows, one line a message: a tool by the sign of how it went. */
+const shown = (page: Awaited<ReturnType<typeof screen>>) => page.all('.chat-log > *').map((x) => (x.matches('details') ? x.querySelector('summary')!.textContent!.slice(0, 1) : x.textContent));
+
+it('a turn stopped leaves on the screen what it had said and done, and there it is when the panel opens again', async () => {
+  const { page, ask } = await app();
+  await ask('Lower the compression', ...turn);
+  expect(shown(page)).toEqual(['Lower the compression', 'Lowering it.', '✓', 'Working…']);
+  await page.click(page.button(/Stop$/));
+  await page.settle();
+  const left = ['Lower the compression', 'Lowering it.', '✓'];
+  expect(shown(page)).toEqual(left);
+  page.button('Send');
+  await page.click(page.button('Close'));
+  expect(page.all('.chat-log')).toEqual([]);
+  await page.click(page.button('open the chat'));
+  expect(shown(page)).toEqual(left);
+  await ask('Go on', { text: 'Done.' });
+  expect(shown(page)).toEqual([...left, 'Go on', 'Done.']);
+});
+
+it('a tool stopped while it waited says so', async () => {
+  const { page, ask } = await app();
+  await ask('Calibrate it', { calls: { apply_calibration: { goal: 'power' } } }, { text: 'Done.' });
+  expect(shown(page)).toEqual(['Calibrate it', '⏳', 'Working…']);
+  await page.click(page.button(/Stop$/));
+  await page.settle();
+  expect(shown(page)).toEqual(['Calibrate it', '⚠']);
+  expect(page.text()).toContain('stopped by the user');
+});
+
+it('a turn left for a new chat ends without taking the one that follows for ended', async () => {
+  const { page, ask } = await app();
+  await ask('Hello', 'hang');
+  await page.click(page.button('New chat'));
+  await page.settle();
+  expect(shown(page)).not.toContain('Working…');
+  await ask('And now?', 'hang');
+  await page.settle();
+  expect(shown(page)).toEqual(['And now?', 'Working…']);
+  page.button(/Stop$/);
+});
