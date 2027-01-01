@@ -93,7 +93,8 @@ failure.
   removed is an engine of theirs that no longer opens.
 - **The chat uses keys the visitor brings (BYOK).** The key stays in the visitor's browser
   and goes only to the provider they choose. Never add a server, a proxy, telemetry or a
-  stored key.
+  stored key. `public/_headers` lets the published page run only its own code and talk only to
+  those providers: another one needs its address there (`tests/headers.test.ts`).
 - **Nothing personal or deployment-specific goes in the repository**: no hostnames, IPs,
   account IDs, tokens or home paths. Deployment scripts read their settings from
   `~/.config/engine-sim/` (see `scripts/publish-*.sh`).
