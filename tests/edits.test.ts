@@ -76,7 +76,8 @@ describe('a setting put back as the preset has it', () => {
   });
 
   it('so does the trim of a compressor', () => {
-    expect(param('compressorTrim').get(there('vw_14tsi', [['compressorTrim', 50]], 'compressorType', 'wide', 'highFlow').after)).toBe(50);
+    const original = param('compressorType').get(originalEngine('vw_14tsi'));
+    expect(param('compressorTrim').get(there('vw_14tsi', [['compressorTrim', 50]], 'compressorType', 'highFlow', 'racing', original).after)).toBe(50);
   });
 
   it('valves for another bore are not the preset’s, which do not fit', () => {
