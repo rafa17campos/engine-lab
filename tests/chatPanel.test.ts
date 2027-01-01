@@ -174,3 +174,14 @@ it('a conversation saved with an empty reply opens without it, and goes on', asy
   await ask('Hello?', { text: 'Yes.' });
   expect(sent.at(-1)!.messages.slice(1)).toEqual([{ role: 'user', content: 'Hello\n\nHello?' }]);
 });
+
+it('a conversation that another tab has gone on with is saved apart, once', async () => {
+  const { ask } = await app();
+  await ask('Hello', { text: 'Hi.' });
+  const KEY = 'engine-lab-chat.conversations', [theirs] = listChats();
+  localStorage.setItem(KEY, JSON.stringify([{ ...theirs, rev: 'theirs', title: 'The other tab' }]));
+  await ask('And now?', { text: 'Now too.' });
+  await ask('And then?', { text: 'Then too.' });
+  expect(listChats().map((c) => [c.title, c.items.length])).toEqual([['Hello', 6], ['The other tab', 2]]);
+  expect(localStorage.getItem('engine-lab-chat.current')).toBe(listChats()[0].id);
+});

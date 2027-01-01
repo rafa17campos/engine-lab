@@ -26,6 +26,8 @@ function preferredOpenRouter(ids: string[]): string {
 /** A conversation while the panel is open. A turn holds on to its own, as another may be on the screen by the time it ends. */
 interface Conversation {
   id: string;
+  /** As it was read or saved last (`SavedChat`). */
+  rev?: string;
   items: Item[];
   history: History;
   /** The designs the model can refer to. */
@@ -36,7 +38,7 @@ interface Conversation {
 const started = (provider: Provider): Conversation => ({ id: newChatId(), items: [], history: { provider, anthropic: [], openrouter: [] }, designs: new Map() });
 const said = (x: Item) => x.kind !== 'assistant' || !!x.text.trim();
 const conversation = (c: SavedChat): Conversation => ({
-  id: c.id, items: c.items.filter(said), designs: new Map(c.designs),
+  id: c.id, rev: c.rev, items: c.items.filter(said), designs: new Map(c.designs),
   history: { ...c.history, anthropic: cleanAnthropic(c.history.anthropic), openrouter: cleanOpenRouter(c.history.openrouter) },
 });
 
@@ -75,7 +77,12 @@ export default function ChatPanel({ sim, ui, setUi, onPlace, onClose }: {
   /** Saved as its turns go, so that leaving it half-way (another conversation, the panel closed, the page loaded again) keeps what there is. */
   const persist = (at: Conversation) => {
     const items = at.items.filter(said);
-    if (items.length && !at.gone) saveChat({ id: at.id, title: chatTitle(items), updated: Date.now(), items, history: at.history, designs: [...at.designs] });
+    if (!items.length || at.gone) return;
+    const saved = saveChat({ id: at.id, rev: at.rev, title: chatTitle(items), updated: Date.now(), items, history: at.history, designs: [...at.designs] });
+    if (!saved) return;
+    // Another tab went on with it: from here on, this is another conversation.
+    if (saved.id !== at.id && chat.current === at) setCurrentChat(saved.id);
+    Object.assign(at, saved);
   };
   // One for the panel's life: a turn goes on across renders.
   const [engine] = useState(() => live(ui, (next) => setUi(() => next), onPlace));

@@ -23,22 +23,28 @@ export interface SavedChat {
   items: Item[];
   history: History;
   designs: [string, { config: EngineConfig; template: string }][];
+  /** Another each time it is saved: how a tab knows that another one has gone on with it. */
+  rev?: string;
 }
 
 const KEY = 'engine-lab-chat.conversations';
 const CURRENT = 'engine-lab-chat.current';
+/** The ids of those deleted last, for the other tabs that still have them open. */
+const DELETED = 'engine-lab-chat.deleted';
+const MAX_DELETED = 100;
 /** Conversations not touched for this long are dropped. */
 export const MAX_AGE_DAYS = 30;
 /** Total stored, in characters of JSON (localStorage holds about 5 M per site, shared with the rest of the app). */
 export const MAX_CHARS = 2_000_000;
 export const MAX_COUNT = 30;
 
-const read = (): SavedChat[] => {
+const readList = <T>(key: string): T[] => {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+    const v = JSON.parse(localStorage.getItem(key) ?? '[]');
     return Array.isArray(v) ? v : [];
   } catch { return []; }
 };
+const read = () => readList<SavedChat>(KEY);
 
 /** Newest first, within age, count and size; the oldest go first when over. */
 export function prune(list: SavedChat[], now = Date.now()): SavedChat[] {
@@ -54,29 +60,43 @@ export function prune(list: SavedChat[], now = Date.now()): SavedChat[] {
   return out;
 }
 
-const write = (list: SavedChat[]): void => {
-  // A full storage (other data of the app, or a small browser quota): drop the oldest until it fits.
-  for (let l = prune(list); ; l = l.slice(0, -1)) {
-    try {
-      if (l.length) localStorage.setItem(KEY, JSON.stringify(l)); else localStorage.removeItem(KEY);
-      return;
-    } catch {
-      if (!l.length) return;
-    }
-  }
-};
-
 export const listChats = (): SavedChat[] => prune(read());
 
-export const saveChat = (c: SavedChat): void => write([c, ...read().filter((x) => x.id !== c.id)]);
+/**
+ * Saves a conversation, `rev` being the one it had when this tab read or saved it last, and says what it is
+ * saved as: under another id if another tab has gone on with it since, so that both stay. Undefined if it is
+ * not saved: another tab deleted it, or it does not fit, and then what was saved stays as it was.
+ */
+export function saveChat(c: SavedChat): { id: string; rev: string } | undefined {
+  const all = read(), there = all.find((x) => x.id === c.id);
+  if (!there && readList<string>(DELETED).includes(c.id)) return undefined;
+  const now = { id: there && there.rev !== c.rev ? newChatId() : c.id, rev: newChatId() };
+  const entry: SavedChat = { ...c, ...now };
+  // A full storage (other data of the app, or a small browser quota): the oldest go until it fits.
+  for (let l = prune([entry, ...all.filter((x) => x.id !== now.id)]); l.includes(entry); l = l.slice(0, -1)) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(l));
+      return now;
+    } catch { /* without the oldest */ }
+  }
+  return undefined;
+}
+
+function drop(gone: (c: SavedChat) => boolean): void {
+  const all = read(), left = all.filter((c) => !gone(c));
+  try {
+    if (left.length) localStorage.setItem(KEY, JSON.stringify(left)); else localStorage.removeItem(KEY);
+    localStorage.setItem(DELETED, JSON.stringify([...all.filter(gone).map((c) => c.id), ...readList<string>(DELETED)].slice(0, MAX_DELETED)));
+  } catch { /* blocked storage */ }
+}
 
 export function deleteChat(id: string): void {
-  write(read().filter((x) => x.id !== id));
+  drop((c) => c.id === id);
   if (currentChatId() === id) setCurrentChat('');
 }
 
 export function deleteAllChats(): void {
-  write([]);
+  drop(() => true);
   setCurrentChat('');
 }
 
