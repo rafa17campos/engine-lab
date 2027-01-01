@@ -68,10 +68,7 @@ const write = (list: SavedChat[]): void => {
 
 export const listChats = (): SavedChat[] => prune(read());
 
-export function saveChat(c: SavedChat): void {
-  write([c, ...read().filter((x) => x.id !== c.id)]);
-  try { localStorage.setItem(CURRENT, c.id); } catch { /* blocked storage */ }
-}
+export const saveChat = (c: SavedChat): void => write([c, ...read().filter((x) => x.id !== c.id)]);
 
 export function deleteChat(id: string): void {
   write(read().filter((x) => x.id !== id));
