@@ -1,6 +1,7 @@
 import { cloneConfig, EngineConfig } from './config';
 import { usefulLift } from './valves';
 import { diagnoseGeometry, diagnoseRange, Diagnostic, RangeFinding, Severity } from './diagnostics';
+import { FULL_LOAD_CHARGE } from './ecu';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
 
@@ -115,8 +116,23 @@ function setFullPedalLambda(c: EngineConfig, lambda: number) {
   else if (ecu?.lambda) {
     // The rows of high charge, where full pedal sits.
     const m = ecu.lambda;
-    m.z = m.z.map((row, j) => (m.y[j] >= 0.8 ? row.map((v) => Math.min(v, lambda)) : row));
+    m.z = m.z.map((row, j) => (m.y[j] >= FULL_LOAD_CHARGE ? row.map((v) => Math.min(v, lambda)) : row));
   } else c.fuel.equivalenceRatio = Math.max(c.fuel.equivalenceRatio, 1 / lambda);
+}
+
+/** Part load at λ 1 and full load between 0.85 and 1, wherever the engine takes its mixture from; the value that moves the most, or null if none does. */
+function setStoichiometric(c: EngineConfig): { from: number; to: number } | null {
+  const ecu = c.ecu?.enabled ? c.ecu : undefined, m = ecu?.lambda;
+  let most: { from: number; to: number } | null = null;
+  const moved = (from: number, to: number) => {
+    if (Math.abs(to - from) > (most ? Math.abs(most.to - most.from) : 1e-9)) most = { from, to };
+    return to;
+  };
+  const full = (v: number) => moved(v, Math.min(Math.max(v, 0.85), 1));
+  if (m) m.z = m.z.map((row, j) => row.map((v) => (m.y[j] < FULL_LOAD_CHARGE ? moved(v, 1) : full(v))));
+  else c.fuel.equivalenceRatio = 1 / moved(1 / c.fuel.equivalenceRatio, 1);
+  if (ecu?.enrich) ecu.enrich.z = ecu.enrich.z.map(full);
+  return most;
 }
 
 /** Valve sizes that fit the bore, as diagnoseGeometry measures it. */
@@ -269,7 +285,7 @@ const REMEDIES: Record<string, Remedy> = {
   },
   stoichiometric: {
     for: ['veryLean', 'lean', 'veryRich', 'catalystRich', 'catalystLean'],
-    apply: (e) => (isDiesel(e) || e.fuel.equivalenceRatio === 1 ? null : edit(e, (c) => { const from = 1 / c.fuel.equivalenceRatio; c.fuel.equivalenceRatio = 1; return { from, to: 1 }; })),
+    apply: (e) => (isDiesel(e) ? null : edit(e, setStoichiometric)),
   },
   // Geometry that cannot be built.
   smallerValves: {

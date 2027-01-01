@@ -3,7 +3,7 @@ import { usefulLift } from './valves';
 import type { TurboResult } from './simulator';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
-import { EGR_CRACK, KNOCK } from './ecu';
+import { askedLambdas, EGR_CRACK, KNOCK } from './ecu';
 import { settleNotes } from './settling';
 
 /**
@@ -72,22 +72,25 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
     const { warn, keep } = usefulLift(v);
     if (v.maxLift > warn * v.diameter) out.push({ id, severity: 'warning', values: { ratio: v.maxLift / v.diameter, limit: keep } });
   }
-  const lambda = 1 / e.fuel.equivalenceRatio;
   if (FUELS[e.fuel.id]?.compressionIgnition) {
     // Diesel: lambda is the smoke limit, the engine always runs lean overall.
     if (e.aftertreatment?.filter && e.aftertreatment.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: e.aftertreatment.sootLoad } });
     if (c.compressionRatio < 14) out.push({ id: 'dieselLowCr', severity: 'warning', values: { cr: c.compressionRatio } });
     return out;
   }
-  if (lambda < 0.78) out.push({ id: 'veryRich', severity: 'warning', values: { lambda } });
+  const { part, all } = askedLambdas(e);
+  const rich = Math.min(...all), lean = Math.max(...all);
+  if (rich < 0.78) out.push({ id: 'veryRich', severity: 'warning', values: { lambda: rich } });
   // The Wiebe model always burns the charge; real spark ignition fails on very lean mixtures,
   // and well before that the burn varies from cycle to cycle (rough running).
-  if (lambda > 1.4) out.push({ id: 'veryLean', severity: 'stall', values: { lambda } });
-  else if (lambda > 1.2) out.push({ id: 'lean', severity: 'warning', values: { lambda } });
-  // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1.
+  if (lean > 1.4) out.push({ id: 'veryLean', severity: 'stall', values: { lambda: lean } });
+  else if (lean > 1.2) out.push({ id: 'lean', severity: 'warning', values: { lambda: lean } });
+  // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1. What counts is
+  // part load, where cars are driven: at full pedal they all go rich for power.
   const at = e.aftertreatment;
-  if (at?.catalyst && lambda < 0.985) out.push({ id: 'catalystRich', severity: 'warning', values: { lambda } });
-  if (at?.catalyst && lambda > 1.015) out.push({ id: 'catalystLean', severity: 'warning', values: { lambda } });
+  const partRich = Math.min(...part), partLean = Math.max(...part);
+  if (at?.catalyst && partRich < 0.985) out.push({ id: 'catalystRich', severity: 'warning', values: { lambda: partRich } });
+  if (at?.catalyst && partLean > 1.015) out.push({ id: 'catalystLean', severity: 'warning', values: { lambda: partLean } });
   if (at?.filter && at.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: at.sootLoad } });
   return out;
 }

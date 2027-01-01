@@ -226,6 +226,20 @@ export function ecuCommand(e: EngineConfig, ecu: EcuConfig, rpm: number, pedal: 
   return cmd;
 }
 
+/** Charge from which the lambda map's rows are those of full pedal; below it, part load. */
+export const FULL_LOAD_CHARGE = 0.8;
+
+/**
+ * The mixtures a petrol engine is asked for, lambda, as `ecuCommand` reads them: the ECU's maps when it
+ * is on, the fuel's setting where it is off or has no map. `part` at part load, `all` at any load.
+ */
+export function askedLambdas(e: EngineConfig): { part: number[]; all: number[] } {
+  const ecu = e.ecu?.enabled ? e.ecu : undefined, m = ecu?.lambda;
+  const rows = m?.z ?? [[1 / e.fuel.equivalenceRatio]];
+  const part = m ? rows.filter((_, j) => m.y[j] < FULL_LOAD_CHARGE) : rows;
+  return { part: (part.length ? part : rows.slice(0, 1)).flat(), all: [...rows.flat(), ...(ecu?.enrich?.z ?? [])] };
+}
+
 /**
  * Knock control. In a transient it works like a real one: a fixed retard on every knock
  * event, crept back a little each clean cycle. For a steady operating point it homes in
