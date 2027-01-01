@@ -99,10 +99,14 @@ jobs:
             policy="$(sed -n 's/^ *Content-Security-Policy: *//p' dist/_headers)"
             [ -n "$policy" ] || { echo "dist/_headers has no policy" >&2; exit 1; }
           fi
-          page="$(mktemp)"; headers="$(mktemp)"
+          page="$(mktemp)"; headers="$(mktemp)"; list="$(mktemp)"
+          # The page is the same with other maps or calibrations: what there is of them is in a list of its own.
+          same_list() { [ ! -f "dist/$1/index.json" ] || { curl -fsS -m 10 -o "$list" "$SITE_URL/$1/index.json" && cmp -s "$list" "dist/$1/index.json"; }; }
           while [ "$SECONDS" -lt 180 ]; do
             if ! curl -fsS -m 10 -D "$headers" -o "$page" "$SITE_URL/" || ! cmp -s "$page" dist/index.html; then
               wrong="it still serves another one"
+            elif ! same_list maps || ! same_list calibrations; then
+              wrong="its maps or calibrations are not the ones of this build"
             elif [ -n "$policy" ] && ! tr -d '\r' < "$headers" | sed -n 's/^content-security-policy: *//Ip' | grep -qxF -- "$policy"; then
               wrong="the page comes without the policy of dist/_headers"
             elif [ -n "$policy" ] && [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$SITE_URL/assets/none-$GITHUB_SHA.js")" != 404 ]; then
