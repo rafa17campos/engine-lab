@@ -249,6 +249,37 @@ describe('another engine in the place of the one loaded', () => {
   });
 });
 
+describe('the spark a sweep found', () => {
+  const swept = async () => {
+    const app = await appScreen();
+    await app.preset(PETROL);
+    await app.tab('spark');
+    await app.click(app.button('Run spark sweep'));
+    const points = [10, 20, 30].map((advance) => ({ advance, result: madeUp(app.engine().config) }));
+    await last(app, 'spark').answer({ kind: 'spark', points, mbt: 20 });
+    return app;
+  };
+  const use = (app: App) => app.all('button').filter((b) => b.textContent!.startsWith('Use 20'));
+
+  it('can be used on the engine swept, and again once it is', async () => {
+    const app = await swept();
+    await app.click(use(app)[0]);
+    await app.computed();
+    expect(use(app)).toHaveLength(1);
+  });
+
+  it('and not on another one', async () => {
+    const app = await swept();
+    await app.preset('honda_ra121e');
+    await app.computed();
+    expect(use(app)).toHaveLength(0);
+    expect(app.text()).toContain('Parameters changed since this sweep');
+    await app.preset(PETROL);
+    await app.computed();
+    expect(use(app)).toHaveLength(1);
+  });
+});
+
 describe('a run that fails says why, on its own engine only', () => {
   const WHY = 'RuntimeError: unreachable';
   for (const [tab, run, kind] of [['dyno', 'Run dyno sweep', 'sweep'], ['spark', 'Run spark sweep', 'spark']]) {

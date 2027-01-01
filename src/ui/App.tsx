@@ -20,7 +20,7 @@ import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
 import { useTold } from './simple/told';
-import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
+import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, sparkKey, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
 import { isQuick, usePrecision } from './precision';
@@ -354,16 +354,17 @@ export function App() {
     const startedAt = performance.now();
     setSparkProgress({ done: 0, total: advances.length, startedAt });
     setSparkError(null);
+    const key = sparkKey(cfg);
     const pts: SparkData['points'] = [];
     sim.analysis.run({ kind: 'spark', config: cfg, advances }, (m) => {
       if (m.kind === 'progress') {
         pts.push(m.point);
         setSparkProgress({ done: pts.length, total: advances.length, startedAt });
-        setSpark({ points: [...pts] });
+        setSpark({ key, points: [...pts] });
       } else {
         guided.current.analysis = false;
         setSparkProgress(null);
-        if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
+        if (m.kind === 'spark') setSpark({ key, points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
         else setSparkError({ message: m.message, engine: mapKey(cfg) });
       }
     });
@@ -800,7 +801,7 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark(finished())} onCancel={cancelAnalysis} onApply={applySpark} />
+                    <SparkTab data={spark} stale={!!spark && spark.key !== sparkKey(config)} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark(finished())} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
                     <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag(finished())} onCancel={cancelAnalysis} />

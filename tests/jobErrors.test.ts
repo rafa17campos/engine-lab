@@ -25,7 +25,7 @@ describe('a run that stops with an error says why', () => {
 
   it('spark, and its points so far do not pass for the whole sweep', () => {
     const tab = (error: string | null, mbt?: number) => renderToStaticMarkup(createElement(SparkTab, {
-      data: { points: [point(0, false), point(10, true)], mbt }, current: 5, progress: null, error, onRun: nothing, onCancel: nothing, onApply: nothing,
+      data: { key: '', points: [point(0, false), point(10, true)], mbt }, stale: false, current: 5, progress: null, error, onRun: nothing, onCancel: nothing, onApply: nothing,
     }));
     const noSafe = 'class="warn-text">⚠ ';
     expect(tab(null, 10)).toContain(noSafe);

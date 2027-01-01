@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StepPoint } from '../core/analysis';
-import { EngineConfig } from '../core/config';
+import { cloneConfig, EngineConfig } from '../core/config';
 import { twcWindow } from '../core/emissions';
 import { LadderStep } from '../core/ideal';
 import { CycleResult } from '../core/simulator';
@@ -312,13 +312,23 @@ export function DynoTab(props: {
 
 /* ---------------------------------------------------------------- Spark */
 
+/** What a spark sweep is about: an engine at one point, whatever its spark. To use one it found does not make it old. */
+export function sparkKey(e: EngineConfig): string {
+  const c = cloneConfig(e);
+  c.combustion.sparkAdvance = 0;
+  if (c.ecu) delete c.ecu.spark;
+  return JSON.stringify(c);
+}
+
 export interface SparkData {
+  /** `sparkKey` of the engine swept. */
+  key: string;
   points: { advance: number; result: CycleResult }[];
   mbt?: number;
   knockLimit?: number;
 }
 
-export function SparkTab(props: { data: SparkData | null; current: number; progress: JobProgress | null; error: string | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
+export function SparkTab(props: { data: SparkData | null; stale: boolean; current: number; progress: JobProgress | null; error: string | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
   const { t } = useTranslation();
   const d = props.data;
   // A sweep that stopped half way has points, but says nothing of the best spark or of the knock limit.
@@ -339,10 +349,11 @@ export function SparkTab(props: { data: SparkData | null; current: number; progr
         {props.progress
           ? <button onClick={props.onCancel}>■ {t('app.cancel')}</button>
           : <button className={done ? '' : 'primary'} onClick={props.onRun}>{d ? t('spark.rerun') : t('spark.run')}</button>}
-        {done && mbtSafe && (
+        {props.stale && !props.progress && <span className="warn-text">⚠ {t('dyno.stale')}</span>}
+        {done && !props.stale && mbtSafe && (
           <button className="primary" onClick={() => props.onApply(d!.mbt!)}>{t('spark.useMbtSafe', { value: num(d!.mbt!, 1) })}</button>
         )}
-        {done && !mbtSafe && d!.knockLimit !== undefined && (
+        {done && !props.stale && !mbtSafe && d!.knockLimit !== undefined && (
           <>
             <button className="primary" onClick={() => props.onApply(d!.knockLimit!)}>{t('spark.useSafe', { value: num(d!.knockLimit, 1) })}</button>
             <button onClick={() => props.onApply(d!.mbt!)}>{t('spark.useMbtKnock', { value: num(d!.mbt!, 1) })}</button>
