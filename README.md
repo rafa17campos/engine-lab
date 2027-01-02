@@ -125,6 +125,7 @@ tools used in industry before 1D gas dynamics):
   by links that integrate the momentum equation (momentum carried by the gas, wall friction,
   sonic mass-flux limit). The segments hold the kinetic energy of the gas as well as its heat,
   and the valves see its total pressure. Ram and wave tuning appear: runner length moves the torque peak.
+  A segment is at least 13.5 mm long in the intake and 20 mm in the exhaust, so a very short runner has fewer.
 - **EGR**: exhaust plenum to intake plenum through a valve and an optional cooler; with
   the ECU on, a loop moves the valve each cycle to hold the EGR rate its map asks for, and
   shuts it when the boost sits above the exhaust pressure (the flow would go backwards).

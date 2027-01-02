@@ -92,9 +92,26 @@ interface Connection {
  * Lumped segments in each intake and exhaust runner (coarse acoustic discretisation). Against 32
  * in both, the filling of the naturally aspirated presets is off by 0.6-1.8 % rms (4 % in the
  * RA121E); with 4 and 4 by 0.9-2.8 %, and 8 in the exhaust as well costs more than it gains.
+ * They are the most a runner has: see INTAKE_SEGMENT_MIN.
  */
 export const INTAKE_SEGMENTS = 8;
 export const EXHAUST_SEGMENTS = 4;
+/**
+ * Shortest segments, m: a runner too short for that many takes fewer. At 800 rpm the shortest step there
+ * is carries a wave about as far as PIPE_ACCURACY allows in these. In ones of 5 to 10 mm it carried it too
+ * far: the filling came out 3 to 10 % short, and below that the run blew up. An intake of 10 mm, one
+ * segment shorter than this, still fills 3 % short there.
+ */
+const INTAKE_SEGMENT_MIN = 0.0135;
+const EXHAUST_SEGMENT_MIN = 0.02;
+/** Segments of a runner `length` long, m: `most` unless they would be shorter than `shortest`. */
+const segmentsOf = (length: number, most: number, shortest: number) => Math.min(most, Math.max(1, Math.floor(length / shortest + 1e-9)));
+/** Whether a runner of this engine is too short for all its segments. */
+export function shortRunners(e: EngineConfig): boolean {
+  const inL = e.intake.runnerLength ?? 0, exL = e.exhaust.runnerLength ?? 0;
+  return (inL > 0 && segmentsOf(inL, INTAKE_SEGMENTS, INTAKE_SEGMENT_MIN) < INTAKE_SEGMENTS)
+    || (exL > 0 && segmentsOf(exL, EXHAUST_SEGMENTS, EXHAUST_SEGMENT_MIN) < EXHAUST_SEGMENTS);
+}
 /** Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %. */
 const VALVE_PASSES = 2;
 /** Reynolds number where 0.0199 Re^0.8 comes down to the laminar 3.66 in a pipe. */
@@ -264,11 +281,11 @@ const INTAKE_WAVE_SPEED = 650;
 const EXHAUST_WAVE_SPEED = 850;
 
 /** Longest step in time for this engine, s, with waves crossing `travel` segments in one. */
-function maxStepTime(e: EngineConfig, travel: number, intakeSegments: number): number {
+function maxStepTime(e: EngineConfig, travel: number, intakeSegments: number, exhaustSegments: number): number {
   const inL = e.intake.runnerLength ?? 0, exL = e.exhaust.runnerLength ?? 0;
   let t = MAX_STEP_TIME;
   if (inL > 0) t = Math.min(t, (travel * inL) / intakeSegments / INTAKE_WAVE_SPEED);
-  if (exL > 0) t = Math.min(t, (travel * exL) / EXHAUST_SEGMENTS / EXHAUST_WAVE_SPEED);
+  if (exL > 0) t = Math.min(t, (travel * exL) / exhaustSegments / EXHAUST_WAVE_SPEED);
   return t;
 }
 
@@ -799,6 +816,7 @@ export class EngineSimulator {
   private readonly moved = new Float64Array(SLOT);
 
   private readonly intakeSegments: number;
+  private readonly exhaustSegments: number;
   /**
    * What volumes the engine has besides the fixed ones, in the order they are added: cylinders,
    * segments per intake and exhaust runner, then 1 or 0 for catalyst, filter, turbine outlet, EGR
@@ -809,8 +827,9 @@ export class EngineSimulator {
 
   constructor(config: EngineConfig, readonly options: SimulationOptions = {}) {
     this.config = cloneConfig(config);
-    this.intakeSegments = options.intakeSegments ?? INTAKE_SEGMENTS;
     const e = this.config;
+    this.intakeSegments = segmentsOf(e.intake.runnerLength ?? 0, options.intakeSegments ?? INTAKE_SEGMENTS, INTAKE_SEGMENT_MIN);
+    this.exhaustSegments = segmentsOf(e.exhaust.runnerLength ?? 0, EXHAUST_SEGMENTS, EXHAUST_SEGMENT_MIN);
     const fuel = FUELS[e.fuel.id];
     this.gas = new GasModel(fuel);
     this.geom = new CylinderGeometry(e.cylinders.bore, e.cylinders.stroke, e.cylinders.rodLength, e.cylinders.compressionRatio);
@@ -826,7 +845,7 @@ export class EngineSimulator {
     this.meanWallArea = this.geom.meanWallArea();
     // The integrator is explicit: at low rpm a 0.5 deg step lasts long enough for the
     // smallest volumes (turbocharged ones, short runners) to go unstable, so it is capped in time.
-    this.h = options.step ?? stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments));
+    this.h = options.step ?? stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments, this.exhaustSegments));
 
     const amb = e.ambient;
     this.diesel = !!fuel.compressionIgnition;
@@ -866,12 +885,12 @@ export class EngineSimulator {
 
     // Runners: small volumes in a row joined by inertial links.
     const inL = e.intake.runnerLength ?? 0, inD = e.intake.runnerDiameter ?? 0.04, nIn = this.intakeSegments;
-    const exL = e.exhaust.runnerLength ?? 0, exD = e.exhaust.runnerDiameter ?? 0.035;
+    const exL = e.exhaust.runnerLength ?? 0, exD = e.exhaust.runnerDiameter ?? 0.035, nEx = this.exhaustSegments;
     const inSegs: number[][] = [], exSegs: number[][] = [];
     for (let c = 0; c < e.cylinders.count; c++) {
       const si: number[] = [], se: number[] = [];
       if (inL > 0) for (let k = 0; k < nIn; k++) si.push(add({ kind: 'plenum', name: `intake-runner`, volume: (Math.PI / 4) * inD * inD * (inL / nIn) }));
-      if (exL > 0) for (let k = 0; k < EXHAUST_SEGMENTS; k++) se.push(add({ kind: 'plenum', name: `exhaust-runner`, volume: (Math.PI / 4) * exD * exD * (exL / EXHAUST_SEGMENTS) }));
+      if (exL > 0) for (let k = 0; k < nEx; k++) se.push(add({ kind: 'plenum', name: `exhaust-runner`, volume: (Math.PI / 4) * exD * exD * (exL / nEx) }));
       inSegs.push(si);
       exSegs.push(se);
     }
@@ -908,7 +927,7 @@ export class EngineSimulator {
       ambientNode = add({ kind: 'reservoir', name: 'ambient', fixed: { p: amb.pressure, T: amb.temperature, Y: air } });
       this.restrictorNode = add({ kind: 'plenum', name: 'restrictor', volume: RESTRICTOR_VOLUME_RATIO * this.geom.displaced * e.cylinders.count });
     }
-    this.layout = [e.cylinders.count, inL > 0 ? nIn : 0, exL > 0 ? EXHAUST_SEGMENTS : 0, ...[catV > 0, filterV > 0, turboOn, egrOn, banked, restrictor > 0].map(Number)].join(' ');
+    this.layout = [e.cylinders.count, inL > 0 ? nIn : 0, exL > 0 ? nEx : 0, ...[catV > 0, filterV > 0, turboOn, egrOn, banked, restrictor > 0].map(Number)].join(' ');
     this.nSlots = slot;
 
     let nInertial = 0;
@@ -945,7 +964,7 @@ export class EngineSimulator {
       );
       exSegs[c].forEach((s, k) => {
         const next = k + 1 < exSegs[c].length ? exSegs[c][k + 1] : collectorOf(c);
-        pipe(`er${c + 1}.${k}`, s, next, exD, k + 1 < exSegs[c].length ? exL / EXHAUST_SEGMENTS : exL / EXHAUST_SEGMENTS / 2, k + 1 < exSegs[c].length ? undefined : EXHAUST_RUNNER_EXIT);
+        pipe(`er${c + 1}.${k}`, s, next, exD, k + 1 < exSegs[c].length ? exL / nEx : exL / nEx / 2, k + 1 < exSegs[c].length ? undefined : EXHAUST_RUNNER_EXIT);
       });
     }
     for (const s of [...inSegs, ...exSegs].flat()) {
@@ -959,7 +978,7 @@ export class EngineSimulator {
     for (let c = 0; c < e.cylinders.count; c++) {
       exSegs[c].forEach((s) => {
         const link = this.connections.findIndex((cn) => cn.a === s && !!cn.inertia);
-        this.nodes[s].wall = { area: Math.PI * exD * (exL / EXHAUST_SEGMENTS), D: exD, Tw: EXHAUST_RUNNER_WALL_T, link, boost: EXHAUST_HEAT_BOOST };
+        this.nodes[s].wall = { area: Math.PI * exD * (exL / nEx), D: exD, Tw: EXHAUST_RUNNER_WALL_T, link, boost: EXHAUST_HEAT_BOOST };
       });
     }
     const downD = e.exhaust.tailpipeDiameter;
@@ -1350,7 +1369,7 @@ export class EngineSimulator {
     e.operating.throttle = pedal;
     this.omega = rpm * 6;
     this.meanPistonSpeed = (2 * e.cylinders.stroke * rpm) / 60;
-    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments));
+    if (!this.options.step) this.h = stepFor(this.omega, maxStepTime(e, PIPE_STABILITY, this.intakeSegments, this.exhaustSegments));
     this.throttleA = 0.85 * throttleArea(e.intake.throttleDiameter, this.throttlePlate(), this.geom.displaced * e.cylinders.count);
     if (this.turboState) this.turboState.targetP = e.ambient.pressure + this.boostAsked(e.turbo!.boost);
     if (this.diesel) this.updateDieselRequest();
@@ -2442,8 +2461,8 @@ export class EngineSimulator {
     const log: SettleLog = { imep: [], air: [] };
     if (this.turboState) { log.turboSpeed = []; log.wastegate = []; }
     if (knockSearch) log.knockRetard = [];
-    if (!opt.step) this.h = stepFor(this.omega, maxStepTime(this.config, PIPE_STABILITY, this.intakeSegments));
-    const fine = stepFor(this.omega, maxStepTime(this.config, opt.waveTravel ?? PIPE_ACCURACY, this.intakeSegments));
+    if (!opt.step) this.h = stepFor(this.omega, maxStepTime(this.config, PIPE_STABILITY, this.intakeSegments, this.exhaustSegments));
+    const fine = stepFor(this.omega, maxStepTime(this.config, opt.waveTravel ?? PIPE_ACCURACY, this.intakeSegments, this.exhaustSegments));
     this.runState = {
       n: 1,
       converged: false,

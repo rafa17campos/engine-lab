@@ -215,6 +215,33 @@ describe('Rust/Wasm simulator', () => {
     rs.free();
   });
 
+  it('gives a very short runner fewer segments, and settles at low rpm, like the TypeScript one', () => {
+    const at = (intake: number, exhaust: number, opts: SimulationOptions = {}) => {
+      const e = cloneConfig(PRESETS.yamaha_sr500);
+      e.intake.runnerLength = intake;
+      e.exhaust.runnerLength = exhaust;
+      e.operating = { rpm: 800, throttle: 1 };
+      return { ts: new EngineSimulator(cloneConfig(e), { trace: false, ...opts }), rs: new WasmEngineSimulator(e, { trace: false, ...opts }) };
+    };
+    for (const [intake, exhaust, opts, segments] of [
+      [0.3, 0.8, {}, '8 4'], [0.108, 0.08, {}, '8 4'], [0.1, 0.07, {}, '7 3'], [0.02, 0.01, {}, '1 1'], [0, 0, {}, '0 0'],
+      [0.1, 0.8, { intakeSegments: 4 }, '4 4'], [0.03, 0.8, { intakeSegments: 4 }, '2 4'],
+    ] as const) {
+      const { ts, rs } = at(intake, exhaust, opts);
+      expect(ts.stateSnapshot().layout.split(' ').slice(1, 3).join(' ')).toBe(segments);
+      expect(rs.stateSnapshot()).toEqual(ts.stateSnapshot());
+      expect(rs.h).toBe(ts.h);
+      rs.free();
+    }
+    // With 8 segments of 2.5 mm the filling came out at 26 times the cylinder.
+    const { ts, rs } = at(0.02, 0.8), r = rs.run();
+    expect(ts.run()).toEqual(r);
+    expect(r.converged).toBe(true);
+    // 0.776 with a step of 0.0125 deg and all the segments.
+    expect(Math.abs(r.volumetricEfficiency / 0.776 - 1)).toBeLessThan(0.01);
+    rs.free();
+  }, 60000);
+
   it('ends a run at low rpm on a step short enough for the waves, like the TypeScript one', () => {
     const e = cloneConfig(PRESETS.toyota_1kr);
     e.operating = { rpm: 1500, throttle: 1 };
