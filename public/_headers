@@ -1,8 +1,9 @@
 # Response headers of the published site (Cloudflare reads this file; other servers ignore it).
-# The visitor's API key for the chat is kept in their browser: the page may run only its own code and
+# The visitor's API key for the chat is kept in their browser: the page may run only its own code and the
+# visit counter Cloudflare adds to it (Web Analytics, which reports to the site's own /cdn-cgi/rum), and
 # talk only to itself and to the two providers of src/ui/chat/providers.ts.
 # No long Cache-Control for /assets/: a rule here also goes on the 404 of a file that is not there (yet).
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.anthropic.com https://openrouter.ai; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; worker-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https://api.anthropic.com https://openrouter.ai; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: same-origin
