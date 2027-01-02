@@ -23,6 +23,13 @@ const ACC_BURN: usize = 3;
 
 pub const INTAKE_SEGMENTS: usize = 8;
 pub const EXHAUST_SEGMENTS: usize = 4;
+/// Shortest segments, m: see INTAKE_SEGMENT_MIN in simulator.ts.
+const INTAKE_SEGMENT_MIN: f64 = 0.0135;
+const EXHAUST_SEGMENT_MIN: f64 = 0.02;
+/// Segments of a runner `length` long, m: `most` unless they would be shorter than `shortest`.
+fn segments_of(length: f64, most: usize, shortest: f64) -> usize {
+    most.min(((length / shortest + 1e-9).floor() as usize).max(1))
+}
 /// Passes to settle a valve's flow with the pressure of the gas arriving at it: two leave it within 0.1 %.
 const VALVE_PASSES: usize = 2;
 const PIPE_FRICTION: f64 = 0.02;
@@ -414,7 +421,7 @@ fn sum(a: &[f64]) -> f64 {
 }
 
 /// Longest step in time for this engine, s, with waves crossing `travel` segments in one.
-fn max_step_time(e: &EngineConfig, travel: f64, intake_segments: usize) -> f64 {
+fn max_step_time(e: &EngineConfig, travel: f64, intake_segments: usize, exhaust_segments: usize) -> f64 {
     let in_l = e.intake.runner_length.unwrap_or(0.0);
     let ex_l = e.exhaust.runner_length.unwrap_or(0.0);
     let mut t = MAX_STEP_TIME;
@@ -422,7 +429,7 @@ fn max_step_time(e: &EngineConfig, travel: f64, intake_segments: usize) -> f64 {
         t = t.min((travel * in_l) / intake_segments as f64 / INTAKE_WAVE_SPEED);
     }
     if ex_l > 0.0 {
-        t = t.min((travel * ex_l) / EXHAUST_SEGMENTS as f64 / EXHAUST_WAVE_SPEED);
+        t = t.min((travel * ex_l) / exhaust_segments as f64 / EXHAUST_WAVE_SPEED);
     }
     t
 }
@@ -488,6 +495,7 @@ impl RunState {
 
 pub struct EngineSimulator {
     intake_segments: usize,
+    exhaust_segments: usize,
     /// What volumes the engine has (see the TypeScript twin): a warm start needs the same ones.
     layout: String,
     pub config: EngineConfig,
@@ -642,8 +650,9 @@ impl EngineSimulator {
         let mean_piston_speed = (2.0 * e.cylinders.stroke * e.operating.rpm) / 60.0;
         let wall_t = e.heat_transfer.wall_temperature;
         let mean_wall_area = geom.mean_wall_area();
-        let intake_segments = options.intake_segments.unwrap_or(INTAKE_SEGMENTS);
-        let h = options.step.unwrap_or_else(|| step_for(omega, max_step_time(&e, PIPE_STABILITY, intake_segments)));
+        let intake_segments = segments_of(e.intake.runner_length.unwrap_or(0.0), options.intake_segments.unwrap_or(INTAKE_SEGMENTS), INTAKE_SEGMENT_MIN);
+        let exhaust_segments = segments_of(e.exhaust.runner_length.unwrap_or(0.0), EXHAUST_SEGMENTS, EXHAUST_SEGMENT_MIN);
+        let h = options.step.unwrap_or_else(|| step_for(omega, max_step_time(&e, PIPE_STABILITY, intake_segments, exhaust_segments)));
 
         let amb = e.ambient.clone();
         let diesel = fuel.compression_ignition;
@@ -660,6 +669,7 @@ impl EngineSimulator {
         let bore_power = m::pow(e.cylinders.bore, -0.2);
         let mut sim = EngineSimulator {
             intake_segments,
+            exhaust_segments,
             layout: String::new(),
             config: e,
             options,
@@ -821,8 +831,8 @@ impl EngineSimulator {
                 }
             }
             if ex_l > 0.0 {
-                for _ in 0..EXHAUST_SEGMENTS {
-                    se.push(add(&mut sim, NodeKind::Plenum, NodeName::ExhaustRunner, (m::PI / 4.0) * ex_d * ex_d * (ex_l / EXHAUST_SEGMENTS as f64), 0, None, None));
+                for _ in 0..exhaust_segments {
+                    se.push(add(&mut sim, NodeKind::Plenum, NodeName::ExhaustRunner, (m::PI / 4.0) * ex_d * ex_d * (ex_l / exhaust_segments as f64), 0, None, None));
                 }
             }
             in_segs.push(si);
@@ -885,7 +895,7 @@ impl EngineSimulator {
             sim.restrictor_node = add(&mut sim, NodeKind::Plenum, NodeName::Restrictor, v, 0, None, None);
         }
         let flags = [cat_v > 0.0, filter_v > 0.0, turbo_on, egr_on, banked, restrictor > 0.0].map(|f| if f { " 1" } else { " 0" }).concat();
-        sim.layout = format!("{} {} {}{}", n_cyl, if in_l > 0.0 { intake_segments } else { 0 }, if ex_l > 0.0 { EXHAUST_SEGMENTS } else { 0 }, flags);
+        sim.layout = format!("{} {} {}{}", n_cyl, if in_l > 0.0 { intake_segments } else { 0 }, if ex_l > 0.0 { exhaust_segments } else { 0 }, flags);
         sim.n_slots = slot;
 
         let mut n_inertial = 0usize;
@@ -935,7 +945,7 @@ impl EngineSimulator {
             for k in 0..len {
                 let s = ex_segs[c][k];
                 let next = if k + 1 < len { ex_segs[c][k + 1] } else { collector_of(&sim, c) };
-                let dx = if k + 1 < len { ex_l / EXHAUST_SEGMENTS as f64 } else { ex_l / EXHAUST_SEGMENTS as f64 / 2.0 };
+                let dx = if k + 1 < len { ex_l / exhaust_segments as f64 } else { ex_l / exhaust_segments as f64 / 2.0 };
                 pipe(&mut sim, s, next, ex_d, dx, if k + 1 < len { None } else { Some(EXHAUST_RUNNER_EXIT) });
             }
         }
@@ -952,7 +962,7 @@ impl EngineSimulator {
         for c in 0..n_cyl {
             for &s in &ex_segs[c] {
                 let link = sim.connections.iter().position(|cn| cn.a == s && cn.inertia.is_some()).map_or(-1, |v| v as isize);
-                sim.nodes[s].wall = Some(Wall { area: m::PI * ex_d * (ex_l / EXHAUST_SEGMENTS as f64), d: ex_d, tw: EXHAUST_RUNNER_WALL_T, link, link2: -1, boost: EXHAUST_HEAT_BOOST });
+                sim.nodes[s].wall = Some(Wall { area: m::PI * ex_d * (ex_l / exhaust_segments as f64), d: ex_d, tw: EXHAUST_RUNNER_WALL_T, link, link2: -1, boost: EXHAUST_HEAT_BOOST });
             }
         }
         let down_d = sim.config.exhaust.tailpipe_diameter;
@@ -1405,7 +1415,7 @@ impl EngineSimulator {
         self.omega = rpm * 6.0;
         self.mean_piston_speed = (2.0 * self.config.cylinders.stroke * rpm) / 60.0;
         if self.options.step.is_none() {
-            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY, self.intake_segments));
+            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY, self.intake_segments, self.exhaust_segments));
         }
         self.throttle_a = 0.85 * throttle_area(self.config.intake.throttle_diameter, self.throttle_plate(), self.geom.displaced * self.config.cylinders.count as f64);
         if self.turbo.is_some() {
@@ -2911,9 +2921,9 @@ impl EngineSimulator {
             log.knock_retard = Some(Nums(Vec::new()));
         }
         if self.options.step.is_none() {
-            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY, self.intake_segments));
+            self.h = step_for(self.omega, max_step_time(&self.config, PIPE_STABILITY, self.intake_segments, self.exhaust_segments));
         }
-        let fine = step_for(self.omega, max_step_time(&self.config, self.options.wave_travel.unwrap_or(PIPE_ACCURACY), self.intake_segments));
+        let fine = step_for(self.omega, max_step_time(&self.config, self.options.wave_travel.unwrap_or(PIPE_ACCURACY), self.intake_segments, self.exhaust_segments));
         let refine = self.options.step.is_none() && self.options.adaptive.is_none() && self.options.refine.unwrap_or(true) && fine < self.h;
         self.run_state = Some(RunState {
             n: 1,

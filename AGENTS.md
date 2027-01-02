@@ -74,7 +74,8 @@ failure.
   what the full model returns, describe it in the comment above `MAP_PHYSICS` in
   `src/core/engineMap.ts` under the next number, and give that number to the constant of each
   kind of engine it changes: `MAP_PHYSICS_DIESEL`, `MAP_PHYSICS_PETROL_TURBO`,
-  `MAP_PHYSICS_NO_TURBO`. The maps are found by those three; `MAP_PHYSICS` is the highest of them. Then regenerate the affected presets with
+  `MAP_PHYSICS_NO_TURBO`, `MAP_PHYSICS_SHORT_RUNNER` (a later change to the others must move this one
+  too). The maps are found by those four; `MAP_PHYSICS` is the highest of them. Then regenerate the affected presets with
   `npx tsx scripts/learn-map.ts <preset> public/maps/` and
   `npx tsx scripts/calibrate-presets.ts [preset,…] [goal,…]`. A map whose key does not
   match is skipped without a warning, so stale files look like they work.

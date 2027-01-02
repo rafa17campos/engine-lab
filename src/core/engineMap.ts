@@ -14,7 +14,7 @@ import { cloneConfig, EngineConfig, rangeEnd } from './config';
 import { FUELS } from './thermo/fuels';
 import { createSimulator } from './backend';
 import { pedalStep, runPoint, soundState } from './analysis';
-import { CycleResult, WarmStart } from './simulator';
+import { CycleResult, shortRunners, WarmStart } from './simulator';
 
 export interface MapPoint {
   /** Brake torque, N·m. */
@@ -119,20 +119,28 @@ export interface EngineMap {
  * 24 (diesel engines only): a boost map over the engine's own boost (turbo.boost) counts only in the
  *    pedal's last stretch, with the full-load fuel; it raised the boost at every pedal. Nothing moves in
  *    an engine whose map does not go over it, as the presets come. Petrol engines keep 21.
+ * 25 (only engines with an intake runner under 108 mm or an exhaust one under 80): these have fewer
+ *    segments, each long enough for the shortest step (INTAKE_SEGMENT_MIN). With a short intake they filled
+ *    3 to 10 % short at 800 to 1200 rpm, and with one of 20 mm the run blew up at 800. No preset has one.
  * Not counted: a diesel cylinder no longer misses its injection when the start moves from after to
  *    before TDC between cycles. Of what a map holds, only a turbo step whose injection map crosses
  *    TDC from one pedal to the other saw it, in its first cycle: in the DW10 with its stage 1
  *    calibration, at one of the three speeds, the time constant went from 0.501 to 0.498 s and the
  *    torque before the turbo from 205 to 208 N·m. The presets as they come do not cross it.
  */
-/** The last version that changed diesels, petrol engines with a turbo, and engines without one: what their maps are found by. */
+/**
+ * The last version that changed diesels, petrol engines with a turbo, engines without one, and any with a
+ * very short runner: what their maps are found by.
+ */
 const MAP_PHYSICS_DIESEL = 24;
 const MAP_PHYSICS_PETROL_TURBO = 21;
 const MAP_PHYSICS_NO_TURBO = 21;
-export const MAP_PHYSICS = Math.max(MAP_PHYSICS_DIESEL, MAP_PHYSICS_PETROL_TURBO, MAP_PHYSICS_NO_TURBO);
+const MAP_PHYSICS_SHORT_RUNNER = 25;
+export const MAP_PHYSICS = Math.max(MAP_PHYSICS_DIESEL, MAP_PHYSICS_PETROL_TURBO, MAP_PHYSICS_NO_TURBO, MAP_PHYSICS_SHORT_RUNNER);
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
+  if (shortRunners(e)) return MAP_PHYSICS_SHORT_RUNNER;
   if (FUELS[e.fuel.id]?.compressionIgnition) return MAP_PHYSICS_DIESEL;
   return e.turbo?.enabled ? MAP_PHYSICS_PETROL_TURBO : MAP_PHYSICS_NO_TURBO;
 }
