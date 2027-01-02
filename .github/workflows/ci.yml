@@ -23,8 +23,8 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -38,8 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -52,7 +52,7 @@ jobs:
       - run: cargo test --release --locked --manifest-path rust/wave-lab/Cargo.toml
       # what is published is this very build, with the Wasm just checked
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: dist
@@ -71,13 +71,13 @@ jobs:
       CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
     steps:
       - if: env.CF_WORKER_NAME != ''
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: env.CF_WORKER_NAME != ''
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - if: env.CF_WORKER_NAME != ''
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
           path: dist
@@ -92,8 +92,28 @@ jobs:
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
         run: |
-          for _ in $(seq 20); do
-            curl -fsS -m 10 "$SITE_URL/" | cmp -s - dist/index.html && exit 0
+          # Some of Cloudflare's servers go on with the version before for about a minute and a half.
+          # With dist/_headers, every page comes with its policy, and a file that is not there is a 404.
+          policy=""
+          if [ -f dist/_headers ]; then
+            policy="$(sed -n 's/^ *Content-Security-Policy: *//p' dist/_headers)"
+            [ -n "$policy" ] || { echo "dist/_headers has no policy" >&2; exit 1; }
+          fi
+          page="$(mktemp)"; headers="$(mktemp)"; list="$(mktemp)"
+          # The page is the same with other maps or calibrations: what there is of them is in a list of its own.
+          same_list() { [ ! -f "dist/$1/index.json" ] || { curl -fsS -m 10 -o "$list" "$SITE_URL/$1/index.json" && cmp -s "$list" "dist/$1/index.json"; }; }
+          while [ "$SECONDS" -lt 180 ]; do
+            if ! curl -fsS -m 10 -D "$headers" -o "$page" "$SITE_URL/" || ! cmp -s "$page" dist/index.html; then
+              wrong="it still serves another one"
+            elif ! same_list maps || ! same_list calibrations; then
+              wrong="its maps or calibrations are not the ones of this build"
+            elif [ -n "$policy" ] && ! tr -d '\r' < "$headers" | sed -n 's/^content-security-policy: *//Ip' | grep -qxF -- "$policy"; then
+              wrong="the page comes without the policy of dist/_headers"
+            elif [ -n "$policy" ] && [ "$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "$SITE_URL/assets/none-$GITHUB_SHA.js")" != 404 ]; then
+              wrong="a file that is not there does not answer 404"
+            else
+              exit 0
+            fi
             sleep 3
           done
-          echo "it still serves another one" >&2; exit 1
+          echo "$wrong" >&2; exit 1
