@@ -196,6 +196,15 @@ export function defaultEgrMap(x: number[], diesel: boolean): Map2D {
 /** Highest EGR rate target the ECU takes. */
 export const EGR_MAX_RATE = 0.6;
 
+/** The lowest and the highest value a cell of each map takes, as it is stored. */
+export const MAP_RANGE = {
+  spark: [-30, 60], lambda: [0.6, 2.5], enrich: [0.6, 2.5], boost: [0, 4e5], injection: [-20, 40],
+  smoke: [1, 3], egr: [0, EGR_MAX_RATE], camIntake: [0, 70], camExhaust: [0, 70],
+} satisfies Partial<Record<keyof EcuConfig, [number, number]>>;
+export type EcuMapId = keyof typeof MAP_RANGE;
+/** A map's value, or the nearest that it takes. */
+export const inMapRange = (id: EcuMapId, v: number) => Math.min(Math.max(v, MAP_RANGE[id][0]), MAP_RANGE[id][1]);
+
 /** Pedal range over which the full-pedal enrichment blends in. */
 export const ENRICH_PEDAL = { from: 0.85, to: 0.95 };
 
@@ -224,6 +233,21 @@ export function ecuCommand(e: EngineConfig, ecu: EcuConfig, rpm: number, pedal: 
   if (e.vvt && e.vvt.intake > 0 && ecu.camIntake) cmd.camIntake = Math.min(Math.max(lookup2D(ecu.camIntake, rpm, pedal), 0), e.vvt.intake);
   if (e.vvt && e.vvt.exhaust > 0 && ecu.camExhaust) cmd.camExhaust = Math.min(Math.max(lookup2D(ecu.camExhaust, rpm, pedal), 0), e.vvt.exhaust);
   return cmd;
+}
+
+/** Charge from which the lambda map's rows are those of full pedal; below it, part load. */
+export const FULL_LOAD_CHARGE = 0.8;
+
+/**
+ * The mixtures a petrol engine is asked for, lambda, as `ecuCommand` reads them: the ECU's maps when it
+ * is on (`mapped`; `partMapped`, those at part load), the fuel's setting where it is off or has no map.
+ * `part` at part load, `all` at any load.
+ */
+export function askedLambdas(e: EngineConfig): { part: number[]; all: number[]; mapped: boolean; partMapped: boolean } {
+  const ecu = e.ecu?.enabled ? e.ecu : undefined, m = ecu?.lambda;
+  const rows = m?.z ?? [[1 / e.fuel.equivalenceRatio]];
+  const part = m ? rows.filter((_, j) => m.y[j] < FULL_LOAD_CHARGE) : rows;
+  return { part: (part.length ? part : rows.slice(0, 1)).flat(), all: [...rows.flat(), ...(ecu?.enrich?.z ?? [])], mapped: !!(m || ecu?.enrich), partMapped: !!m };
 }
 
 /**

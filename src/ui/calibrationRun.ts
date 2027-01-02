@@ -1,7 +1,7 @@
 import type { EngineConfig } from '../core/config';
 import type { EcuConfig } from '../core/ecu';
 import { BoostResult, CALIBRATION_RULES, calibrationPedals, calibrationRpms, CalibrationGoal, CellResult, hasBoostPhase, isDieselConfig } from '../core/calibrate';
-import { physicsVersion } from '../core/engineMap';
+import { mapKey, physicsVersion } from '../core/engineMap';
 
 /** A calibration under way or done: what it has found, how far it is and, saved, how to carry it on. */
 export interface CalibrationRun {
@@ -37,6 +37,16 @@ interface SavedRun extends Omit<CalibrationRun, 'startedAt' | 'lastAt' | 'quick'
   /** Versions of the model and of the calibration's rules it was made with; missing in the runs saved before they were kept. */
   physics?: number;
   rules?: number;
+}
+
+/**
+ * Which one to show for an engine (its `mapKey`) and a goal: the user's own while it is not finished or is
+ * of that engine and goal; if not, the one shipped with the site; without one, the user's own again.
+ */
+export function shownRun(own: CalibrationRun | null, shipped: CalibrationRun | null, key: string, goal: CalibrationGoal): CalibrationRun | null {
+  const fits = (r: CalibrationRun) => r.goal === goal && mapKey(r.config) === key;
+  if (own && (own.phase !== 'done' || fits(own))) return own;
+  return shipped && fits(shipped) ? shipped : own;
 }
 
 const STORE = 'engine-lab-calibration';

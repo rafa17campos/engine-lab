@@ -1,6 +1,6 @@
 import { cloneConfig, DEFAULT_FIRING_ORDERS, displacedVolume, EngineConfig, setCylinderCount } from './config';
 import { assess, Points } from './repair';
-import { defaultEcu } from './ecu';
+import { defaultEcu, FULL_LOAD_CHARGE } from './ecu';
 import { PRESETS } from './engines/presets';
 import { setLayout } from './layout';
 
@@ -170,7 +170,7 @@ export function designEngine(
   const ecu = defaultEcu(e, { revLimit });
   if (ecu.lambda && brief.use !== 'race') {
     const L = ecu.lambda;
-    L.z = L.y.map((c) => L.x.map((r) => (r >= 0.65 * revLimit && c >= 0.8 ? R.lambda : 1)));
+    L.z = L.y.map((c) => L.x.map((r) => (r >= 0.65 * revLimit && c >= FULL_LOAD_CHARGE ? R.lambda : 1)));
   }
   e.ecu = ecu;
   say(turbo ? 'ecuTurbo' : brief.use === 'diesel' ? 'ecuDiesel' : 'ecu', { limit: revLimit });

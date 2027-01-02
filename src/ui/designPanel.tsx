@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { DESIGN_USES, DesignBrief, DesignDecision, DesignUse, designAndCheck, designTemplate } from '../core/design';
 import { Assessment, hasProblems, problemsLeft, repair, RepairStep, replay } from '../core/repair';
-import { num, problemName } from './format';
+import { inHorsepower, num, problemName } from './format';
+import { NumField, useFinished } from './numField';
 import { Cancelled, poolEvaluate, Unsettled } from './repairBox';
 import type { useSimulation } from './useSimulation';
 
@@ -29,12 +30,13 @@ export function useDesign(sim: ReturnType<typeof useSimulation>) {
   const [power, setPower] = useState(DEFAULT_POWER.sport);
   const [cylinders, setCylinders] = useState<number | undefined>(undefined);
   const [run, setRun] = useState<DesignRun | null>(null);
+  const finished = useFinished(power);
   const live = useRef(0);
   const busy = run?.phase === 'design' || run?.phase === 'check';
 
   const start = () => {
+    const brief: DesignBrief = { use, power: finished(), cylinders };
     const id = ++live.current;
-    const brief: DesignBrief = { use, power, cylinders };
     const r: DesignRun = { brief, phase: 'design', drafts: [], steps: [] };
     setRun({ ...r });
     const evaluate = poolEvaluate(sim.design, () => live.current === id, (p) => { r.progress = { done: p.done, total: p.total }; setRun({ ...r }); });
@@ -81,7 +83,10 @@ export function DesignPanel({ design, onUse, onClose }: {
           ))}
         </div>
         <p className="hint">{t(`design.useHelp.${use}`)}</p>
-        <label>{t('design.power')} <input type="number" min={5} max={1200} step={5} value={power} disabled={busy} onChange={(e) => setPower(Math.max(5, +e.target.value || 0))} /> kW <span className="hint">({num(power * 1.36, 0)} CV)</span></label>
+        <span className="design-power">
+          <NumField label={t('design.power')} value={power} min={5} max={1200} step={5} unit="kW" disabled={busy} onChange={setPower} />
+          <span className="hint">({num(inHorsepower(power * 1000), 0)} {t('units.hp')})</span>
+        </span>
         <label>{t('design.cylinders')} <select value={cylinders ?? ''} disabled={busy} onChange={(e) => setCylinders(e.target.value ? +e.target.value : undefined)}>
           <option value="">{t('design.auto')}</option>
           {CYLINDERS.map((n) => <option key={n} value={n}>{n}</option>)}
@@ -123,7 +128,7 @@ export function DesignPanel({ design, onUse, onClose }: {
         <>
           <p className="design-result">
             {t('design.result', {
-              power: num(run.final.peakPower / 1000, 0), hp: num((run.final.peakPower / 1000) * 1.36, 0), torque: num(run.final.peakTorque, 0),
+              power: num(run.final.peakPower / 1000, 0), hp: num(inHorsepower(run.final.peakPower), 0), torque: num(run.final.peakTorque, 0),
               litres: num((Math.PI / 4) * finalConfig.cylinders.bore ** 2 * finalConfig.cylinders.stroke * finalConfig.cylinders.count * 1000, 2),
               count: finalConfig.cylinders.count, limit: num(finalConfig.ecu?.revLimit ?? 0, 0), target: num(run.brief.power, 0),
             })}

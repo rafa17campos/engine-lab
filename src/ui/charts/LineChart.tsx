@@ -77,7 +77,11 @@ function niceStep(span: number, count: number): number {
   return (n < 1.5 ? 1 : n < 3 ? 2 : n < 7 ? 5 : 10) * mag;
 }
 
-function linearTicks(lo: number, hi: number, count: number): number[] {
+/** Whether two values differ by no more than rounding: a range between them has no scale, and a step of it may not even add up. */
+const same = (lo: number, hi: number) => hi - lo <= 1e-9 * Math.max(Math.abs(lo), Math.abs(hi));
+
+export function linearTicks(lo: number, hi: number, count: number): number[] {
+  if (same(lo, hi)) return [lo];
   const step = niceStep(hi - lo, count);
   const out: number[] = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v);
@@ -133,10 +137,10 @@ function LineChartImpl(p: Props) {
     let [y0, y1] = p.yDomain ?? [Math.min(...ys), Math.max(...ys)];
     if (!Number.isFinite(x0) || !Number.isFinite(x1)) [x0, x1] = [0, 1];
     if (!Number.isFinite(y0) || !Number.isFinite(y1)) [y0, y1] = [0, 1];
-    if (x0 === x1) x1 = x0 + 1;
+    if (same(x0, x1)) x1 = x0 + 1;
     if (!p.yDomain) {
       if (p.yLog) { y0 /= 1.15; y1 *= 1.15; }
-      else { const pad = (y1 - y0 || 1) * 0.06; y0 = y0 >= 0 && y0 - pad < 0 ? 0 : y0 - pad; y1 += pad; }
+      else { const pad = (same(y0, y1) ? 1 : y1 - y0) * 0.06; y0 = y0 >= 0 && y0 - pad < 0 ? 0 : y0 - pad; y1 += pad; }
     }
     const iw = width - left - M.right;
     const ih = height - top - bottom;

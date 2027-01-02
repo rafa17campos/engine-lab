@@ -17,6 +17,9 @@ export function num(v: number, digits = 0): string {
   return /^-0([.,]0*)?$/.test(out) ? out.slice(1) : out.replace('-', '−');
 }
 
+/** A power given in watts, in metric horsepower (CV, PS). */
+export const inHorsepower = (watts: number) => watts / 735.5;
+
 /** Signed number for changes, e.g. "+3,1" or "−0,4". */
 export const signed = (v: number, digits = 0) => (v > 0 ? '+' : '') + num(v, digits);
 
@@ -26,6 +29,9 @@ export const figures = (values: Record<string, number> = {}): Record<string, str
 /** The short name of a problem in a list; one without gets its text in the diagnosis, with its figures. */
 export const problemName = (t: TFunction, id: string, values?: Record<string, number>): string =>
   t(`repair.problem.${id}`, { defaultValue: t(`diag.items.${id}`, { defaultValue: id, ...figures(values) }) });
+
+/** A gear by its place: "3rd", "3ª". */
+export const gearName = (t: TFunction, gear: number): string => t('drive.gearName', { count: gear, ordinal: true });
 
 /** Temperature with Celsius first, e.g. "298 °C · 571 K". */
 export const tempBoth = (kelvin: number) => `${num(kelvin - 273.15, 0)} °C · ${num(kelvin, 0)} K`;

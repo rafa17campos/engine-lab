@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { CVT, defaultVehicle, DRIVE, ecoLine, DriveSample, DriveSpec, fullLoadRpms, Gearbox, GEARBOXES, needsFullLoad, PedalPoint, ShiftMode, ShiftPlan, ShiftSpec, Vehicle } from '../core/drive';
 import { Band, LineChart, Series } from './charts/LineChart';
-import { num } from './format';
+import { gearName, num } from './format';
 import type { EngineMap } from '../core/engineMap';
 import { EngineSound, SoundPoint } from './sound';
 import type { useSimulation } from './useSimulation';
@@ -13,7 +13,7 @@ import { LearnProgress } from './progress';
 import type { useRoad } from './roadTab';
 import { LivePanel } from './live/livePanel';
 import { useLiveSound } from './live/soundPoints';
-import { finishTyping, NumField } from './numField';
+import { NumField, useFinished } from './numField';
 
 const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)';
 const DURATIONS = [3, 5, 8, 12, 20];
@@ -37,6 +37,8 @@ export interface DriveData {
   config: EngineConfig;
   spec: DriveSpec;
   done: boolean;
+  /** Why it stopped before its end, if it did. */
+  error?: string;
   stalled?: boolean;
   computeSeconds?: number;
   /** Time spent settling the starting point before the first cycle. */
@@ -58,23 +60,30 @@ const geared = (b: Gearbox) => b !== 'fixed' && b !== 'cvt';
 export type DriveView = 'live' | 'full';
 
 /** The test's settings and results live in the app, so they survive switching tabs. */
-export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string, sound: React.MutableRefObject<EngineSound | null>, revLimit?: number) {
+/** `placed`: counts the engines put in the place of the one loaded, which can be of the same preset (`App`). */
+export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string, placed: number, sound: React.MutableRefObject<EngineSound | null>, revLimit?: number) {
   const defaultShiftRpm = () => Math.round(((revLimit ?? 6000) * 0.75) / 100) * 100;
   const [shift, setShift] = useState<ShiftSpec>(() => ({ box: 'fixed', mode: 'optimal', rpm: defaultShiftRpm(), time: 0.3, torqueCut: true, blip: true }));
   const [vehicle, setVehicle] = useState<Vehicle>(() => defaultVehicle(presetId));
-  const latest = useRef(vehicle);
-  latest.current = vehicle;
   const [duration, setDuration] = useState(8);
   const [pedal, setPedal] = useState<PedalPoint[]>(() => pedalPreset('floor', 8));
   const [startRpm, setStartRpm] = useState(1500);
+  const finished = useFinished({ vehicle, shift, startRpm });
   const [data, setData] = useState<DriveData | null>(null);
   // Real time or full model, once chosen; until then, real time if the engine has a map.
   const [view, setView] = useState<DriveView | null>(null);
   useEffect(() => {
+    // A test still being computed, or heard, is of the engine before.
+    sim.prep.cancel();
+    sim.drive.cancel();
+    sound.current?.stopPull();
     setView(null);
+    setData(null);
+  }, [presetId, placed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The car stays while the preset does: to try the original, or a variant of it, in the same one.
+  useEffect(() => {
     setVehicle(defaultVehicle(presetId));
     setShift((s) => ({ ...s, rpm: defaultShiftRpm() }));
-    setData(null);
   }, [presetId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -82,9 +91,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
    * (which saves the sweep), and the CVT's line of least fuel comes from it.
    */
   const run = (config: EngineConfig, map?: EngineMap | null) => {
-    // The vehicle as it is once a number still being typed counts, not as it was when the button was drawn.
-    finishTyping();
-    const vehicle = latest.current;
+    const { vehicle, shift, startRpm } = finished();
     // A map that finishes learning meanwhile must not take the test off the screen.
     setView('full');
     const car = vehicle.mode === 'car';
@@ -110,7 +117,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
         rpms.map((rpm) => ({ kind: 'fullLoad' as const, config, rpm, quick: false })),
         (i, m) => { torques[i] = m.torque; d.preparing = { done: d.preparing!.done + 1, total: rpms.length }; setData({ ...d }); },
         () => { spec.shift!.fullLoad = rpms.map((rpm, i) => ({ rpm, torque: torques[i] })); d.preparing = undefined; start(d); },
-        () => setData({ ...d, preparing: undefined, done: true }),
+        (message) => setData({ ...d, preparing: undefined, done: true, error: message }),
       );
     } else start(d);
   };
@@ -129,7 +136,7 @@ export function useDrive(sim: ReturnType<typeof useSimulation>, presetId: string
         // Wall-clock times, the parallel preparation included.
         setData({ ...d, done: true, stalled: m.stalled, shiftPlan: m.shiftPlan ?? d.shiftPlan, computeSeconds: (performance.now() - d.startedAt) / 1000, setupSeconds: d.setupSeconds ?? m.setupSeconds });
       } else if (m.kind === 'error') {
-        setData({ ...d, done: true });
+        setData({ ...d, done: true, error: m.message, computeSeconds: (performance.now() - d.startedAt) / 1000 });
       }
     });
   };
@@ -192,6 +199,9 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
   const { t } = useTranslation();
   const map = road.status === 'ready' ? road.map : null;
   const view = driveView(drive, road.status);
+  // Here and not in the tab's own view: an engine just changed can take that one off the screen while its map is looked for.
+  const finished = useFinished({ config, map });
+  const run = () => { const { config, map } = finished(); drive.run(config, map); };
   const learning = road.status === 'learning' || road.status === 'learningOther';
   const learn = () => { drive.setView('live'); road.learn(); };
   const liveSound = useLiveSound(road.soundPool, config, view === 'live' ? map : null);
@@ -232,7 +242,7 @@ export function DriveTab({ drive, config, stale, road, presetId, sound, onDrivin
           </details>
         </>
       )}
-      {view === 'full' && <FullDrive drive={drive} config={config} stale={stale} engineMap={map} />}
+      {view === 'full' && <FullDrive drive={drive} config={config} stale={stale} engineMap={map} onRun={run} />}
     </div>
   );
 }
@@ -256,7 +266,7 @@ function VehicleFields({ vehicle: v, onChange, mass }: { vehicle: Vehicle; onCha
   );
 }
 
-function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null }) {
+function FullDrive({ drive, config, stale, engineMap, onRun }: { drive: ReturnType<typeof useDrive>; config: EngineConfig; stale: boolean; engineMap?: EngineMap | null; onRun: () => void }) {
   const { t } = useTranslation();
   const { vehicle: v, setVehicle, data } = drive;
   const turbo = !!config.turbo?.enabled;
@@ -383,10 +393,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
               </label>
             )}
             {geared(drive.shift.box) && drive.shift.mode === 'rpm' && (
-              <label>
-                {t('drive.shift.at')}
-                <input type="number" className="num-input" min={1000} max={25000} step={100} value={drive.shift.rpm} onChange={(e) => Number(e.target.value) >= 1000 && drive.setShift({ ...drive.shift, rpm: Number(e.target.value) })} /> rpm
-              </label>
+              <NumField label={t('drive.shift.at')} value={drive.shift.rpm} min={1000} max={25000} step={100} unit="rpm" onChange={(rpm) => drive.setShift({ ...drive.shift, rpm })} />
             )}
             {boxTimes(drive.shift.box).length > 1 && (
               <label title={t(`drive.shift.timeHelp.${drive.shift.box}`)}>
@@ -409,14 +416,11 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
             <label>
               {t(drive.shift.box === 'fixed' ? 'drive.gear' : drive.shift.box === 'cvt' ? 'drive.shift.startSpeed' : 'drive.shift.startGear')}
               <select value={v.gear} onChange={(e) => set({ gear: Number(e.target.value) })}>
-                {v.gears.map((g, i) => <option key={i} value={i}>{t('drive.gearN', { n: i + 1, ratio: num(g, 1), kmh: num(((1000 * Math.PI) / 30) * v.wheelRadius / g * 3.6, 0) })}</option>)}
+                {v.gears.map((g, i) => <option key={i} value={i}>{t('drive.gearN', { gear: gearName(t, i + 1), ratio: num(g, 1), kmh: num(((1000 * Math.PI) / 30) * v.wheelRadius / g * 3.6, 0) })}</option>)}
               </select>
             </label>
             <NumField label={t('drive.mass')} value={v.mass} min={50} max={5000} step={10} unit="kg" onChange={(x) => set({ mass: x })} />
-            <label>
-              {t('drive.startRpm')}
-              <input type="number" className="num-input" min={800} max={20000} step={100} value={drive.startRpm} onChange={(e) => Number(e.target.value) >= 800 && drive.setStartRpm(Number(e.target.value))} /> rpm
-            </label>
+            <NumField label={t('drive.startRpm')} value={drive.startRpm} min={800} max={20000} step={100} unit="rpm" onChange={drive.setStartRpm} />
           </>
         )}
         <label>
@@ -443,7 +447,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
         {drive.busy ? (
           <button onClick={drive.stop}>■ {t('drive.stop')}</button>
         ) : (
-          <button className={data?.done && !stale ? '' : 'primary'} onClick={() => drive.run(config, engineMap)}>{t(data ? 'drive.rerun' : 'drive.run')}</button>
+          <button className={data?.done && !stale ? '' : 'primary'} onClick={onRun}>{t(data ? 'drive.rerun' : 'drive.run')}</button>
         )}
         {data?.done && s.length > 0 && data.sounds.length === s.length && (
           <button onClick={drive.play} aria-pressed={at !== null} className={at !== null ? 'active' : ''}>
@@ -463,6 +467,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
         )}
         {data?.stalled && <span className="warn-text">⚠ {t('drive.stalled')}</span>}
         {stale && data && <span className="warn-text">⚠ {t('drive.stale')}</span>}
+        {data?.error && <span className="warn-text" role="alert">⚠ {data.error}</span>}
       </div>
 
       {data?.shiftPlan && data.spec.shift && (
@@ -501,7 +506,7 @@ function FullDrive({ drive, config, stale, engineMap }: { drive: ReturnType<type
           <Gauge label={t('drive.rpm')} value={num(now.rpm, 0)} />
           {data!.spec.vehicle.mode === 'car' && <Gauge label={t('drive.speed')} value={`${num(now.speed * 3.6, 0)} km/h`} />}
           {data!.spec.vehicle.mode === 'car' && (now.gear > 0
-            ? <Gauge label={t('drive.gear')} value={`${now.gear}ª`} sub={now.clutch !== 'locked' ? t(`drive.clutch.${now.clutch}`) : undefined} />
+            ? <Gauge label={t('drive.gear')} value={gearName(t, now.gear)} sub={now.clutch !== 'locked' ? t(`drive.clutch.${now.clutch}`) : undefined} />
             : <Gauge label={t('drive.ratio')} value={`×${num(now.ratio, 1)}`} />)}
           <Gauge label={t('drive.engineTorque')} value={`${num(now.torque, 0)} N·m`} />
           {turbo && <Gauge label={t('drive.boost')} value={`${num(now.boost / 1e5, 2)} bar`} />}

@@ -12,14 +12,14 @@ npm install
 npm run dev          # Vite dev server, http://localhost:5173
 npm test             # vitest: physics checks, presets, road model, Rust/TS parity
 npx vitest run tests/road.test.ts      # one file; prefer this while iterating
-npm run typecheck    # tsc
+npm run typecheck    # tsc, the app and tests and then scripts/
 npm run build:wasm   # Rust -> src/core/wasm (rustup target add wasm32-unknown-unknown)
-npm run build        # build:wasm + tsc + vite build
+npm run build        # build:wasm + typecheck + vite build
 ```
 
-A few tests run the full model for many cycles. On a busy machine they can exceed the
-60 s vitest timeout (`tests/drive.test.ts` gearboxes, `tests/turbo.test.ts` diesel at
-idle). If one of them times out, run that file on its own before you treat it as a
+A few tests run the full model for many cycles. On a busy machine they can take over a
+minute (`tests/drive.test.ts` gearboxes, `tests/turbo.test.ts` diesel at idle); the limit,
+in `vite.config.ts`, is four. If one of them times out, run that file on its own before you treat it as a
 failure.
 
 ## Where things live
@@ -48,13 +48,14 @@ failure.
   (`tests/simpleGrid.test.ts`). After a physics or preset change that breaks a text, change the text
   or the experiment. It shares the loaded engine with the complete mode: code there that puts another
   engine in its place (not an edit) starts from `originalEngine`, so that the visitor's own engine is
-  kept (`simpleState.ts`). Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
+  kept (`simpleState.ts`), and goes through `place` and not `setUi` (`App.tsx`), so that a test of the one before stops. Its driving screen (`DriveScreen.tsx`) is the live panel with `plain`: what is
   added to the panel for the complete mode goes behind `!plain`. It never drives an engine without
   that very engine's map.
 - `public/maps/`, `public/calibrations/`: generated data shipped with the site.
 - `scripts/`: generators, checks and benchmarks, run with `npx tsx scripts/<name>.ts`.
   Each script says what it does in its header comment.
-- `tests/`: vitest. CI splits the files over four machines by the seconds listed in
+- `tests/`: vitest. Those of the screen run in jsdom (first line `// @vitest-environment jsdom`) with `screen.ts`,
+  or with `appScreen.ts` for the whole app: its workers run no engine and wait for the test to answer. CI splits the files over four machines by the seconds listed in
   `tests/shardByTime.ts`: add a line there for a new file that takes more than half a minute.
 
 ## Rules
@@ -70,9 +71,10 @@ failure.
   does not feed the engine simulator, the maps or the calibrations, so a change to it needs no
   `MAP_PHYSICS` bump. `npm run build:wasm` builds it too; commit `src/ui/waves/wave_lab.wasm`.
 - **Physics changes invalidate the learned maps and calibrations.** When a change alters
-  what the full model returns, bump `MAP_PHYSICS` in `src/core/engineMap.ts` and describe
-  the change in the comment above it. Bump `MAP_PHYSICS_NO_TURBO` as well if
-  naturally aspirated engines are affected. Then regenerate the affected presets with
+  what the full model returns, describe it in the comment above `MAP_PHYSICS` in
+  `src/core/engineMap.ts` under the next number, and give that number to the constant of each
+  kind of engine it changes: `MAP_PHYSICS_DIESEL`, `MAP_PHYSICS_PETROL_TURBO`,
+  `MAP_PHYSICS_NO_TURBO`. The maps are found by those three; `MAP_PHYSICS` is the highest of them. Then regenerate the affected presets with
   `npx tsx scripts/learn-map.ts <preset> public/maps/` and
   `npx tsx scripts/calibrate-presets.ts [preset,…] [goal,…]`. A map whose key does not
   match is skipped without a warning, so stale files look like they work.
@@ -92,7 +94,8 @@ failure.
   removed is an engine of theirs that no longer opens.
 - **The chat uses keys the visitor brings (BYOK).** The key stays in the visitor's browser
   and goes only to the provider they choose. Never add a server, a proxy, telemetry or a
-  stored key.
+  stored key. `public/_headers` lets the published page run only its own code and talk only to
+  those providers: another one needs its address there (`tests/headers.test.ts`).
 - **Nothing personal or deployment-specific goes in the repository**: no hostnames, IPs,
   account IDs, tokens or home paths. Deployment scripts read their settings from
   `~/.config/engine-sim/` (see `scripts/publish-*.sh`).

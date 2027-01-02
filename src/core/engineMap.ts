@@ -125,11 +125,11 @@ export interface EngineMap {
  *    calibration, at one of the three speeds, the time constant went from 0.501 to 0.498 s and the
  *    torque before the turbo from 205 to 208 N·m. The presets as they come do not cross it.
  */
-export const MAP_PHYSICS = 24;
-/** The last version that changed diesels, petrol engines with a turbo, and engines without one. */
+/** The last version that changed diesels, petrol engines with a turbo, and engines without one: what their maps are found by. */
 const MAP_PHYSICS_DIESEL = 24;
 const MAP_PHYSICS_PETROL_TURBO = 21;
 const MAP_PHYSICS_NO_TURBO = 21;
+export const MAP_PHYSICS = Math.max(MAP_PHYSICS_DIESEL, MAP_PHYSICS_PETROL_TURBO, MAP_PHYSICS_NO_TURBO);
 
 /** Physics version an engine's maps depend on (see MAP_PHYSICS). */
 export function physicsVersion(e: EngineConfig): number {
@@ -163,7 +163,10 @@ function baseRpms(e: EngineConfig): number[] {
     const rpm = Math.round((top + ((end - top) * i) / more) / 50) * 50;
     if (rpm > rows[rows.length - 1]) rows.push(rpm);
   }
-  return rows;
+  // With a very low limit the ten are closer than the 50 rpm they are rounded to, and with the ECU off
+  // some can be below the idle.
+  const idle = idleRpm(e);
+  return rows.filter((rpm, i) => rpm > idle && rpm !== rows[i - 1]);
 }
 
 /**
@@ -317,7 +320,9 @@ export function turboLag(e: EngineConfig, rpm: number): LagStep {
 /** Speeds at which the turbo lag is measured. */
 export function lagRpms(e: EngineConfig): number[] {
   const r = baseRpms(e);
-  return [r[1], r[3], r[6]];
+  // The second, the fourth and the seventh of ten, or as far along where a very low limit leaves fewer.
+  const last = Math.min(r.length, 10) - 1;
+  return [...new Set([1, 3, 6].map((i) => r[Math.round((i * last) / 9)]))];
 }
 
 // ---------------------------------------------------------------- lookup

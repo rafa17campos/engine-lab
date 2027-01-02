@@ -3,7 +3,7 @@ import { usefulLift } from './valves';
 import type { TurboResult } from './simulator';
 import { FUELS } from './thermo/fuels';
 import { CycleResult } from './simulator';
-import { EGR_CRACK, KNOCK } from './ecu';
+import { askedLambdas, EGR_CRACK, KNOCK } from './ecu';
 import { settleNotes } from './settling';
 
 /**
@@ -18,6 +18,8 @@ export interface Diagnostic {
   severity: Severity;
   /** Values for the message text. */
   values?: Record<string, number>;
+  /** It is about some cells of the ECU's maps, not about every point. */
+  inMap?: true;
 }
 
 /** Warning thresholds the calibration keeps a margin from: mean effective and peak pressure, bar. */
@@ -46,11 +48,33 @@ export const CHOKE_WARN = 1;
 
 export const LOAD_WARN = { bmep: { petrol: 25, diesel: 28 }, pMax: { petrol: 115, diesel: 185 }, smokeLambda: 1.2 };
 
+/** Mixture limits, lambda: the richest and leanest without a note, the leanest that lights, and what the three-way catalyst takes. */
+export const MIXTURE = { veryRich: 0.78, lean: 1.2, veryLean: 1.4, catalyst: [0.985, 1.015] };
+
+/**
+ * The part-load mixtures the three-way catalyst takes, lambda; undefined without one. Richer is something to put
+ * right (`warning`) only from the setting: maps that go rich at part load are made so for power (the
+ * calibrations for it are), worth knowing (`info`) and nothing more.
+ */
+export function catalystLimits(e: EngineConfig): { rich: number; lean: number; richer: 'warning' | 'info' } | undefined {
+  const [rich, lean] = MIXTURE.catalyst;
+  return e.aftertreatment?.catalyst ? { rich, lean, richer: askedLambdas(e).partMapped ? 'info' : 'warning' } : undefined;
+}
+
 export const SEVERITY_ORDER: Severity[] = ['impossible', 'stall', 'damage', 'warning', 'info'];
 /** A note rather than a problem: the engine runs and holds up. */
 export const isNote = (s: Severity) => s === 'warning' || s === 'info';
 
 /** Checks that need only the geometry (instant, no simulation). */
+/** More of the bore than this, and the valves do not fit in the head. */
+export const VALVES_FIT = 0.95;
+/** Fraction of the bore used by the tightest row of valves. */
+export function valveFit({ cylinders: { bore: B }, intakeValve: iv, exhaustValve: ev }: Pick<EngineConfig, 'cylinders' | 'intakeValve' | 'exhaustValve'>): number {
+  if (iv.count === 1 && ev.count === 1) return (iv.diameter + ev.diameter) / B;
+  if (iv.count === 2 && ev.count === 2) return Math.max(2 * iv.diameter, 2 * ev.diameter, iv.diameter + ev.diameter) / B;
+  return Math.sqrt((iv.count * iv.diameter ** 2 + ev.count * ev.diameter ** 2) / (0.6 * B * B)) * 0.92;
+}
+
 export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   const out: Diagnostic[] = [];
   const c = e.cylinders;
@@ -59,35 +83,36 @@ export function diagnoseGeometry(e: EngineConfig): Diagnostic[] {
   if (rodRatio <= 1.05) out.push({ id: 'rodTooShort', severity: 'impossible', values: { ratio: rodRatio } });
   else if (rodRatio < 2.8) out.push({ id: 'rodShort', severity: 'warning', values: { ratio: rodRatio } });
 
-  const B = c.bore;
-  const iv = e.intakeValve, ev = e.exhaustValve;
-  let fit: number; // fraction of the bore used by the tightest row of valves
-  if (iv.count === 1 && ev.count === 1) fit = (iv.diameter + ev.diameter) / B;
-  else if (iv.count === 2 && ev.count === 2) fit = Math.max(2 * iv.diameter, 2 * ev.diameter, iv.diameter + ev.diameter) / B;
-  else fit = Math.sqrt((iv.count * iv.diameter ** 2 + ev.count * ev.diameter ** 2) / (0.6 * B * B)) * 0.92;
-  if (fit > 0.95) out.push({ id: 'valvesDontFit', severity: 'impossible', values: { fit: fit * 100 } });
+  const fit = valveFit(e);
+  if (fit > VALVES_FIT) out.push({ id: 'valvesDontFit', severity: 'impossible', values: { fit: fit * 100 } });
   else if (fit > 0.9) out.push({ id: 'valvesTight', severity: 'warning', values: { fit: fit * 100 } });
 
-  for (const [id, v] of [['intakeLiftHigh', iv], ['exhaustLiftHigh', ev]] as const) {
+  for (const [id, v] of [['intakeLiftHigh', e.intakeValve], ['exhaustLiftHigh', e.exhaustValve]] as const) {
     const { warn, keep } = usefulLift(v);
     if (v.maxLift > warn * v.diameter) out.push({ id, severity: 'warning', values: { ratio: v.maxLift / v.diameter, limit: keep } });
   }
-  const lambda = 1 / e.fuel.equivalenceRatio;
   if (FUELS[e.fuel.id]?.compressionIgnition) {
     // Diesel: lambda is the smoke limit, the engine always runs lean overall.
     if (e.aftertreatment?.filter && e.aftertreatment.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: e.aftertreatment.sootLoad } });
     if (c.compressionRatio < 14) out.push({ id: 'dieselLowCr', severity: 'warning', values: { cr: c.compressionRatio } });
     return out;
   }
-  if (lambda < 0.78) out.push({ id: 'veryRich', severity: 'warning', values: { lambda } });
+  // From the setting, the mixture is the same everywhere. From the ECU's maps, a cell of them is only a note:
+  // whether it stops the engine depends on the point, and `diagnoseResult` says.
+  const { part, all, mapped: anyMap, partMapped } = askedLambdas(e);
+  const note = (id: string, lambda: number, severity: Severity = 'warning', mapped = anyMap) => out.push({ id, severity: mapped && severity === 'stall' ? 'warning' : severity, values: { lambda }, ...(mapped ? { inMap: true as const } : {}) });
+  const rich = Math.min(...all), lean = Math.max(...all);
+  if (rich < MIXTURE.veryRich) note('veryRich', rich);
   // The Wiebe model always burns the charge; real spark ignition fails on very lean mixtures,
   // and well before that the burn varies from cycle to cycle (rough running).
-  if (lambda > 1.4) out.push({ id: 'veryLean', severity: 'stall', values: { lambda } });
-  else if (lambda > 1.2) out.push({ id: 'lean', severity: 'warning', values: { lambda } });
-  // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1.
+  if (lean > MIXTURE.veryLean) note('veryLean', lean, 'stall');
+  else if (lean > MIXTURE.lean) note('lean', lean);
+  // The three-way catalyst only cleans all three pollutants in a narrow window around λ 1. What counts is
+  // part load, where cars are driven: at full pedal they all go rich for power.
   const at = e.aftertreatment;
-  if (at?.catalyst && lambda < 0.985) out.push({ id: 'catalystRich', severity: 'warning', values: { lambda } });
-  if (at?.catalyst && lambda > 1.015) out.push({ id: 'catalystLean', severity: 'warning', values: { lambda } });
+  const partRich = Math.min(...part), partLean = Math.max(...part), cat = catalystLimits(e);
+  if (cat && partRich < cat.rich) note('catalystRich', partRich, cat.richer, partMapped);
+  if (cat && partLean > cat.lean) note('catalystLean', partLean, 'warning', partMapped);
   if (at?.filter && at.sootLoad > 4) out.push({ id: 'filterLoaded', severity: 'warning', values: { soot: at.sootLoad } });
   return out;
 }
@@ -116,6 +141,10 @@ export function diagnoseResult(e: EngineConfig, r: CycleResult): Diagnostic[] {
   else if (r.burnedAtExhaustOpen < 0.9) out.push({ id: 'slowBurn', severity: 'warning', values: { burned: r.burnedAtExhaustOpen * 100 } });
 
   if (r.torque < 0) out.push({ id: dz ? 'negativeTorqueDiesel' : 'negativeTorque', severity: 'stall', values: { torque: r.torque } });
+
+  // The mixture the ECU's maps ask for here. That of the setting, the same everywhere, is in `diagnoseGeometry`.
+  const asked = !dz && r.ecu && askedLambdas(e).mapped ? 1 / r.ecu.phi : 1;
+  if (asked > MIXTURE.veryLean) out.push({ id: 'veryLean', severity: 'stall', values: { lambda: asked } });
 
   // With the ECU on, knock control retards the spark until it stops; knocking with all the
   // retard it has means nothing the ECU can do saves the engine. Heavy retard alone costs
@@ -255,7 +284,10 @@ export function diagnoseRange(e: EngineConfig, points: { rpm: number; result: Cy
   return [...found.values()].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || b.rpms.length - a.rpms.length);
 }
 
+/** What the geometry and the settings say, without what is already found at the points simulated. */
+export const unseen = (geometry: Diagnostic[], found: Diagnostic[]) => geometry.filter((d) => !found.some((f) => f.id === d.id));
+
 export function diagnose(e: EngineConfig, r?: CycleResult): Diagnostic[] {
-  const all = [...diagnoseGeometry(e), ...(r ? diagnoseResult(e, r) : [])];
-  return all.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
+  const here = r ? diagnoseResult(e, r) : [];
+  return [...unseen(diagnoseGeometry(e), here), ...here].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
 }

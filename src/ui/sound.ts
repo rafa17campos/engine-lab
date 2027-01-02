@@ -476,6 +476,7 @@ export class EngineSound {
 
   /** Play a full-throttle pull once, then go back to the steady loop if there was one. */
   playPull(points: SoundPoint[], config: EngineConfig, onEnd?: () => void) {
+    this.dropPull(false);
     const ctx = this.ensure();
     this.pulling = true;
     const s = pullSound(points, config, ctx.sampleRate);
@@ -488,6 +489,7 @@ export class EngineSound {
 
   /** Play a computed transient once; `clipTime()` then says where it is. */
   playSequence(points: SoundPoint[], starts: number[], duration: number, config: EngineConfig, onEnd?: () => void) {
+    this.dropPull(false);
     const ctx = this.ensure();
     this.pulling = true;
     const s = sequenceSound(points, starts, duration, config, ctx.sampleRate);
@@ -590,28 +592,30 @@ export class EngineSound {
     if (this.pulling) this.source?.stop();
   }
 
-  /** The end of the pull or the run being played, once. */
-  private endPull: (() => void) | null = null;
+  /** The end of the pull or the run being played, once, with the steady sound back unless something else follows. */
+  private endPull: ((back: boolean) => void) | null = null;
 
   private ending(ctx: AudioContext, onEnd?: () => void): () => void {
-    this.endPull = () => {
+    this.endPull = (back) => {
       this.pulling = false;
       this.pullClock = null;
       this.clip = null;
       this.source = null;
       onEnd?.();
+      if (!back) return;
       if (this.loop) this.play(this.loop.point, this.loop.config);
       else this.gain?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
     };
-    return this.endPull;
+    return () => this.endPull?.(true);
   }
 
   /** End it now, without waiting for the audio thread to say so: suspended, it never does. */
-  private dropPull() {
+  private dropPull(back = true) {
     if (!this.pulling || !this.source) return;
     this.source.onended = null;
-    this.source.stop();
-    this.endPull?.();
+    // What follows comes in over it.
+    this.source.stop(back ? 0 : this.ctx!.currentTime + 0.08);
+    this.endPull?.(back);
   }
 
   stop() {

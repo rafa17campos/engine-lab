@@ -46,18 +46,38 @@ function hostCycle(imep: number, air: number, turboSpeed: number, wastegate: num
 }
 const imports = { ...mathImports, host: { cycle: hostCycle } };
 
+/** The instance new simulators are built on; each one keeps its own for life. */
 let wasm: Exports | null = null;
+
+/**
+ * Use this instance from now on. A call that ends in a trap (a Rust panic) leaves it with its stack and
+ * its memory half used, and after some of them nothing runs on it: the next simulators get a new one.
+ */
+function use(module: WebAssembly.Module, instance: WebAssembly.Instance): void {
+  const w: Record<string, unknown> = {};
+  for (const [name, f] of Object.entries(instance.exports)) {
+    w[name] = typeof f !== 'function' ? f : (...args: number[]) => {
+      try {
+        return f(...args);
+      } catch (e) {
+        if (wasm === (w as unknown as Exports)) use(module, new WebAssembly.Instance(module, imports));
+        throw e;
+      }
+    };
+  }
+  wasm = w as unknown as Exports;
+}
 
 /** Instantiate the module synchronously (Node, tests, workers that already hold the bytes). */
 export function initWasmSync(module: WebAssembly.Module | BufferSource): void {
   const mod = module instanceof WebAssembly.Module ? module : new WebAssembly.Module(module);
-  wasm = new WebAssembly.Instance(mod, imports).exports as unknown as Exports;
+  use(mod, new WebAssembly.Instance(mod, imports));
 }
 
 /** Fetch and instantiate the module (browser). */
 export async function initWasm(url: string | URL): Promise<void> {
-  const { instance } = await WebAssembly.instantiateStreaming(fetch(url), imports);
-  wasm = instance.exports as unknown as Exports;
+  const { module, instance } = await WebAssembly.instantiateStreaming(fetch(url), imports);
+  use(module, instance);
 }
 
 export function wasmReady(): boolean {
@@ -100,9 +120,14 @@ function put(w: Exports, text: string): [number, number] {
   return [ptr, bytes.length];
 }
 
-const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry<number>((h) => wasm?.sim_free(h)) : null;
+/** Free a simulator; on an instance replaced after a trap it goes with the instance, which may not even be able to. */
+function release(w: Exports, h: number): void {
+  if (w === wasm) w.sim_free(h);
+}
+const registry = typeof FinalizationRegistry !== 'undefined' ? new FinalizationRegistry<{ w: Exports; h: number }>(({ w, h }) => release(w, h)) : null;
 
 export class WasmEngineSimulator {
+  private readonly w = api();
   private handle: number;
   private cut = false;
   private retard = 0;
@@ -112,7 +137,7 @@ export class WasmEngineSimulator {
   private runLog: SettleLog | null = null;
 
   constructor(config: EngineConfig, options: SimulationOptions = {}) {
-    const w = api();
+    const w = this.w;
     this.onCycle = options.onCycle;
     const [cp, cl] = put(w, JSON.stringify(config, nonFinite));
     const [op, ol] = put(w, JSON.stringify(options, nonFinite));
@@ -121,21 +146,21 @@ export class WasmEngineSimulator {
     w.dealloc(op, ol);
     if (h < 0) throw new Error(`engine-core: ${readOut(w)}`);
     this.handle = h;
-    registry?.register(this, h, this);
+    registry?.register(this, { w, h }, this);
   }
 
   /** Crank-angle step in use, deg. */
   get h(): number {
-    return api().sim_step_size(this.handle);
+    return this.w.sim_step_size(this.handle);
   }
 
   /** Accepted steps in the last cycle (adaptive step); the fraction ×1e4 = rejected ones. */
   get cycleSteps(): number {
-    return api().sim_cycle_steps(this.handle);
+    return this.w.sim_cycle_steps(this.handle);
   }
 
   get stateLength(): number {
-    return api().sim_state_len(this.handle);
+    return this.w.sim_state_len(this.handle);
   }
 
   get fuelCut(): boolean {
@@ -144,7 +169,7 @@ export class WasmEngineSimulator {
 
   set fuelCut(on: boolean) {
     this.cut = on;
-    check(api(), api().sim_set_fuel_cut(this.handle, on ? 1 : 0));
+    check(this.w, this.w.sim_set_fuel_cut(this.handle, on ? 1 : 0));
   }
 
   get sparkRetard(): number {
@@ -153,7 +178,7 @@ export class WasmEngineSimulator {
 
   set sparkRetard(deg: number) {
     this.retard = deg;
-    check(api(), api().sim_set_intervention(this.handle, this.retard, this.scale));
+    check(this.w, this.w.sim_set_intervention(this.handle, this.retard, this.scale));
   }
 
   get fuelScale(): number {
@@ -162,19 +187,19 @@ export class WasmEngineSimulator {
 
   set fuelScale(k: number) {
     this.scale = k;
-    check(api(), api().sim_set_intervention(this.handle, this.retard, this.scale));
+    check(this.w, this.w.sim_set_intervention(this.handle, this.retard, this.scale));
   }
 
   beginTransient(): void {
-    check(api(), api().sim_begin_transient(this.handle));
+    check(this.w, this.w.sim_begin_transient(this.handle));
   }
 
   setOperating(rpm: number, pedal: number): void {
-    check(api(), api().sim_set_operating(this.handle, rpm, pedal));
+    check(this.w, this.w.sim_set_operating(this.handle, rpm, pedal));
   }
 
   run(): CycleResult {
-    const w = api();
+    const w = this.w;
     liveLog = this.onCycle ? { log: { imep: [], air: [] }, onCycle: this.onCycle } : null;
     try {
       check(w, w.sim_run(this.handle));
@@ -185,13 +210,13 @@ export class WasmEngineSimulator {
   }
 
   beginRun(): void {
-    const w = api();
+    const w = this.w;
     check(w, w.sim_run_begin(this.handle));
     this.runLog = { imep: [], air: [] };
   }
 
   advanceRun(cycles: number): boolean {
-    const w = api();
+    const w = this.w;
     liveLog = this.onCycle ? { log: this.runLog!, onCycle: this.onCycle } : { log: this.runLog!, onCycle: () => {} };
     let code: number;
     try {
@@ -208,20 +233,20 @@ export class WasmEngineSimulator {
   }
 
   finishRun(): CycleResult {
-    const w = api();
+    const w = this.w;
     this.runLog = null;
     check(w, w.sim_run_finish(this.handle));
     return JSON.parse(readOut(w), revive) as CycleResult;
   }
 
   step(trace = false): CycleResult {
-    const w = api();
+    const w = this.w;
     check(w, w.sim_step(this.handle, trace ? 1 : 0));
     return JSON.parse(readOut(w), revive) as CycleResult;
   }
 
   stateSnapshot(): WarmStart {
-    const w = api();
+    const w = this.w;
     check(w, w.sim_snapshot(this.handle));
     return JSON.parse(readOut(w), revive) as WarmStart;
   }
@@ -230,7 +255,7 @@ export class WasmEngineSimulator {
   free(): void {
     if (this.handle < 0) return;
     registry?.unregister(this);
-    api().sim_free(this.handle);
+    release(this.w, this.handle);
     this.handle = -1;
   }
 }

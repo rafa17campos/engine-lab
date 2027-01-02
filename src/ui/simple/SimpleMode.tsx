@@ -51,10 +51,12 @@ interface Props {
   /** The language switch, shared with the complete mode. */
   language: React.ReactNode;
   sourceUrl?: string;
+  /** Something to tell of the engine loaded. */
+  notice: React.ReactNode;
 }
 
 /** The whole app on one screen, for someone who knows nothing about engines. */
-export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, learned, driving, onDrive, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl }: Props) {
+export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs, learned, driving, onDrive, stale, index, playing, setPlaying, soundOn, setSoundOn, onMove, language, sourceUrl, notice }: Props) {
   const { t } = useTranslation();
   const now = useRef<HTMLHeadingElement>(null);
   const failed = !!error && !current;
@@ -99,6 +101,7 @@ export function SimpleMode({ ui, sim, simple, out, current, error, onRetry, jobs
           <button className="primary" title={t('simple.leaveHelp')} onClick={() => simple.show(false)}>{t('simple.leave')} <span className="simple-arrow" aria-hidden>→</span></button>
         </div>
       </header>
+      {notice}
       {running.length ? <div className="simple-intro simple-jobs" role="status">{running}</div> : <p className="simple-intro">{t('simple.intro')}</p>}
       <EngineCards current={simple.own ? null : ui.presetId} own={simple.state.own} open={simple.state.open} unsaved={simple.unsaved} removed={simple.removed}
         onPick={simple.pickEngine} onPickOwn={simple.pickOwn} onRemove={simple.removeOwn} onUndo={simple.undoRemove} />

@@ -185,7 +185,7 @@ class Context {
   state = 'running';
   currentTime = 0;
   sampleRate = 8000;
-  sources: { stopped: boolean }[] = [];
+  sources: { stopped: boolean; onended?: () => void }[] = [];
   closed = false;
   destination = {};
   constructor() { Context.last = this; Context.made.push(this); }
@@ -264,6 +264,26 @@ describe('the app\'s own sound while driving', () => {
     expect(Context.last.sources).toHaveLength(1);
     expect(ended).toBe(1);
   });
+
+  for (const first of ['pull', 'run']) {
+    it(`a ${first} whose place another takes ends, for whoever asked for it, and the steady sound waits for the last`, () => {
+      vi.stubGlobal('AudioContext', Context);
+      const s = new EngineSound(), ended: string[] = [];
+      const pull = () => s.playPull([p[1], p[2]], e, () => ended.push('pull'));
+      const run = () => s.playSequence([p[1], p[2]], [0, 0.05], 0.1, e, () => ended.push('run'));
+      const second = first === 'pull' ? 'run' : 'pull';
+      s.play(p[1], e);
+      for (const play of first === 'pull' ? [pull, run] : [run, pull]) play();
+      expect(ended).toEqual([first]);
+      // Where the one being heard is, and not the one before.
+      expect([s.clipTime(), s.pullPosition()].map((at) => at !== null)).toEqual([second === 'run', second === 'pull']);
+      const { sources } = Context.last;
+      expect(sources.map((x) => x.stopped)).toEqual([true, true, false]);
+      sources[2].onended!();
+      expect(ended).toEqual([first, second]);
+      expect(sources).toHaveLength(4);
+    });
+  }
 });
 
 describe('opening and closing the live sound', () => {

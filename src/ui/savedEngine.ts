@@ -3,7 +3,7 @@ import { defaultEgrMap, defaultInjectionMap, dropFuelMaps, EcuConfig, EGR_MAP_PE
 import { MAP_PHYSICS } from '../core/engineMap';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
-import type { OtherFuel, UiState } from './params';
+import { originalEcu, type OtherFuel, type UiState } from './params';
 
 /** Fill fields added after a state was saved with the preset's values. */
 export function mergeDefaults<T>(base: T, saved: T): T {
@@ -18,7 +18,8 @@ export function mergeDefaults<T>(base: T, saved: T): T {
 /**
  * A saved engine on its preset. The racing breathing fields are left out when they were not
  * saved: their absence is a setting (road parts), not a gap to fill with the preset's. So is that of
- * the ECU maps of the preset's fuel in an engine switched to the other one.
+ * the ECU maps of the preset's fuel in an engine switched to the other one, and that of the cylinder
+ * layout, which goes when their number changes.
  */
 export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineConfig {
   const out = mergeDefaults(preset, saved);
@@ -26,6 +27,7 @@ export function mergeConfig(preset: EngineConfig, saved: EngineConfig): EngineCo
   if (saved.intakeValve && !saved.intakeValve.port) delete out.intakeValve.port;
   if (saved.fuel && saved.fuel.airShare === undefined) delete out.fuel.airShare;
   if (saved.intake && saved.intake.filterDrop === undefined) delete out.intake.filterDrop;
+  if (saved.cylinders && !saved.cylinders.layout) delete out.cylinders.layout;
   if (out.ecu && saved.ecu && saved.fuel && saved.fuel.id !== preset.fuel.id) dropFuelMaps(out.ecu, saved.ecu);
   return out;
 }
@@ -53,7 +55,7 @@ function isOtherFuel(o: OtherFuel | undefined): o is OtherFuel {
 
 /** An engine as it is saved, in the browser or in a file, with the version of the model it was saved with. */
 export type Saved<T extends UiState = UiState> = T & { /** MAP_PHYSICS then; missing in what was saved before it was kept (up to 21). */ physics?: number };
-export const toSave = <T extends UiState>(ui: T): Saved<T> => ({ ...ui, physics: MAP_PHYSICS });
+export const toSave = <T extends UiState>({ aside: _, ...ui }: T): Saved<Omit<T, 'aside'> & UiState> => ({ ...ui, physics: MAP_PHYSICS });
 
 /** The first version with a diesel's default EGR falling with speed. */
 const EGR_BY_SPEED = 22;
@@ -89,10 +91,12 @@ function todaysInjection(fuelId: string, ecu: EcuConfig, starts: number[]): EcuC
 }
 
 /**
- * An engine from a file or from the browser's storage; undefined if it is none. Fields added since it was
- * saved take the preset's values, and what it kept for the other fuel is left out if it is damaged.
+ * An engine from a file or from the browser's storage; undefined if it is none. No engine runs on damaged
+ * ECU maps: one with them gets the ones it had to begin with, and `lostEcu` is called to tell the visitor;
+ * without `lostEcu`, undefined too. Fields added since it was saved take the preset's values, and what it
+ * kept for the other fuel is left out if it is damaged.
  */
-export function openSaved(s: Partial<Saved>): UiState | undefined {
+export function openSaved(s: Partial<Saved>, lostEcu?: () => void): UiState | undefined {
   if (!s.config || !s.presetId || !PRESETS[s.presetId]) return undefined;
   const before = (version: number) => !(s.physics! >= version);
   const preset = PRESETS[s.presetId].diesel;
@@ -102,8 +106,14 @@ export function openSaved(s: Partial<Saved>): UiState | undefined {
     if (ecu && before(INJECTION_LATER)) ecu = todaysInjection(x.fuel.id, ecu, [x.diesel, preset].map((d) => (d ?? DEFAULT_DIESEL_INJECTION).injectionStart));
     return ecu === x.ecu ? x : { ...x, ecu };
   };
+  const config = mergeConfig(PRESETS[s.presetId], s.config), extras = mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!);
+  if (config.ecu && !isEcu(config.ecu)) {
+    if (!lostEcu) return undefined;
+    config.ecu = originalEcu({ presetId: s.presetId, config, extras });
+    lostEcu();
+  }
   return {
-    presetId: s.presetId, config: today(mergeConfig(PRESETS[s.presetId], s.config)), extras: mergeDefaults({ frictionScale: 1, altitude: 0 }, s.extras!),
+    presetId: s.presetId, config: today(config), extras,
     ...(isOtherFuel(s.otherFuel) ? { otherFuel: today(s.otherFuel) } : {}),
   };
 }

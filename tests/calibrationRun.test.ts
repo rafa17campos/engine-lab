@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calibrationPedals, calibrationRpms, CellResult } from '../src/core/calibrate';
+import { mapKey } from '../src/core/engineMap';
 import { PRESETS } from '../src/core/engines/presets';
-import { CalibrationRun, forgetRun, restoreRun, saveRun, workDone } from '../src/ui/calibrationRun';
+import { CalibrationRun, forgetRun, restoreRun, saveRun, shownRun, workDone } from '../src/ui/calibrationRun';
 
 const outcome = { torque: 100, bsfc: 250, ok: true };
 const run = (id: string, more: Partial<CalibrationRun> = {}): CalibrationRun => ({
@@ -75,4 +76,20 @@ describe('the progress of a calibration', () => {
       expect(workDone(run(id, { quick, boosts, cells, done: boosts.length + n * (turbo ? 3 : 2) }))).toBeCloseTo(1, 9);
     }
   });
+});
+
+it('the one shipped with the site shows for its engine and goal, and the user’s own is there on the way back', () => {
+  const own = run('yamaha_sr500', { phase: 'done' }), shipped = run('vw_14tsi', { phase: 'done', shipped: 60 });
+  const sr500 = mapKey(own.config), tsi = mapKey(shipped.config);
+  expect(shownRun(own, shipped, tsi, 'power')).toBe(shipped);
+  expect(shownRun(own, shipped, sr500, 'power')).toBe(own);
+  // Nothing shipped for what is on screen: the last one of the user's, marked as another engine's.
+  expect(shownRun(own, shipped, sr500, 'economy')).toBe(own);
+  expect(shownRun(own, null, tsi, 'power')).toBe(own);
+  // One half done is always there, to go on with.
+  const half = run('yamaha_sr500');
+  expect(shownRun(half, shipped, tsi, 'power')).toBe(half);
+  // Its own for the same engine and goal comes before the shipped one.
+  const again = run('vw_14tsi', { phase: 'done' });
+  expect(shownRun(again, shipped, tsi, 'power')).toBe(again);
 });

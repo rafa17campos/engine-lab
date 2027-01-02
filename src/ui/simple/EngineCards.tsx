@@ -41,7 +41,7 @@ export const EngineCards = memo(function EngineCards({ current, own, open, unsav
       <button className="simple-card own" data-own={o.id} aria-pressed={open === o.id} onClick={() => open !== o.id && onPickOwn(o.id)}>
         <b><span aria-hidden>🔧</span> {t('simple.cards.own')}</b>
         <span>{name(o)}</span>
-        <small>{t(o.stock ? 'simple.cards.ownPicked' : o.old ? 'simple.cards.ownOld' : 'simple.cards.ownChanged')}. {t(unsaved.includes(o.id) ? 'simple.cards.ownNotKept' : 'simple.cards.ownNote')}</small>
+        <small>{t(o.stock ? 'simple.cards.ownPicked' : o.old ? 'simple.cards.ownOld' : 'simple.cards.ownChanged')}. {o.ecuLost && `${t('simple.cards.ownEcuLost')} `}{t(unsaved.includes(o.id) ? 'simple.cards.ownNotKept' : 'simple.cards.ownNote')}</small>
       </button>
       <button className="simple-remove" aria-label={t('simple.cards.remove', { name: name(o) })} title={t('simple.cards.remove', { name: name(o) })}
         onClick={() => { next.current = UNDO; onRemove(o.id); }}><span aria-hidden>✕</span></button>

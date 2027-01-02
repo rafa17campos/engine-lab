@@ -21,7 +21,9 @@ export function SettlePanel({ live, onStop }: { live: LivePoint | null; onStop: 
   const known = notes.some((x) => x.values.cyclesLeft !== undefined);
   const eta = known ? t('settle.eta', { seconds: num(Math.max(1, left * perCycle), 0), engine: num(engineSeconds(live, left), 1) }) : t('settle.stillGoing');
   return (
-    <div className="settle-panel card" role="status">
+    <div className="settle-panel card">
+      {/* Read out once: the figures below change with every cycle. */}
+      <span className="sr-only" role="status">{t('settle.slow')}</span>
       <p className="settle-title">
         <Spinner /> <b>{t('settle.title', { n, seconds: num(live.seconds, 0), engine: num(engineSeconds(live, n), 1) })}</b>
         <button className="settle-stop" onClick={onStop} title={t('settle.stopHelp')}>■ {t('settle.stop')}</button>

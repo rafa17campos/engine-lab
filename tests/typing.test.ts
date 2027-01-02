@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type FieldEvent, fieldStep } from '../src/ui/typing';
+import { type FieldEvent, fieldStep, typedNumber } from '../src/ui/typing';
 
 /** A number field (src/ui/numField.tsx) without a page: its value lives outside it, as in the panels. */
 function field(value: number, min = 0, max = 10000) {
@@ -78,4 +78,9 @@ describe('a number being typed', () => {
     f.finish();
     expect([f.shown, f.sent]).toEqual(['1200.5', []]);
   });
+});
+
+it('a typed number: a comma or a typographic minus will do; nothing, or no number, is not 0', () => {
+  expect(['1.5', ' 2,5 ', '−3', '-3', '0'].map(typedNumber)).toEqual([1.5, 2.5, -3, -3, 0]);
+  expect(['', '  ', 'abc', '1e999', '-'].map(typedNumber)).toEqual([undefined, undefined, undefined, undefined, undefined]);
 });

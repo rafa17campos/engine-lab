@@ -1,62 +1,92 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import { EngineConfig } from '../../core/config';
 import { CycleResult } from '../../core/simulator';
 import type { UiState } from '../params';
 import { poolEvaluate } from '../repairBox';
 import type { useSimulation } from '../useSimulation';
-import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, openRouterModels, Provider } from './providers';
+import { live } from './live';
+import { ANTHROPIC_MODELS, chatAnthropic, chatOpenRouter, cleanAnthropic, cleanOpenRouter, offered, openRouterModels, Provider } from './providers';
+import { Reply } from './reply';
 import { chatTitle, currentChatId, deleteAllChats, deleteChat, History, Item, listChats, MAX_AGE_DAYS, newChatId, saveChat, SavedChat, setCurrentChat } from './saved';
-import { ChatContext } from './tools';
+import { ChatContext, engineKey } from './tools';
 
 const STORE = 'engine-lab-chat';
 const load = (k: string) => { try { return localStorage.getItem(`${STORE}.${k}`) ?? ''; } catch { return ''; } };
 const keep = (k: string, v: string) => { try { if (v) localStorage.setItem(`${STORE}.${k}`, v); else localStorage.removeItem(`${STORE}.${k}`); } catch { /* blocked storage: only for this visit */ } };
 
+/** The model to start with: the one chosen last (OpenRouter's first comes with its list). */
+const startModel = (provider: Provider) => (provider === 'anthropic' ? offered(load('model.anthropic')) : load('model.openrouter'));
+
 /** OpenRouter model to start with: a current Claude if it has one, else the first that takes tools. */
 function preferredOpenRouter(ids: string[]): string {
-  return ids.find((m) => m === 'anthropic/claude-opus-5.5') ?? ids.find((m) => m.startsWith('anthropic/claude-opus')) ?? ids.find((m) => m.startsWith('anthropic/')) ?? ids[0] ?? '';
+  return ids.find((m) => m === 'anthropic/claude-opus-5.6') ?? ids.find((m) => m.startsWith('anthropic/claude-opus')) ?? ids.find((m) => m.startsWith('anthropic/')) ?? ids[0] ?? '';
 }
 
+/** A conversation while the panel is open. A turn holds on to its own, as another may be on the screen by the time it ends. */
+interface Conversation {
+  id: string;
+  /** As it was read or saved last (`SavedChat`). */
+  rev?: string;
+  items: Item[];
+  history: History;
+  /** The designs the model can refer to. */
+  designs: ChatContext['designs'];
+  /** Deleted: its turn must not save it again. */
+  gone?: boolean;
+}
+const started = (provider: Provider): Conversation => ({ id: newChatId(), items: [], history: { provider, anthropic: [], openrouter: [] }, designs: new Map() });
+const said = (x: Item) => x.kind !== 'assistant' || !!x.text.trim();
+const conversation = (c: SavedChat): Conversation => ({
+  id: c.id, rev: c.rev, items: c.items.filter(said), designs: new Map(c.designs),
+  history: { ...c.history, anthropic: cleanAnthropic(c.history.anthropic), openrouter: cleanOpenRouter(c.history.openrouter) },
+});
+
 /** A chat with a language model that uses the app's tools, on the user's own key (BYOK). */
-export default function ChatPanel({ sim, ui, setUi, onClose }: {
+export default function ChatPanel({ sim, ui, setUi, onPlace, onClose }: {
   sim: ReturnType<typeof useSimulation>;
   ui: UiState;
   setUi: (f: (s: UiState) => UiState) => void;
+  /** Another engine in the place of the one loaded. */
+  onPlace: (engine: UiState) => void;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [provider, setProvider] = useState<Provider>(() => (load('provider') as Provider) || 'anthropic');
   const [key, setKey] = useState(() => load(`key.${provider}`));
-  const [model, setModel] = useState(() => load(`model.${provider}`) || (provider === 'anthropic' ? ANTHROPIC_MODELS[0] : ''));
+  const [model, setModel] = useState(() => startModel(provider));
   const [orModels, setOrModels] = useState<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(() => !load(`key.${provider}`));
   // The last conversation comes back when the panel opens again.
-  const [restored] = useState<SavedChat | undefined>(() => listChats().find((c) => c.id === currentChatId()));
-  const [items, setItemsState] = useState<Item[]>(() => restored?.items ?? []);
+  const [first] = useState(() => {
+    const last = listChats().find((c) => c.id === currentChatId());
+    return last ? conversation(last) : started(provider);
+  });
+  /** The conversation on the screen. */
+  const chat = useRef(first);
+  const [items, setItems] = useState(first.items);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [pastOpen, setPastOpen] = useState(false);
   const [past, setPast] = useState<SavedChat[]>([]);
-  const chatId = useRef(restored?.id ?? newChatId());
-  const history = useRef<History>(restored?.history ?? { provider, anthropic: [], openrouter: [] });
   const abort = useRef<AbortController | null>(null);
-  const designs = useRef(new Map<string, { config: EngineConfig; template: string }>(restored?.designs ?? []));
-  // A mirror of the items, so a turn can still be saved when the panel was closed while it ran.
-  const itemsRef = useRef(items);
-  const setItems = (f: (xs: Item[]) => Item[]) => {
-    itemsRef.current = f(itemsRef.current);
-    setItemsState(itemsRef.current);
+  const show = (at: Conversation, f: (xs: Item[]) => Item[]) => {
+    at.items = f(at.items);
+    if (chat.current === at) setItems(at.items);
   };
-  const persist = () => {
-    if (!itemsRef.current.length) return;
-    saveChat({ id: chatId.current, title: chatTitle(itemsRef.current), updated: Date.now(), items: itemsRef.current, history: history.current, designs: [...designs.current] });
+  /** Saved as its turns go, so that leaving it half-way (another conversation, the panel closed, the page loaded again) keeps what there is. */
+  const persist = (at: Conversation) => {
+    const items = at.items.filter(said);
+    if (!items.length || at.gone) return;
+    const saved = saveChat({ id: at.id, rev: at.rev, title: chatTitle(items), updated: Date.now(), items, history: at.history, designs: [...at.designs] });
+    if (!saved) return;
+    // Another tab went on with it: from here on, this is another conversation.
+    if (saved.id !== at.id && chat.current === at) setCurrentChat(saved.id);
+    Object.assign(at, saved);
   };
-  const uiRef = useRef(ui);
-  uiRef.current = ui;
+  // One for the panel's life: a turn goes on across renders.
+  const [engine] = useState(() => live(ui, (next) => setUi(() => next), onPlace));
+  engine.shown(ui);
   const log = useRef<HTMLDivElement>(null);
   // Follow new output only while the reader is at the bottom, so scrolling up to read is not undone.
   const pinned = useRef(true);
@@ -69,7 +99,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   useEffect(() => {
     keep('provider', provider);
     setKey(load(`key.${provider}`));
-    setModel(load(`model.${provider}`) || (provider === 'anthropic' ? ANTHROPIC_MODELS[0] : ''));
+    setModel(startModel(provider));
     if (provider === 'openrouter' && !orModels.length) {
       openRouterModels().then((ids) => {
         setOrModels(ids);
@@ -79,23 +109,26 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
-  const ctx: ChatContext = {
-    ui: () => uiRef.current,
-    setUi,
-    evaluate: poolEvaluate(sim.chat, () => !abort.current?.signal.aborted, () => {}),
+  /** What the tools of one turn work with. Once it is stopped they change nothing more, whatever they were waiting for. */
+  const context = (at: Conversation, signal: AbortSignal): ChatContext => ({
+    ui: engine.get,
+    setUi: (f) => { signal.throwIfAborted(); engine.edit(f); },
+    place: (x) => { signal.throwIfAborted(); engine.place(x); },
+    evaluate: poolEvaluate(sim.chat, () => !signal.aborted, () => {}),
     point: (config, rpm, throttle) => new Promise<CycleResult>((resolve, reject) => {
       sim.chat.run([{ kind: 'diagPoint' as const, config, rpm, throttle }], (_i, m) => resolve(m.result), () => {}, (msg) => reject(new Error(msg)));
     }),
     t,
-    designs: designs.current,
-  };
+    designs: at.designs,
+    known: engineKey(engine.get()),
+  });
 
   const errorText = (e: unknown): string => {
     if (e instanceof Anthropic.AuthenticationError) return t('chat.errors.auth');
     if (e instanceof Anthropic.RateLimitError) return t('chat.errors.rate');
     if (e instanceof Anthropic.APIError) return t('chat.errors.api', { message: e.message });
     const msg = String((e as Error)?.message ?? e);
-    if (msg === 'refusal') return t('chat.errors.refusal');
+    if (msg === 'refusal' || msg === 'empty' || msg === 'max_tokens') return t(`chat.errors.${msg}`);
     if (/OpenRouter 401/.test(msg)) return t('chat.errors.auth');
     return t('chat.errors.api', { message: msg });
   };
@@ -103,67 +136,69 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
   const send = async (text: string) => {
     pinned.current = true;
     if (!text.trim() || busy || !key || !model) return;
+    const at = chat.current;
     // A conversation belongs to one provider (each keeps its own format): a switch starts afresh.
-    if (history.current.provider !== provider) history.current = { provider, anthropic: [], openrouter: [] };
+    if (at.history.provider !== provider) at.history = { provider, anthropic: [], openrouter: [] };
     setInput('');
-    setItems((xs) => [...xs, { kind: 'user', text }, { kind: 'assistant', text: '' }]);
+    show(at, (xs) => [...xs, { kind: 'user', text }, { kind: 'assistant', text: '' }]);
+    setCurrentChat(at.id);
     setBusy(true);
     const ac = new AbortController();
     abort.current = ac;
     const ev = {
-      onText: (d: string) => setItems((xs) => {
+      onText: (d: string) => show(at, (xs) => {
         const last = xs[xs.length - 1];
         return last?.kind === 'assistant' ? [...xs.slice(0, -1), { ...last, text: last.text + d }] : [...xs, { kind: 'assistant', text: d }];
       }),
-      onTool: (c: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => setItems((xs) => {
+      onTool: (c: { id: string; name: string; input: unknown; result?: string; error?: boolean }) => show(at, (xs) => {
         const i = xs.findIndex((x) => x.kind === 'tool' && x.id === c.id);
         // The reply goes on below the tool, in a new paragraph.
         if (i < 0) return [...xs.filter((x, k) => !(k === xs.length - 1 && x.kind === 'assistant' && !x.text)), { kind: 'tool', ...c }, { kind: 'assistant', text: '' }];
         return xs.map((x, k) => (k === i ? { kind: 'tool', ...c } : x));
       }),
     };
-    const lang = i18n.language;
+    const { history } = at, ctx = context(at, ac.signal);
+    const lang = (history.language ??= i18n.language);
     try {
-      if (provider === 'anthropic') {
-        history.current.anthropic = await chatAnthropic(key, model, [...history.current.anthropic, { role: 'user', content: text }], ctx, lang, ev, ac.signal);
-      } else {
-        history.current.openrouter = await chatOpenRouter(key, model, [...history.current.openrouter, { role: 'user', content: text }], ctx, lang, ev, ac.signal);
-      }
+      if (provider === 'anthropic') await chatAnthropic(key, model, history.anthropic, text, ctx, lang, ev, (h) => { history.anthropic = h; persist(at); }, ac.signal);
+      else await chatOpenRouter(key, model, history.openrouter, text, ctx, lang, ev, (h) => { history.openrouter = h; persist(at); }, ac.signal);
     } catch (e) {
-      if (!ac.signal.aborted) setItems((xs) => [...xs, { kind: 'error', text: errorText(e) }]);
+      if (!ac.signal.aborted) show(at, (xs) => [...xs, { kind: 'error', text: errorText(e) }]);
     } finally {
-      setItems((xs) => xs.filter((x) => !(x.kind === 'assistant' && !x.text)));
-      persist();
-      setBusy(false);
-      abort.current = null;
+      show(at, (xs) => xs.filter(said));
+      persist(at);
+      if (abort.current === ac) {
+        abort.current = null;
+        setBusy(false);
+      }
     }
   };
   const stop = () => { abort.current?.abort(); sim.chat.cancel(); };
   // Taken off the screen with a turn going on (the simple mode was opened): nobody would see what it does.
   useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const reset = () => {
+  /** Puts a conversation on the screen. The turn of the one before is stopped, and saved as far as it went. */
+  const turnTo = (c: Conversation) => {
     stop();
-    chatId.current = newChatId();
-    setCurrentChat('');
-    history.current = { provider, anthropic: [], openrouter: [] };
-    designs.current.clear();
-    setItems(() => []);
+    chat.current = c;
+    pinned.current = true;
+    setItems(c.items);
     setPastOpen(false);
+  };
+  const reset = () => {
+    setCurrentChat('');
+    turnTo(started(provider));
   };
   const open = (c: SavedChat) => {
-    stop();
-    chatId.current = c.id;
+    if (c.id === chat.current.id) { setPastOpen(false); return; }
     setCurrentChat(c.id);
-    history.current = c.history;
-    designs.current = new Map(c.designs);
     if (c.history.provider !== provider) setProvider(c.history.provider);
-    pinned.current = true;
-    setItems(() => c.items);
-    setPastOpen(false);
+    // The list may have been drawn before its last turn was saved.
+    turnTo(conversation(listChats().find((x) => x.id === c.id) ?? c));
   };
+  const forget = () => { chat.current.gone = true; reset(); };
   const remove = (id: string) => {
     deleteChat(id);
-    if (id === chatId.current) reset();
+    if (id === chat.current.id) forget();
     setPast(listChats());
   };
   const when = (ms: number) => new Date(ms).toLocaleString(i18n.language, { dateStyle: 'short', timeStyle: 'short' });
@@ -217,7 +252,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
           {past.length === 0 && <p className="hint">{t('chat.pastNone')}</p>}
           <ul>
             {past.map((c) => (
-              <li key={c.id} className={c.id === chatId.current ? 'current' : ''}>
+              <li key={c.id} className={c.id === chat.current.id ? 'current' : ''}>
                 <button className="link chat-past-open" onClick={() => open(c)}>
                   <span>{c.title || '…'}</span>
                   <small className="hint">{when(c.updated)} · {t(`chat.providers.${c.history.provider}`)}</small>
@@ -226,7 +261,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
               </li>
             ))}
           </ul>
-          {past.length > 0 && <button className="link" onClick={() => { deleteAllChats(); reset(); setPast([]); }}>{t('chat.deleteAll')}</button>}
+          {past.length > 0 && <button className="link" onClick={() => { deleteAllChats(); forget(); setPast([]); }}>{t('chat.deleteAll')}</button>}
         </div>
       )}
 
@@ -241,7 +276,7 @@ export default function ChatPanel({ sim, ui, setUi, onClose }: {
         )}
         {items.map((x, i) => {
           if (x.kind === 'user') return <div key={i} className="chat-msg user">{x.text}</div>;
-          if (x.kind === 'assistant') return x.text ? <div key={i} className="chat-msg assistant md"><Markdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a> }}>{x.text}</Markdown></div> : null;
+          if (x.kind === 'assistant') return x.text ? <div key={i} className="chat-msg assistant md"><Reply text={x.text} /></div> : null;
           if (x.kind === 'error') return <div key={i} className="chat-msg error">⚠ {x.text}</div>;
           return (
             <details key={i} className={`chat-tool ${x.result === undefined ? 'running' : x.error ? 'failed' : 'done'}`}>

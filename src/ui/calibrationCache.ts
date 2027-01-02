@@ -8,6 +8,7 @@ import { CALIBRATION_RULES } from '../core/calibrate';
 import type { BoostResult, CalibrationGoal, CellResult } from '../core/calibrate';
 import type { EcuConfig } from '../core/ecu';
 import { mapHash } from './mapCache';
+import { shippedIndex } from './shippedIndex';
 
 export interface ShippedCalibration {
   /** The engine it was made for (`mapKey`: config without the operating point, physics version). */
@@ -27,15 +28,11 @@ export function calibrationHash(key: string, goal: CalibrationGoal): string {
   return mapHash(`${goal}|rules ${CALIBRATION_RULES}|${key}`);
 }
 
-let index: Promise<Set<string>> | null = null;
+const shipped = shippedIndex('calibrations');
 
 export async function loadCalibration(key: string, goal: CalibrationGoal): Promise<ShippedCalibration | null> {
-  index ??= fetch('calibrations/index.json')
-    .then((res) => (res.ok ? res.json() : []))
-    .then((names: string[]) => new Set(names))
-    .catch(() => new Set<string>());
   const hash = calibrationHash(key, goal);
-  if (!(await index).has(hash)) return null;
+  if (!(await shipped()).has(hash)) return null;
   try {
     const res = await fetch(`calibrations/${hash}.json`);
     if (!res.ok) return null;

@@ -9,6 +9,7 @@ import { Fix, SeverityIcon } from './inspector';
 import { temperatures } from './temperatures';
 import type { useSimulation } from './useSimulation';
 import { Intro } from './intro';
+import { useFinished } from './numField';
 import { RepairBox, useRepair } from './repairBox';
 
 interface DoctorData {
@@ -63,6 +64,9 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
   const { t } = useTranslation();
   const { data, busy } = doctor;
   const findings = data?.findings;
+  // The repair starts from the diagnosis, if there is one of this same engine.
+  const points = data && !stale && findings ? data.points : undefined;
+  const finished = useFinished({ config, points });
   const turbo = !!data?.config.turbo?.enabled;
   const flag = (rpm: number, column: string): string => {
     const f = findings?.filter((x) => COLUMN_IDS[column].includes(x.id) && x.rpms.includes(rpm));
@@ -79,7 +83,7 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
       <div className="toolbar">
         {busy
           ? <button onClick={doctor.cancel}>■ {t('doctor.cancel')}</button>
-          : <button className={data && !stale ? '' : 'primary'} onClick={() => doctor.run(config)}>{t(data ? 'doctor.rerun' : 'doctor.run')}</button>}
+          : <button className={data && !stale ? '' : 'primary'} onClick={() => doctor.run(finished().config)}>{t(data ? 'doctor.rerun' : 'doctor.run')}</button>}
         {busy && data && <span className="hint" role="status">{t('doctor.progress', { done: data.points.length, total: data.total })}</span>}
         {stale && data && !busy && <span className="warn-text">⚠ {t('doctor.stale')}</span>}
         {data?.error && <span className="warn-text">⚠ {data.error}</span>}
@@ -115,7 +119,7 @@ export function DoctorTab({ doctor, repair, config, stale, onRepair }: {
       )}
 
       {(repair.run || (findings && !stale && (counts!.bad > 0 || counts!.warn > 0))) && (
-        <RepairBox repair={repair} config={config} points={data && !stale && findings ? data.points : undefined} onApply={onRepair} />
+        <RepairBox repair={repair} config={config} points={points} onStart={() => { const { config, points } = finished(); repair.start(config, points); }} onApply={onRepair} />
       )}
 
       {data && data.points.length > 0 && (

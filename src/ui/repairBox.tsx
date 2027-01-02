@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { EngineConfig } from '../core/config';
 import { fullLoadRpms } from '../core/drive';
 import { isNote } from '../core/diagnostics';
+import { mapKey } from '../core/engineMap';
 import { Assessment, hasProblems, ofEngine, Points, problemsLeft, repair, RepairStep } from '../core/repair';
 import { figures, num, problemName } from './format';
 import type { useSimulation } from './useSimulation';
@@ -81,16 +82,19 @@ export function Unsettled({ of: { unsettled } }: { of: Assessment }) {
   return unsettled.length ? <p className="warn-text">{t('repair.unsettled', { rpms: unsettled.map((r) => num(r, 0)).join(', ') })}</p> : null;
 }
 
-export function RepairBox({ repair: rep, config, points, onApply }: {
+export function RepairBox({ repair: rep, config, points, onStart, onApply }: {
   repair: ReturnType<typeof useRepair>;
   config: EngineConfig;
-  /** The diagnosis of this same engine, if there is one: the search starts from it. */
+  /** The diagnosis of this same engine, if there is one. */
   points?: Points;
+  onStart: () => void;
   /** The remedies, in order, to apply to the engine being edited. */
   onApply: (remedies: string[]) => void;
 }) {
   const { t } = useTranslation();
   const run = rep.run;
+  // The steps were tried one after the other on that engine: on another, they are untried.
+  const stale = !!run && mapKey(run.config) !== mapKey(config);
   const state = (a: Assessment) => {
     const c = tally(a, points?.length ?? 9);
     return t(c.bad ? 'repair.stateBad' : 'repair.state', { bad: c.bad, where: c.where, notes: c.notes, power: num(a.peakPower / 1000, 0), torque: num(a.peakTorque, 0) });
@@ -106,7 +110,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
       <div className="calibrate-actions">
         {rep.busy
           ? <button onClick={rep.cancel}>■ {t('repair.cancel')}</button>
-          : <button className="primary" onClick={() => rep.start(config, points)}>{t(run ? 'repair.rerun' : 'repair.run')}</button>}
+          : <button className="primary" onClick={onStart}>{t(run ? 'repair.rerun' : 'repair.run')}</button>}
         {run?.searching && (
           <span className="hint" role="status">
             {t('repair.progress', { step: run.searching.step, count: run.searching.changes, done: run.searching.done, total: run.searching.total })}
@@ -114,6 +118,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
         )}
       </div>
       {run?.error && <p className="warn-text">⚠ {run.error}</p>}
+      {stale && <p className="warn-text">⚠ {t('repair.stale')}</p>}
       {run && run.steps.length > 0 && (
         <ol className="repair-steps">
           {run.steps.map((s, i) => (
@@ -130,7 +135,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
               {!rep.busy && run.final && i < run.steps.length - 1 && (
                 <>
                   <Unsettled of={s.after} />
-                  <button onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
+                  <button disabled={stale} onClick={() => apply(i + 1)}>{t('repair.applyUpTo', { count: i + 1 })}</button>
                 </>
               )}
             </li>
@@ -147,7 +152,7 @@ export function RepairBox({ repair: rep, config, points, onApply }: {
           <Unsettled of={run.final} />
           {run.steps.length > 0 && (
             <div className="calibrate-actions">
-              <button className="primary" onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>
+              <button className="primary" disabled={stale} onClick={() => apply(run.steps.length)}>{t('repair.applyAll', { count: run.steps.length })}</button>
               <button onClick={rep.discard}>{t('repair.discard')}</button>
             </div>
           )}

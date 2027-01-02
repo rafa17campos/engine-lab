@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StepPoint } from '../core/analysis';
-import { EngineConfig } from '../core/config';
+import { cloneConfig, EngineConfig } from '../core/config';
 import { twcWindow } from '../core/emissions';
 import { LadderStep } from '../core/ideal';
 import { CycleResult } from '../core/simulator';
 import { Band, LineChart, Series } from './charts/LineChart';
-import { deg, num, pct, tempBoth } from './format';
+import { deg, inHorsepower, num, pct, tempBoth } from './format';
 import { EventsTable, Inspector } from './inspector';
 import { WaveCheck } from './waves/waveCheck';
 import type { PullPosition, SoundPoint } from './sound';
@@ -17,7 +17,6 @@ const C1 = 'var(--series-1)', C2 = 'var(--series-2)', C3 = 'var(--series-3)', C4
 const ANGLE_TICKS = [-180, -90, 0, 90, 180, 270, 360, 450, 540];
 const DEAD_CENTRES = [0, 180, 360];
 const fmtAngle = (v: number) => deg(v);
-const HP_PER_KW = 1 / 0.7355;
 
 /* ---------------------------------------------------------------- Cycle */
 
@@ -205,6 +204,8 @@ export function DynoTab(props: {
   sweep: SweepData | null;
   baseline: SweepData | null;
   progress: JobProgress | null;
+  /** Why the last run stopped before its end, if it did. */
+  error: string | null;
   onCancel: () => void;
   stale: boolean;
   rpm: number;
@@ -247,7 +248,7 @@ export function DynoTab(props: {
   const tq = peak((r) => r.torque);
   const pw = peak((r) => r.power);
   const powerUnit = hp ? t('units.hp') : 'kW';
-  const toPower = (w: number) => (hp ? (w / 1000) * HP_PER_KW : w / 1000);
+  const toPower = (w: number) => (hp ? inHorsepower(w) : w / 1000);
   const rerun = sweep && props.stale;
   return (
     <div className="tab-body">
@@ -278,6 +279,7 @@ export function DynoTab(props: {
         {sweep && <button onClick={props.onPin}>{t('dyno.pin')}</button>}
         {baseline && <button onClick={props.onClearPin}>{t('dyno.clearPin')}</button>}
         {rerun && <span className="warn-text">⚠ {t('dyno.stale')}</span>}
+        {props.error && <span className="warn-text" role="alert">⚠ {props.error}</span>}
       </div>
       {!sweep && !baseline ? (
         <p className="note">{t('dyno.empty')}</p>
@@ -310,16 +312,27 @@ export function DynoTab(props: {
 
 /* ---------------------------------------------------------------- Spark */
 
+/** What a spark sweep is about: an engine at one point, whatever its spark. To use one it found does not make it old. */
+export function sparkKey(e: EngineConfig): string {
+  const c = cloneConfig(e);
+  c.combustion.sparkAdvance = 0;
+  if (c.ecu) delete c.ecu.spark;
+  return JSON.stringify(c);
+}
+
 export interface SparkData {
+  /** `sparkKey` of the engine swept. */
+  key: string;
   points: { advance: number; result: CycleResult }[];
   mbt?: number;
   knockLimit?: number;
 }
 
-export function SparkTab(props: { data: SparkData | null; current: number; progress: JobProgress | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
+export function SparkTab(props: { data: SparkData | null; stale: boolean; current: number; progress: JobProgress | null; error: string | null; onRun: () => void; onCancel: () => void; onApply: (v: number) => void }) {
   const { t } = useTranslation();
   const d = props.data;
-  const done = d && !props.progress;
+  // A sweep that stopped half way has points, but says nothing of the best spark or of the knock limit.
+  const done = d && !props.progress && d.mbt !== undefined;
   const knocks = !!d?.points.some((p) => p.result.knock.occurs);
   const maxAdv = d ? Math.max(...d.points.map((p) => p.advance)) : 50;
   const minAdv = d ? Math.min(0, ...d.points.map((p) => p.advance)) : 0;
@@ -336,16 +349,18 @@ export function SparkTab(props: { data: SparkData | null; current: number; progr
         {props.progress
           ? <button onClick={props.onCancel}>■ {t('app.cancel')}</button>
           : <button className={done ? '' : 'primary'} onClick={props.onRun}>{d ? t('spark.rerun') : t('spark.run')}</button>}
-        {done && mbtSafe && (
+        {props.stale && !props.progress && <span className="warn-text">⚠ {t('dyno.stale')}</span>}
+        {done && !props.stale && mbtSafe && (
           <button className="primary" onClick={() => props.onApply(d!.mbt!)}>{t('spark.useMbtSafe', { value: num(d!.mbt!, 1) })}</button>
         )}
-        {done && !mbtSafe && d!.knockLimit !== undefined && (
+        {done && !props.stale && !mbtSafe && d!.knockLimit !== undefined && (
           <>
             <button className="primary" onClick={() => props.onApply(d!.knockLimit!)}>{t('spark.useSafe', { value: num(d!.knockLimit, 1) })}</button>
             <button onClick={() => props.onApply(d!.mbt!)}>{t('spark.useMbtKnock', { value: num(d!.mbt!, 1) })}</button>
           </>
         )}
         {done && knocks && d!.knockLimit === undefined && <span className="warn-text">⚠ {t('spark.noSafe')}</span>}
+        {props.error && <span className="warn-text" role="alert">⚠ {props.error}</span>}
       </div>
       {props.progress && <LearnProgress {...props.progress} label={t('spark.running', { done: props.progress.done, total: props.progress.total })} />}
       {!d ? (
@@ -529,6 +544,8 @@ export interface LagData {
   points: StepPoint[];
   /** The config it was computed for (rpm included). */
   key: string;
+  /** Why it stopped before its end, if it did. */
+  error?: string;
 }
 
 export function TurboTab(props: { data: LagData | null; busy: boolean; stale: boolean; rpm: number; fromPedal: number; seconds: number; startedAt: number; onRun: () => void; onCancel: () => void }) {
@@ -547,6 +564,7 @@ export function TurboTab(props: { data: LagData | null; busy: boolean; stale: bo
           ? <button onClick={props.onCancel}>■ {t('app.cancel')}</button>
           : <button className={props.data && !props.stale ? '' : 'primary'} onClick={props.onRun}>{t(props.data ? 'lag.rerun' : 'lag.run', { rpm: num(props.rpm, 0) })}</button>}
         {props.stale && <span className="note">{t('app.previousResult')}</span>}
+        {props.data?.error && <span className="warn-text" role="alert">⚠ {props.data.error}</span>}
       </div>
       {/* It stops early once boost settles: the bar runs against the longest it may take. */}
       {props.busy && <LearnProgress done={last?.time ?? 0} total={props.seconds} startedAt={props.startedAt} label={t('lag.running', { time: num(last?.time ?? 0, 1) })} />}
@@ -554,7 +572,7 @@ export function TurboTab(props: { data: LagData | null; busy: boolean; stale: bo
         <p className="note">{t('lag.empty', { rpm: num(props.rpm, 0), pedal: pct(props.fromPedal, 0) })}</p>
       ) : (
         <>
-          {!props.busy && (
+          {!props.busy && !props.data?.error && (
             <p className="lag-summary">
               {reached ? t('lag.t90', { value: num(reached.time, 2) }) : t('lag.never', { value: num(last.time, 1) })}
             </p>

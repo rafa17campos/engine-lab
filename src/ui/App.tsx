@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { displacedVolume, EngineConfig } from '../core/config';
@@ -7,19 +7,20 @@ import { CycleResult } from '../core/simulator';
 import { AirPathView } from './airPath';
 import { JobProgress } from './progress';
 import { EngineView } from './EngineView';
-import { deg, num, pct, signed } from './format';
+import { deg, inHorsepower, num, pct, signed } from './format';
 import { SettlePanel } from './settlePanel';
 import { useCalibration } from './calibrateBox';
 import { effectiveConfig, Group, GROUPS, isDiesel, type Loaded, PARAMS, ParamDef, SliderDef, UiState, VALVE_EVENT_KEYS } from './params';
 import { openSaved, type Saved, toSave } from './savedEngine';
+import { useFinished } from './numField';
 import { forget, readStored, store } from './storage';
-import { changed, designed, repaired, withEcu } from './edits';
+import { changed, designed, nextStep, repaired, setParam, withEcu } from './edits';
 import { originalEngine as initialState, sameState } from './originalEngine';
 import { engineToDrive } from './simple/drive';
 import { type Job, SimpleMode } from './simple/SimpleMode';
 import { startApp, useSimpleMode } from './simple/useSimpleMode';
 import { useTold } from './simple/told';
-import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, SparkTab, SweepData, TurboTab } from './tabs';
+import { configKey, CycleTab, DynoTab, EmissionsTab, EnergyTab, LadderTab, LagData, SparkData, sparkKey, SparkTab, SweepData, TurboTab } from './tabs';
 import { useBackend, useSimulation } from './useSimulation';
 import { EcuTab } from './ecuTab';
 import { isQuick, usePrecision } from './precision';
@@ -29,15 +30,18 @@ import { RoadTab, useRoad } from './roadTab';
 import { DoctorTab, useDoctor } from './doctorTab';
 import { useRepair } from './repairBox';
 import { DesignPanel, useDesign } from './designPanel';
+import { LoadBoundary, part } from './LoadBoundary';
 // The chat (and the Anthropic SDK with it) loads only when opened.
-const ChatPanel = lazy(() => import('./chat/ChatPanel'));
-const WavesTab = lazy(() => import('./waves/wavesTab'));
+const ChatPanel = part(() => import('./chat/ChatPanel'));
+const WavesTab = part(() => import('./waves/wavesTab'));
 import { temperatures } from './temperatures';
 import { defaultEcu, EcuConfig } from '../core/ecu';
+import { mapKey } from '../core/engineMap';
 import { Spinner, StaleBadge, StaleZone, useDelayedFlag } from './stale';
+import { typedNumber } from './typing';
 import { EngineSound, PullPosition, SoundPoint, soundPoint } from './sound';
 import { CycleStrip, DiagnosticsPanel, GeometrySummary, indexOfAngle } from './inspector';
-import { diagnoseGeometry, diagnoseResult, SEVERITY_ORDER } from '../core/diagnostics';
+import { diagnoseGeometry, diagnoseResult, SEVERITY_ORDER, unseen } from '../core/diagnostics';
 
 /** Where the source is published (AGPL: offered to every user); set at build time. */
 const SOURCE_URL: string | undefined = import.meta.env.VITE_SOURCE_URL;
@@ -55,7 +59,9 @@ const TAB_GROUPS: { id: string; tabs: Tab[] }[] = [
 const TABS: Tab[] = TAB_GROUPS.flatMap((g) => g.tabs);
 /** Pedal step for the turbo response: from part load (no boost asked), for a few seconds. */
 const LAG_FROM_PEDAL = 0.25, LAG_SECONDS = 3;
-const HP_PER_W = 1 / 735.5;
+
+/** Why a sweep failed, and of which engine: with another one loaded, it says nothing. */
+interface JobError { message: string; engine: string }
 
 /** File format for exported engines: the preset it started from and everything changed. */
 const EXPORT_FORMAT = 'engine-sim.engine';
@@ -71,19 +77,19 @@ function exportState({ mine: _, ...ui }: Loaded): void {
 }
 
 /** An exported engine back into the app; fields added since it was saved take the preset's values. */
-function parseImport(text: string): UiState {
+function parseImport(text: string, lostEcu: () => void): UiState {
   const s = JSON.parse(text) as Partial<Saved> & { format?: string };
-  const ui = s.format === EXPORT_FORMAT ? openSaved(s) : undefined;
+  const ui = s.format === EXPORT_FORMAT ? openSaved(s, lostEcu) : undefined;
   if (!ui) throw new Error('format');
   return ui;
 }
 
-function loadState(): UiState {
+function loadState(lostEcu: () => void): UiState {
   try {
     const raw = localStorage.getItem(STORAGE);
     if (raw) {
       const { physics, ...s } = JSON.parse(raw) as Saved<Loaded>;
-      const ui = openSaved({ ...s, physics });
+      const ui = openSaved({ ...s, physics }, lostEcu);
       if (ui) return { ...s, otherFuel: undefined, ...ui };
     }
   } catch { /* ignore */ }
@@ -105,10 +111,17 @@ export function App() {
   const { t, i18n } = useTranslation();
   const backend = useBackend();
   // Read before the effects below save anything: someone with nothing saved starts in the simple mode.
-  const [start] = useState(() => startApp(STORAGE, loadState()));
+  const [{ start, lost }] = useState(() => { let lost = false; const ui = loadState(() => { lost = true; }); return { start: startApp(STORAGE, ui), lost }; });
+  /** The engine loaded was saved with damaged ECU maps, and has others now. */
+  const [ecuLost, setEcuLost] = useState(lost);
   const [ui, setUiNow] = useState<Loaded>(start.ui);
-  const simple = useSimpleMode(start, ui, setUiNow);
-  const setUi = simple.fromComplete;
+  /** How many engines have taken the place of another (a preset or the original again, a file, a design, a guide's, one of the visitor's own): what was going on about the one before is not about it, though it can be of the same preset. */
+  const [placed, setPlaced] = useState(0);
+  const placeNow = useCallback((engine: Loaded) => { setUiNow(engine); setPlaced((n) => n + 1); setEcuLost(false); }, []);
+  const simple = useSimpleMode(start, ui, setUiNow, placeNow);
+  const setUi = simple.fromComplete, place = simple.placeFromComplete;
+  const uiNow = useRef(ui);
+  uiNow.current = ui;
   const importInput = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<Tab>('cycle');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -135,6 +148,7 @@ export function App() {
   const sim = useSimulation();
   const config = useMemo(() => effectiveConfig(ui), [ui.presetId, ui.config, ui.extras]); // eslint-disable-line react-hooks/exhaustive-deps
   const original = useMemo(() => initialState(ui.presetId), [ui.presetId]);
+  const finished = useFinished(config);
 
   // Quick or full computing (the whole app); a switch runs the point again.
   const [precision, setPrecision] = usePrecision();
@@ -251,7 +265,8 @@ export function App() {
     if (lim) setMaxRpm(lim);
   }, [ui.presetId, ui.config.ecu?.enabled, ui.config.ecu?.revLimit]); // eslint-disable-line react-hooks/exhaustive-deps
   const [progress, setProgress] = useState<JobProgress | null>(null);
-  const runSweep = (cfg: EngineConfig = config, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
+  const [sweepError, setSweepError] = useState<JobError | null>(null);
+  const runSweep = (cfg: EngineConfig, onDone?: (s: SweepData) => void, quick = isQuick(), byGuide = false) => {
     const top = Math.max(maxRpm, cfg.operating.rpm);
     const rpms: number[] = [];
     // Quick: a point every 250 rpm (500 past 9000), checked to keep the peaks within a few %.
@@ -260,6 +275,7 @@ export function App() {
     const key = configKey(cfg);
     const startedAt = performance.now();
     setProgress({ done: 0, total: rpms.length, startedAt });
+    setSweepError(null);
     guided.current.sweep = byGuide;
     const partial: CycleResult[] = [];
     const sounds: SoundPoint[] = [];
@@ -280,10 +296,12 @@ export function App() {
         setSweep(s);
         onDone?.(s);
       },
-      () => { guided.current.sweep = false; setProgress(null); },
+      (message) => { guided.current.sweep = false; setProgress(null); setSweepError({ message, engine: mapKey(cfg) }); },
       quick,
     );
   };
+
+  const errorOf = (e: JobError | null) => (e && e.engine === mapKey(config) ? e.message : null);
 
   const cancelSweep = () => { guided.current.sweep = false; sim.sweep.cancel(); setProgress(null); };
 
@@ -311,7 +329,7 @@ export function App() {
 
   // ---- transient test
   const calibration = useCalibration(sim);
-  const drive = useDrive(sim, ui.presetId, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
+  const drive = useDrive(sim, ui.presetId, placed, sound, config.ecu?.enabled ? config.ecu.revLimit : undefined);
   const roadConfig = useMemo(() => (atWheel === 'before' ? effectiveConfig(engineToDrive(ui, atWheel)) : config), [atWheel, config]); // eslint-disable-line react-hooks/exhaustive-deps
   const road = useRoad(sim, ui.presetId, roadConfig, !simple.on ? 'all' : resting ? 'map' : 'nothing');
   // The complete mode shows it on the two tabs that drive on the map: told there, it is no news in the simple one.
@@ -326,7 +344,8 @@ export function App() {
   const cancelAnalysis = () => { guided.current.analysis = false; sim.analysis.cancel(); setSparkProgress(null); setLagBusy(false); };
   const [spark, setSpark] = useState<SparkData | null>(null);
   const [sparkProgress, setSparkProgress] = useState<JobProgress | null>(null);
-  const runSpark = (cfg: EngineConfig = config, byGuide = false) => {
+  const [sparkError, setSparkError] = useState<JobError | null>(null);
+  const runSpark = (cfg: EngineConfig, byGuide = false) => {
     cancelAnalysis();
     guided.current.analysis = byGuide;
     const advances: number[] = [];
@@ -334,16 +353,19 @@ export function App() {
     for (let a = cfg.turbo?.enabled ? -12.5 : 0; a <= 50; a += 2.5) advances.push(a);
     const startedAt = performance.now();
     setSparkProgress({ done: 0, total: advances.length, startedAt });
+    setSparkError(null);
+    const key = sparkKey(cfg);
     const pts: SparkData['points'] = [];
     sim.analysis.run({ kind: 'spark', config: cfg, advances }, (m) => {
       if (m.kind === 'progress') {
         pts.push(m.point);
         setSparkProgress({ done: pts.length, total: advances.length, startedAt });
-        setSpark({ points: [...pts] });
+        setSpark({ key, points: [...pts] });
       } else {
         guided.current.analysis = false;
         setSparkProgress(null);
-        if (m.kind === 'spark') setSpark({ points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
+        if (m.kind === 'spark') setSpark({ key, points: m.points, mbt: m.mbt, knockLimit: m.knockLimit });
+        else setSparkError({ message: m.message, engine: mapKey(cfg) });
       }
     });
   };
@@ -352,7 +374,7 @@ export function App() {
   const [lag, setLag] = useState<LagData | null>(null);
   const [lagBusy, setLagBusy] = useState(false);
   const [lagStarted, setLagStarted] = useState(0);
-  const runLag = (cfg: EngineConfig = config) => {
+  const runLag = (cfg: EngineConfig) => {
     cancelAnalysis();
     const key = JSON.stringify(cfg);
     const pts: LagData['points'] = [];
@@ -365,7 +387,7 @@ export function App() {
         setLag({ points: [...pts], key });
       } else {
         setLagBusy(false);
-        if (m.kind === 'lag') setLag({ points: m.points, key });
+        setLag(m.kind === 'lag' ? { points: m.points, key } : { points: [...pts], key, error: m.message });
       }
     });
   };
@@ -379,8 +401,8 @@ export function App() {
   // Experiments start from the original engine so they give the same result every time.
   const withChanges = (changes: [string, number][]) => {
     const n: UiState = JSON.parse(JSON.stringify(original));
-    for (const [k, v] of changes) (param(k).set as (s: UiState, v: number) => void)(n, v);
-    setUi(n);
+    for (const [k, v] of changes) setParam(n, param(k), v);
+    place(n);
     return n;
   };
   const allExperiments: { id: string; run: () => void }[] = [
@@ -393,8 +415,9 @@ export function App() {
         const mild = withChanges([['intakeOpen', 5], ['intakeClose', 35], ['exhaustOpen', 35], ['exhaustClose', 5]]);
         runSweep(effectiveConfig(mild), (s) => {
           setBaseline(s);
-          const wild = JSON.parse(JSON.stringify(mild)) as UiState;
-          for (const [k, v] of [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]] as const) (param(k).set as (s: UiState, v: number) => void)(wild, v);
+          // The user may have gone on to something else while the sweep ran.
+          const wild = nextStep(uiNow.current, mild, [['intakeOpen', 40], ['intakeClose', 70], ['exhaustOpen', 65], ['exhaustClose', 35]]);
+          if (!wild) return;
           setUi(wild);
           runSweep(effectiveConfig(wild), undefined, undefined, true);
         }, undefined, true);
@@ -478,6 +501,7 @@ export function App() {
     if (guided.current.analysis) cancelAnalysis();
     simple.show(true);
   };
+  const notice = ecuLost && <div className="error" role="alert">{t('app.ecuLost')} <button className="link" onClick={() => setEcuLost(false)}>{t('app.close')}</button></div>;
   if (simple.on) {
     const jobs: Job[] = [
       { id: 'learn', busy: sim.learn.busy, stop: road.cancelLearn },
@@ -493,15 +517,14 @@ export function App() {
       <SimpleMode ui={ui} sim={sim} simple={simple} out={out} current={!!out && out.config === config} error={sim.pointBusy ? null : sim.error}
         onRetry={() => sim.runPoint(config, quick, fresh)} jobs={jobs} learned={told}
         driving={{ road, config: roadConfig, vehicle: drive.vehicle, onAudible: (on) => sound.current?.hush(on) }} onDrive={() => { setSoundOn(false); simple.drive('asIs'); }} stale={stale} index={index} playing={playing} setPlaying={setPlaying}
-        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} />
+        soundOn={soundOn} setSoundOn={setSoundOn} onMove={move} language={language} sourceUrl={SOURCE_URL} notice={notice} />
     );
   }
 
   // ---- only of the complete mode: the simple one renders on every frame as well, and has no use for it
   const modified = !sameState(ui, original);
-  const diagnostics = r
-    ? [...diagnoseGeometry(config), ...(out?.config ? diagnoseResult(out.config, r) : [])].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity))
-    : [];
+  const here = r && out?.config ? diagnoseResult(out.config, r) : [];
+  const diagnostics = r ? [...unseen(diagnoseGeometry(config), here), ...here].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity)) : [];
   const knockEdge = diagnostics.some((d) => d.id === 'knockEdge');
   const invalid = diagnostics.some((d) => d.severity === 'stall' || d.severity === 'impossible');
   const total = displacedVolume(config) * config.cylinders.count;
@@ -539,13 +562,13 @@ export function App() {
           </div>
           <label className="preset">
             <span>{t('app.preset')}</span>
-            <select value={ui.presetId} onChange={(e) => setUi(initialState(e.target.value))}>
+            <select value={ui.presetId} onChange={(e) => place(initialState(e.target.value))}>
               {Object.keys(PRESETS).map((k) => (
                 <option key={k} value={k}>{t(`presets.${k}`).split(' · ')[0]}{k === ui.presetId && modified ? ` (${t('app.modified')})` : ''}</option>
               ))}
             </select>
           </label>
-          <button onClick={() => setUi(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
+          <button onClick={() => place(initialState(ui.presetId))} disabled={!modified}>↺ {t('app.reset')}</button>
           <button onClick={() => { design.reset(); setDesignOpen((o) => !o); }} aria-expanded={designOpen} title={t('design.help')}>✎ {t('design.button')}</button>
           <button onClick={() => setChatOpen((o) => !o)} aria-expanded={chatOpen} title={t('chat.help')}>💬 {t('chat.button')}</button>
           <button onClick={() => exportState(ui)} title={t('app.exportHelp')}>⤓ {t('app.export')}</button>
@@ -554,7 +577,8 @@ export function App() {
             const f = e.target.files?.[0];
             e.target.value = '';
             if (!f) return;
-            try { setUi(parseImport(await f.text())); } catch { window.alert(t('app.importError')); }
+            let lost = false;
+            try { place(parseImport(await f.text(), () => { lost = true; })); setEcuLost(lost); } catch { window.alert(t('app.importError')); }
           }} />
           <button onClick={() => { const o = !(guideShown && guideOpen); setGuideShown(true); setGuideOpen(o); if (o) forget(GUIDE_STORAGE); }} aria-expanded={guideShown && guideOpen}>{t('guide.button')}</button>
           <button onClick={() => setAboutOpen((o) => !o)} aria-expanded={aboutOpen}>{t('about.button')}</button>
@@ -568,15 +592,18 @@ export function App() {
         </div>
       </header>
 
+      {notice}
       {chatOpen && (
-        <Suspense fallback={null}>
-          <ChatPanel sim={sim} ui={ui} setUi={setUi} onClose={() => setChatOpen(false)} />
-        </Suspense>
+        <LoadBoundary fallback={(notice) => <aside className="chat-panel" aria-label={t('chat.title')}>{notice}</aside>} onClose={() => setChatOpen(false)}>
+          <Suspense fallback={null}>
+            <ChatPanel sim={sim} ui={ui} setUi={setUi} onPlace={place} onClose={() => setChatOpen(false)} />
+          </Suspense>
+        </LoadBoundary>
       )}
 
       {designOpen && (
         <DesignPanel design={design} onClose={() => { design.reset(); setDesignOpen(false); }}
-          onUse={(c, template) => setUi(designed(template, c))} />
+          onUse={(c, template) => place(designed(template, c))} />
       )}
 
       {aboutOpen && (
@@ -740,12 +767,12 @@ export function App() {
                   {tab === 'cycle' && <CycleTab config={out?.config ?? config} result={r} markerIndex={index} onPickIndex={pickIndex} onPickAngle={pickAngle} />}
                   {tab === 'ecu' && (
                     <EcuTab
-                      config={out?.config ?? config}
+                      config={config}
+                      computed={out?.config ?? config}
                       ui={ui}
                       result={r}
                       onChange={setEcu}
                       calibration={calibration}
-                      liveConfig={config}
                       onEnable={() => setEcu(ui.config.ecu ? { ...ui.config.ecu, enabled: true } : defaultEcu(ui.config))}
                     />
                   )}
@@ -758,12 +785,13 @@ export function App() {
                       sweep={sweep}
                       baseline={baseline}
                       progress={progress}
+                      error={errorOf(sweepError)}
                       stale={!!sweep && sweep.configKey !== configKey(config)}
                       rpm={config.operating.rpm}
                       maxRpm={maxRpm}
                       setMaxRpm={setMaxRpm}
-                      onRun={() => runSweep()}
-                      onRunFull={() => runSweep(sweep?.config ?? config, undefined, false)}
+                      onRun={() => runSweep(finished())}
+                      onRunFull={() => runSweep(sweep?.config ?? finished(), undefined, false)}
                       onCancel={cancelSweep}
                       onPin={() => setBaseline(sweep)}
                       onClearPin={() => setBaseline(null)}
@@ -773,14 +801,14 @@ export function App() {
                     />
                   )}
                   {tab === 'spark' && (
-                    <SparkTab data={spark} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} onRun={() => runSpark()} onCancel={cancelAnalysis} onApply={applySpark} />
+                    <SparkTab data={spark} stale={!!spark && spark.key !== sparkKey(config)} current={r.ecu?.spark ?? config.combustion.sparkAdvance} progress={sparkProgress} error={errorOf(sparkError)} onRun={() => runSpark(finished())} onCancel={cancelAnalysis} onApply={applySpark} />
                   )}
                   {tab === 'turbo' && (
-                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag()} onCancel={cancelAnalysis} />
+                    <TurboTab data={lag} busy={lagBusy} stale={!!lag && !lagBusy && lag.key !== JSON.stringify(config)} rpm={config.operating.rpm} fromPedal={LAG_FROM_PEDAL} seconds={LAG_SECONDS} startedAt={lagStarted} onRun={() => runLag(finished())} onCancel={cancelAnalysis} />
                   )}
                   {tab === 'energy' && <EnergyTab result={r} />}
                   {tab === 'balance' && <BalanceTab config={out?.config ?? config} result={r} presetId={ui.presetId} theta={theta} />}
-                  {tab === 'waves' && <Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense>}
+                  {tab === 'waves' && <LoadBoundary><Suspense fallback={<Spinner />}><WavesTab config={config} /></Suspense></LoadBoundary>}
                   {tab === 'emissions' && <EmissionsTab result={r} />}
                 </div>
               </StaleZone>
@@ -856,8 +884,8 @@ function Control({ def, ui, original, onChange }: { def: ParamDef; ui: UiState; 
   const at = (x: number) => `calc(8px + (100% - 16px) * ${Math.min(Math.max(f(x), 0), 1)})`;
   const commit = (raw: string) => {
     setEditing(false);
-    const x = Number(raw.replace(',', '.').replace('−', '-'));
-    if (Number.isFinite(x)) onChange(def, Math.min(Math.max(x, def.min), def.max));
+    const x = typedNumber(raw);
+    if (x !== undefined) onChange(def, Math.min(Math.max(x, def.min), def.max));
   };
   return (
     <div className={`control${locked ? ' locked' : ''}`}>
@@ -918,7 +946,7 @@ function Headline({ r, prev, invalid, knockEdge }: { r: CycleResult; prev: Cycle
   // Value and unit: the unit small on the same line, so a long one does not wrap the figure.
   const tiles: { id: string; value: string; unit?: string; sub?: string; hint?: string; delta: React.ReactNode }[] = [
     { id: 'torque', value: num(r.torque, 1), unit: 'N·m', delta: <Delta value={d((x) => x.torque)} digits={1} unit="N·m" better="up" /> },
-    { id: 'power', value: num(r.power / 1000, 1), unit: 'kW', sub: t('results.hp', { value: num(r.power * HP_PER_W, 0) }), delta: <Delta value={d((x) => x.power / 1000)} digits={1} unit="kW" better="up" /> },
+    { id: 'power', value: num(r.power / 1000, 1), unit: 'kW', sub: t('results.hp', { value: num(inHorsepower(r.power), 0) }), delta: <Delta value={d((x) => x.power / 1000)} digits={1} unit="kW" better="up" /> },
     { id: 'brakeEfficiency', value: effOk ? pct(r.brakeEfficiency) : '—', unit: effOk ? '%' : undefined, hint: t('results.efficiencyHint'), delta: <Delta value={effOk ? d((x) => x.brakeEfficiency * 100) : undefined} digits={1} unit={t('units.points')} better="up" /> },
     { id: 'bsfc', value: bsfcOk ? num(r.bsfc, 0) : '—', unit: bsfcOk ? 'g/kWh' : undefined, hint: t('results.bsfcHint'), delta: <Delta value={r.bsfc > 0 && prev && prev.bsfc > 0 ? d((x) => x.bsfc) : undefined} digits={0} unit="g/kWh" better="down" /> },
   ];

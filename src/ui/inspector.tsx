@@ -224,6 +224,7 @@ export function DiagnosticsPanel({ items }: { items: Diagnostic[] }) {
     );
   }
   const shown = open ? items : items.slice(0, 1);
+  const text = (d: Diagnostic) => t(`diag.items.${d.id}`, figures(d.values));
   return (
     <div className={`diag-slot ${items[0].severity}${open ? ' open' : ''}${items.length === 1 ? ' single' : ''}`} role="status" aria-label={t('diag.title')}>
       <ul>
@@ -232,7 +233,7 @@ export function DiagnosticsPanel({ items }: { items: Diagnostic[] }) {
             <span className="diag-line">
               <SeverityIcon severity={d.severity} />
               <span className="diag-severity">{t(`diag.severity.${d.severity}`)}</span>
-              <span className="diag-text">{t(`diag.items.${d.id}`, figures(d.values))}</span>
+              <span className="diag-text">{d.inMap ? t('diag.inMap', { text: text(d) }) : text(d)}</span>
             </span>
             {(open || items.length === 1) && t(`diag.fix.${d.id}`, { defaultValue: '' }) && <Fix id={d.id} />}
           </li>

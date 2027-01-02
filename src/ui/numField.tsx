@@ -7,7 +7,7 @@ import { type FieldEvent, fieldStep } from './typing';
  * arrows): a half-typed one (1 on the way to 1500) never reaches what is computed with it. One out
  * of range becomes the nearest that is in it, there in the field to be seen.
  */
-export function NumField({ label, value, onChange, min, max, step, unit }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string }) {
+export function NumField({ label, value, onChange, min, max, step, unit, disabled }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step: number; unit?: string; disabled?: boolean }) {
   /** What is being typed; null: the value itself. */
   const [text, setText] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -33,7 +33,7 @@ export function NumField({ label, value, onChange, min, max, step, unit }: { lab
   return (
     <label title={`${min} – ${max}${unit ? ` ${unit}` : ''}`}>
       {label}
-      <input ref={input} type="number" className="num-input" min={min} max={max} step={step} value={text ?? String(value)}
+      <input ref={input} type="number" className="num-input" min={min} max={max} step={step} disabled={disabled} value={text ?? String(value)}
         onChange={(e) => on({ kind: 'typed', text: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
         onBlur={commit} />
@@ -49,4 +49,14 @@ export function NumField({ label, value, onChange, min, max, step, unit }: { lab
 export function finishTyping() {
   const el = document.activeElement;
   if (el instanceof HTMLInputElement) flushSync(() => el.blur());
+}
+
+/**
+ * For a button that starts something with the settings on screen: gives them as they are once a number
+ * still being typed counts, not as they were when the button was drawn.
+ */
+export function useFinished<T>(settings: T): () => T {
+  const latest = useRef(settings);
+  latest.current = settings;
+  return () => { finishTyping(); return latest.current; };
 }

@@ -6,6 +6,7 @@
  */
 import type { EngineConfig } from '../core/config';
 import { type EngineMap, mapFits, mapKey, type MapPoint } from '../core/engineMap';
+import { shippedIndex } from './shippedIndex';
 
 const PREFIX = 'engine-sim.map.';
 const INDEX = 'engine-sim.maps';
@@ -37,15 +38,8 @@ export function mapSums(map: EngineMap): number[] {
 /** The same but for those last digits. */
 export const sameSums = (a: number[], b: number[]): boolean => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) <= 1e-5 * Math.abs(x));
 
-/** The maps shipped with the site (maps/index.json), fetched once. */
-let shipped: Promise<Set<string>> | null = null;
-function shippedMaps(): Promise<Set<string>> {
-  shipped ??= fetch('maps/index.json')
-    .then((res) => (res.ok ? res.json() : []))
-    .then((names: string[]) => new Set(names))
-    .catch(() => new Set<string>());
-  return shipped;
-}
+/** The maps shipped with the site. */
+const shippedMaps = shippedIndex('maps');
 
 /** Those learned since the page opened, by their key: the browser may have no room for them. The newest last. */
 const session = new Map<string, EngineMap>();

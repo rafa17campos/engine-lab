@@ -130,7 +130,7 @@ describe('what the simple mode remembers', () => {
     const chat = async (tool: string, input: Record<string, unknown>) => {
       const before = track(EMPTY, edited);
       let ui = toComplete(before, edited);
-      const ctx = { ui: () => ui, setUi: (f: (s: Loaded) => Loaded) => { ui = f(ui); }, designs: new Map([['design-1', { config: bore(99).config, template: 'yamaha_sr500' }]]) } as unknown as ChatContext;
+      const ctx = { ui: () => ui, setUi: (f: (s: Loaded) => Loaded) => { ui = f(ui); }, place: (x: Loaded) => { ui = x; }, designs: new Map([['design-1', { config: bore(99).config, template: 'yamaha_sr500' }]]) } as unknown as ChatContext;
       await runTool(tool, input, ctx);
       return track(before, ui);
     };
@@ -426,6 +426,19 @@ describe('reading what was saved of the simple mode', () => {
     expect(parseSimple(JSON.stringify({ own: [null, mine, engine('vw_15etsi')], open: 2, applied: null }))).toMatchObject({ open: 2, own: [{ id: 1 }, { id: 2, engine: { presetId: 'vw_15etsi' } }] });
     // Two with the same number: both stay.
     expect(new Set(parseSimple(JSON.stringify({ own: [good(1), good(1)], open: 1 })).own.map((o) => o.id)).size).toBe(2);
+  });
+
+  it('keeps an engine with damaged ECU maps, with the original ones, and knows it until it is changed', () => {
+    const own = engine('vw_15etsi', (e) => { e.cylinders.bore = 0.08; }), damaged: Loaded = JSON.parse(JSON.stringify(own));
+    damaged.config.ecu!.spark!.z[0] = [];
+    const s = parseSimple(JSON.stringify({ own: [good(2), { ...good(5), engine: damaged }], open: 5 }));
+    expect(s.own.map((o) => [o.id, o.rev, o.ecuLost])).toEqual([[2, 20, undefined], [5, 50, true]]);
+    expect(s.own[1].engine.config).toEqual(own.config);
+    expect(s).toMatchObject({ open: 5, unread: [] });
+    expect(parseSimple(written(s))).toEqual(s);
+    const on = (e: Loaded) => track(s, { ...e, mine: 5 }).own[1];
+    expect(on({ ...own, config: { ...own.config, operating: { rpm: 4321, throttle: 0.3 } } }).ecuLost).toBe(true);
+    expect(on(engine('vw_15etsi', (e) => { e.cylinders.bore = 0.079; }))).not.toHaveProperty('ecuLost');
   });
 
   it('writes back the engines of presets it does not have, within reason', () => {

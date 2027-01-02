@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { cloneConfig } from '../src/core/config';
 import { EcuConfig, Map2D } from '../src/core/ecu';
 import { PRESETS } from '../src/core/engines/presets';
+import { changed } from '../src/ui/edits';
+import { originalEngine } from '../src/ui/originalEngine';
 import { PARAMS, SelectDef, UiState } from '../src/ui/params';
 import { openSaved, toSave } from '../src/ui/savedEngine';
 import { EMPTY, parseSimple, written } from '../src/ui/simple/simpleState';
@@ -100,4 +102,54 @@ describe('a saved diesel with the start of injection that used to be the default
     const typed = oldInjection(rpms, stock);
     expect(openSaved(JSON.parse(text(saved(typed), 23)))!.config.ecu!.injection).toEqual(typed);
   });
+});
+
+describe('what a saved engine does not have', () => {
+  const v12 = Object.keys(PRESETS).find((id) => PRESETS[id].cylinders.layout?.kind === 'v' && PRESETS[id].cylinders.count === 12)!;
+  const change = (key: string, value: string): UiState => {
+    const s: UiState = { presetId: v12, config: cloneConfig(PRESETS[v12]), extras: { frictionScale: 1, altitude: 0 } };
+    (PARAMS.find((p) => p.key === key) as SelectDef).set(s, value);
+    return s;
+  };
+
+  it('a V engine turned in line, or left with three cylinders, opens as it was saved', () => {
+    for (const s of [change('layout', 'inline'), change('cylinderCount', '3')]) {
+      expect(s.config.cylinders.layout).toBeUndefined();
+      expect(JSON.stringify(reload(s))).toBe(JSON.stringify(s));
+    }
+  });
+});
+
+it('an engine with damaged ECU maps does not open: no engine runs on them', () => {
+  const damage: ((ecu: EcuConfig) => void)[] = [
+    (x) => { x.injection!.z.pop(); },
+    (x) => { x.injection = { x: [], y: [], z: [] }; },
+    (x) => { x.boost!.z[0] = null as unknown as number; },
+    (x) => { x.revLimit = '5000' as unknown as number; },
+  ];
+  for (const f of damage) {
+    const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+    f(s.config.ecu!);
+    expect(openSaved(JSON.parse(JSON.stringify(s)))).toBeUndefined();
+    // Told of it, the one who opens it gets the rest, with the ECU it came with.
+    s.config.cylinders.bore = 0.08;
+    let told = 0;
+    const opened = openSaved(JSON.parse(JSON.stringify(s)), () => told++)!;
+    expect(told).toBe(1);
+    expect(opened.config).toEqual({ ...s.config, ecu: hdi.ecu });
+  }
+});
+
+it('with the other fuel on, damaged ECU maps are replaced by those for it', () => {
+  const s: UiState = { presetId: 'psa_dw10cted4', config: cloneConfig(hdi), extras: { frictionScale: 1, altitude: 0 } };
+  fuel.set(s, 'gasoline');
+  s.config.ecu!.spark!.z.pop();
+  const ecu = openSaved(JSON.parse(JSON.stringify(s)), () => {})!.config.ecu!;
+  expect([!!ecu.spark, !!ecu.injection]).toEqual([true, false]);
+});
+
+it('what the options of an edit left aside is not saved', () => {
+  const s = changed(originalEngine('mazda_skyactiv_20'), PARAMS.find((p) => p.key === 'cylinderCount')!, '6');
+  expect(s.aside).toBeDefined();
+  expect(toSave(s)).not.toHaveProperty('aside');
 });

@@ -1,6 +1,7 @@
 import { cloneConfig, COMPRESSOR_DATA, COMPRESSOR_FAMILIES, CompressorCustom, compressorFamily, CompressorFamily, DEFAULT_DIESEL_INJECTION, EngineConfig, RACING_FILTER_DROP, setCylinderCount, WALL_DATA } from '../core/config';
 import { canHaveBanks, firingIntervals, firingOffsets, Layout, setLayout } from '../core/layout';
 import { defaultEcu, EcuConfig, ecuForFuel } from '../core/ecu';
+import { valveFit, VALVES_FIT } from '../core/diagnostics';
 import { PRESETS } from '../core/engines/presets';
 import { FUELS } from '../core/thermo/fuels';
 import { num, tempBoth } from './format';
@@ -18,7 +19,12 @@ export interface UiState {
   extras: Extras;
   /** The settings left behind when the fuel was switched, for switching back (`setFuel`). */
   otherFuel?: OtherFuel;
+  /** What the options moved along with them, by control, for choosing the one before again (`setParam`). Not saved. */
+  aside?: Record<string, Aside>;
 }
+
+/** An option changed: the one before, what it moved as it was with that one, and as it left it. */
+export interface Aside { option: string; was: object; left: object }
 
 export type OtherFuel = Pick<EngineConfig, 'fuel' | 'diesel' | 'ecu'>;
 
@@ -77,6 +83,11 @@ export interface SelectDef {
   optionsOf?: (s: UiState) => string[];
   /** Translation key of an option for this engine, when not `options.<value>`. */
   optionKey?: (s: UiState, option: string) => string;
+  /** What its options change besides themselves: choosing the one before again brings it back, unless something else has changed it. */
+  moves?: {
+    of: (c: EngineConfig) => object;
+    put: (c: EngineConfig, was: any) => void;
+  };
   /** A line under the control: a translation key and its values. */
   note?: (s: UiState) => [string, Record<string, string>] | undefined;
 }
@@ -106,6 +117,12 @@ const egrOf = (s: UiState) => s.config.egr ?? { opening: 0, diameter: 0.016, coo
 const CC = 1e6;
 const layoutOf = (s: UiState): Layout => s.config.cylinders.layout ?? { kind: 'v', bankAngle: 90, crank: 'even' };
 const isV = (s: UiState) => s.config.cylinders.layout?.kind === 'v' && canHaveBanks(s.config.cylinders.count);
+/** The cylinders' layout, with the order they fire in. */
+const layoutMoves: SelectDef['moves'] = {
+  of: ({ cylinders: { firingOrder, layout } }) => ({ firingOrder, layout }),
+  put: (c, { firingOrder, layout }) => Object.assign(c.cylinders, { firingOrder, layout }),
+};
+const VALVES = ['intakeValve', 'exhaustValve'] as const;
 /** Compression-ignition engine (diesel). */
 export const isDiesel = (s: UiState | EngineConfig) => !!FUELS[('config' in s ? s.config : s).fuel.id]?.compressionIgnition;
 const petrolOnly = (s: UiState) => !isDiesel(s);
@@ -202,11 +219,13 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'cylinderCount', group: 'block', options: ['1', '2', '3', '4', '5', '6', '8', '10', '12'], rawLabels: true,
     get: (s) => String(s.config.cylinders.count), set: (s, v) => setCylinderCount(s.config, Number(v)),
+    moves: layoutMoves,
   },
   {
     kind: 'select', key: 'layout', group: 'block', options: ['inline', 'v', 'boxer'],
     get: (s) => s.config.cylinders.layout?.kind ?? 'inline',
     set: (s, v) => setLayout(s.config, v === 'inline' ? undefined : { ...layoutOf(s), kind: v as Layout['kind'] }),
+    moves: layoutMoves,
     visible: (s) => canHaveBanks(s.config.cylinders.count),
   },
   {
@@ -220,6 +239,7 @@ export const PARAMS: ParamDef[] = [
     set: (s, v) => setLayout(s.config, { ...layoutOf(s), crank: v as Layout['crank'] }),
     textKey: (s) => (s.config.cylinders.count === 8 ? 'crankV8' : 'crank'),
     optionKey: (s, o) => (s.config.cylinders.count === 8 && o === 'shared' ? 'options.flatPlane' : `options.${o}`),
+    moves: layoutMoves,
     visible: (s) => isV(s),
     note: (s) => ['params.layout.intervals', { gaps: [...new Set(firingIntervals(firingOffsets(s.config)).map((g) => Math.round(g)))].sort((a, b) => a - b).join(' / ') }],
   },
@@ -231,6 +251,14 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'valveLayout', group: 'head', options: ['2', '3', '4', '5'],
     get: (s) => String(s.config.intakeValve.count + s.config.exhaustValve.count), set: (s, v) => setValveLayout(s.config, Number(v)),
+    moves: {
+      // With the bore they are in: in another, they are sized for it.
+      of: (c) => ({ bore: c.cylinders.bore, valves: VALVES.map((k) => ({ count: c[k].count, diameter: c[k].diameter, maxLift: c[k].maxLift })) }),
+      put: (c, { valves: [intakeValve, exhaustValve] }) => {
+        // Some in a bore made smaller before do not fit: then those sized for it stay.
+        if (valveFit({ cylinders: c.cylinders, intakeValve, exhaustValve }) <= VALVES_FIT) Object.assign(c, { intakeValve: { ...c.intakeValve, ...intakeValve }, exhaustValve: { ...c.exhaustValve, ...exhaustValve } });
+      },
+    },
   },
   slider('intakeOpen', 'head', -20, 70, 1, '°', (s) => s.config.intakeValve.open, (s, v) => (s.config.intakeValve.open = v)),
   slider('intakeClose', 'head', -40, 100, 1, '°', (s) => s.config.intakeValve.close, (s, v) => (s.config.intakeValve.close = v)),
@@ -308,6 +336,7 @@ export const PARAMS: ParamDef[] = [
   {
     kind: 'select', key: 'compressorType', group: 'turbo', options: [...COMPRESSOR_FAMILIES],
     get: (s) => familyOf(s), set: (s, v) => setTurbo(s, { compressor: v as CompressorFamily, compressorTrim: COMPRESSOR_DATA[v as CompressorFamily].trim }),
+    moves: { of: (c) => ({ compressorTrim: c.turbo?.compressorTrim }), put: (c, { compressorTrim }) => Object.assign(c.turbo!, { compressorTrim }) },
   },
   {
     ...slider('compressorTrim', 'turbo', 40, 80, 1, '', (s) => turboOf(s).compressorTrim ?? COMPRESSOR_DATA[familyOf(s)].trim, (s, v) => setTurbo(s, { compressorTrim: v })),
@@ -368,6 +397,7 @@ export const PARAMS: ParamDef[] = [
     kind: 'select', key: 'wallMode', group: 'model', options: ['balance', 'fixed'], visible: hasWallHeat,
     get: (s) => (s.config.heatTransfer.conductance ? 'balance' : 'fixed'),
     set: (s, v) => (s.config.heatTransfer = { ...s.config.heatTransfer, conductance: v === 'balance' ? WALL_DATA.conductance : 0 }),
+    moves: { of: (c) => ({ conductance: c.heatTransfer.conductance }), put: (c, { conductance }) => { c.heatTransfer.conductance = conductance; } },
   },
   { ...slider('wallConductance', 'model', 1.5, 8, 0.1, 'kW/m²K', (s) => (s.config.heatTransfer.conductance || WALL_DATA.conductance) / 1000, (s, v) => (s.config.heatTransfer.conductance = v * 1000), 1), visible: (s) => hasWallHeat(s) && !!s.config.heatTransfer.conductance },
   { ...slider('wallTemperature', 'model', 330, 650, 5, 'K', (s) => s.config.heatTransfer.wallTemperature, (s, v) => (s.config.heatTransfer.wallTemperature = v)), visible: (s) => hasWallHeat(s) && !s.config.heatTransfer.conductance },
